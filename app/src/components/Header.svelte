@@ -258,13 +258,15 @@
     .open { padding-inline: 10px; }
   }
   @media (max-width: 364px) {
-    .open .icon { display: none; }
+    /* Keep room for translated document and save labels on narrow phones. */
+    .open .brief { display: none; }
     .open { min-width: 44px; justify-content: center; padding-inline: 6px; }
     .filename { padding-inline: 0; }
   }
   @container layout (max-width: 18rem) {
     .top { grid-template-columns: 1fr 1fr; row-gap: 0; }
     .open .icon, .brand { display: none; }
+    .open .brief { display: inline; }
     .document { grid-column: 1 / -1; grid-row: 2; }
     .name { max-width: 60vw; }
   }
