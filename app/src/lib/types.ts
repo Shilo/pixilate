@@ -10,7 +10,6 @@ export interface Size {
   fit: NonNullable<Options['fit']>
   source: string | null
   chip: string | null
-  note: string | null
   derived: 'w' | 'h' | null
   auto?: boolean
 }
@@ -54,8 +53,8 @@ export type Job =
 export type Status = 'empty' | 'analysing' | 'needs' | 'converting' | 'result' | 'failed'
 export interface Previous {
   sourceGrid: boolean; zoom: number | null; mode: 'before' | 'after' | 'split'; showGrid: boolean; openSection: string | null
-  error: { code: string | null; message: string } | null; bgKept: string | null
-  file: OpenFile; info: Info | null; derivationText: string; prefilled: Size | null; needs: string | null
+  error: { code: string | null; message: string } | null; refusedBackground: Report['background'] | null
+  file: OpenFile; info: Info | null; prefilled: Size | null; needs: string | null
   size: Size; tools: Tools; grid: GridOverride | null; gridOpen: boolean; result: Result | null; chosen: string | null; status: Status
 }
 export type Zoom = (direction: number, value?: number | null) => void

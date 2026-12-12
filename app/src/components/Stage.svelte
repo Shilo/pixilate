@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.ts'
   import type { Candidate, Report, Zoom } from '../lib/types.ts'
   import { beforeRect, fitZoom, pinchZoom, visibleSpan } from '../lib/geometry.ts'
-  import { T, sourceAlt, splitValue } from '../lib/copy.ts'
+  import { sourceAlt, splitValue } from '../lib/copy.ts'
 
   interface Point { x: number; y: number }
   interface Props { candidate?: Candidate | null; source: { url: string; width: number; height: number }; thumbnail?: string; report?: Report | null; gridReport?: Report | null; mode?: string; showGrid?: boolean; zoom?: number | null; fitz?: number; dpr?: number; dim?: boolean; faded?: boolean; label?: string; onpeek: (peek: boolean) => void; onzoom: Zoom; onfit: () => void; onstyle: (index: number) => void; ontoggle: () => void; ongrid: () => void }
@@ -31,8 +32,11 @@
   const before = $derived(!!candidate && mode === 'before' && !!report)
   const split = $derived(!!candidate && mode === 'split' && !!report)
   let position = $state(50)
-  const visibleX = $derived(visibleSpan(w * p, width, scrollX, padding))
-  const visibleY = $derived(visibleSpan(h * p, height, scrollY, padding))
+  // Only manual views have scroll space beyond the art. Leave an edge in reach.
+  const gutterX = $derived(zoom == null ? padding : width - Math.min(64, width / 2, w * p / 2))
+  const gutterY = $derived(zoom == null ? padding : height - Math.min(64, height / 2, h * p / 2))
+  const visibleX = $derived(visibleSpan(w * p, width, scrollX, gutterX))
+  const visibleY = $derived(visibleSpan(h * p, height, scrollY, gutterY))
   const seam = $derived(visibleX.start + visibleX.length * position / 100)
 
   // Before geometry in output pixels: the whole source placed so that src lands on dst.
@@ -74,56 +78,93 @@
     canvas.getContext('2d')!.putImageData(new ImageData(candidate.rgba as Uint8ClampedArray<ArrayBuffer>, candidate.width, candidate.height), 0, 0)
   }
 
-  // Preserve a point in the output, independent of the source extent and stage padding.
-  // Only a new size or a return to Fit should centre the art again.
-  const layout = $derived({ w, h, p, frame, fit: zoom == null })
+  // Preserve the image point under a wheel cursor or the midpoint of a pinch.
+  // For toolbar zoom and inspector resizing, preserve the centre of the old view.
+  const layout = $derived({ w, h, p, frame, width, height, fit: zoom == null })
   let previous: typeof layout | undefined
-  let anchor: Point | null = null, keep: Point | null = null
+  interface Anchor { image: Point; view: Point }
+  let anchor: Anchor | null = null
+
+  function local(x: number, y: number) {
+    const r = el.getBoundingClientRect()
+    return { x: x - r.left, y: y - r.top }
+  }
+  function imagePoint(point: Point) {
+    const a = art.getBoundingClientRect(), s = el.getBoundingClientRect()
+    return { x: (s.left + point.x - a.left) / a.width, y: (s.top + point.y - a.top) / a.height }
+  }
+  function align({ image, view }: Anchor) {
+    const a = art.getBoundingClientRect(), s = el.getBoundingClientRect()
+    el.scrollBy(a.left + a.width * image.x - s.left - view.x, a.top + a.height * image.y - s.top - view.y)
+    readScroll()
+  }
   $effect.pre(() => {
     const next = layout
-    keep = null
-    if (!art || !previous || previous.w !== next.w || previous.h !== next.h || (next.fit && !previous.fit)) return
-    const a = art.getBoundingClientRect(), s = el.getBoundingClientRect()
-    const x = anchor?.x ?? el.clientWidth / 2, y = anchor?.y ?? el.clientHeight / 2
-    keep = { x: (s.left + x - a.left) / a.width, y: (s.top + y - a.top) / a.height }
+    if (anchor || next.fit || !art || !previous || previous.w !== next.w || previous.h !== next.h) return
+    const image = imagePoint({ x: previous.width / 2, y: previous.height / 2 })
+    anchor = { image, view: { x: next.width / 2, y: next.height / 2 } }
   })
   $effect(() => {
-    previous = layout
-    if (art) {
-      const a = art.getBoundingClientRect(), s = el.getBoundingClientRect()
-      el.scrollLeft += a.left + a.width * (keep?.x ?? 0.5) - s.left - (keep && anchor ? anchor.x : el.clientWidth / 2)
-      el.scrollTop += a.top + a.height * (keep?.y ?? 0.5) - s.top - (keep && anchor ? anchor.y : el.clientHeight / 2)
-      readScroll()
-    }
+    const next = layout
+    previous = next
+    if (art) align(anchor ?? { image: { x: 0.5, y: 0.5 }, view: { x: next.width / 2, y: next.height / 2 } })
     anchor = null
   })
 
-  function zoomAt(dir: number, cx: number, cy: number, value?: number | null) {
-    const r = el.getBoundingClientRect()
-    anchor = { x: cx - r.left, y: cy - r.top }
+  function zoomAt(dir: number, view: Point, value?: number, image = imagePoint(view)) {
+    if (value === zoom) {
+      align({ view, image })
+      return
+    }
+    anchor = { view, image }
     onzoom(dir, value)
     // At a zoom limit no layout update will consume the anchor.
     queueMicrotask(() => { anchor = null })
   }
+  function pan(dx: number, dy: number) {
+    if (!dx && !dy) return
+    if (zoom != null) {
+      el.scrollBy(-dx, -dy)
+      return
+    }
+    // Leave automatic Fit on first drag so even a fully visible image can move.
+    const centre = { x: width / 2, y: height / 2 }
+    zoomAt(0, { x: centre.x + dx, y: centre.y + dy }, z, imagePoint(centre))
+  }
 
-  // Ctrl/⌘ + wheel zooms at the pointer (non-passive, stage only); a plain wheel scrolls.
   $effect(() => {
+    let delta = 0, last = -Infinity
     const onWheel = (e: WheelEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || !candidate) return
+      if (!candidate || !e.deltaY) return
       e.preventDefault()
-      zoomAt(e.deltaY < 0 ? 1 : -1, e.clientX, e.clientY)
+      const point = local(e.clientX, e.clientY)
+      // Trackpad pinch arrives as a stream of small Ctrl-wheel events.
+      if (e.ctrlKey && !e.deltaMode) {
+        zoomAt(0, point, pinchZoom(z, Math.exp(-e.deltaY / 100), fitz))
+        return
+      }
+      // Respond to the first notch immediately. Group tiny trackpad deltas.
+      const first = e.timeStamp - last > 120
+      if (first || delta * e.deltaY < 0) delta = 0
+      last = e.timeStamp
+      delta += e.deltaY
+      if (!first && !e.deltaMode && Math.abs(delta) < 48) return
+      zoomAt(delta < 0 ? 1 : -1, point)
+      delta = 0
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   })
 
-  // Pointer gestures: one-pointer pan, two-pointer pinch, double tap = Fit, press and hold = peek.
   const pts = new Map<number, Point>()
   let hold: ReturnType<typeof setTimeout> | number = 0, peeking = false
-  let pinch: { d: number; z: number; initial: number | null } | null = null, start: Point | null = null
-  let lastTap: (Point & { time: number }) | null = null
-  let dividing: number | null = null
-  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) }
+  let pinch: { distance: number; z: number; image: Point } | null = null
+  let start: Point | null = null, lastTap: (Point & { time: number }) | null = null
+  let dividing = $state(false), panning = $state(false)
+  function fingers() {
+    const [a, b] = [...pts.values()]
+    return { midpoint: local((a.x + b.x) / 2, (a.y + b.y) / 2), distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }
+  }
   function endPeek() {
     clearTimeout(hold)
     if (peeking) { peeking = false; onpeek(false) }
@@ -132,8 +173,8 @@
     endPeek()
     for (const id of pts.keys()) if (el?.hasPointerCapture(id)) el.releasePointerCapture(id)
     pts.clear()
-    pinch = start = dividing = null
-    lastTap = null
+    pinch = start = lastTap = null
+    panning = dividing = false
   }
   $effect(() => {
     void source.url
@@ -146,64 +187,73 @@
     position = Math.max(0, Math.min(100, offset * 100 / visibleX.length))
   }
   function down(e: PointerEvent) {
-    // Let the native range handle its own track, thumb and keyboard interactions.
-    if (!candidate || e.button !== 0 || e.target instanceof HTMLInputElement) return
+    if (!candidate || e.button < 0 || e.button > 2 || pts.size >= 2) return
+    // Own the gesture on the range track as well. A tap seeks, a drag away
+    // from the handle pans, and a second finger can always start a pinch.
+    e.preventDefault()
+    if (!pts.size) el.focus({ preventScroll: true })
     try { el.setPointerCapture(e.pointerId) } catch {} // synthetic or already-released pointers
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
     endPeek()
-    if (pts.size === 1 && e.target instanceof Element && e.target.closest('.divider')) {
-      dividing = e.pointerId
+    if (pts.size === 2) {
+      start = lastTap = null
+      dividing = false
+      panning = true
+      const { midpoint, distance } = fingers()
+      pinch = { distance, z, image: imagePoint(midpoint) }
       return
     }
-    if (pts.size === 1) {
-      start = { x: e.clientX, y: e.clientY }
+    const primary = e.button === 0
+    const nearDivider = Math.abs(e.clientX - art.getBoundingClientRect().left - seam) <= 22
+    dividing = primary && split && nearDivider
+    panning = !primary
+    start = primary ? { x: e.clientX, y: e.clientY } : null
+    if (primary && !dividing) {
       hold = setTimeout(() => { start = null; peeking = true; onpeek(true) }, 450)
-    } else if (pts.size === 2) {
-      start = dividing = null
-      pinch = { d: Math.max(1, dist()), z, initial: zoom }
     }
   }
   function move(e: PointerEvent) {
     const q = pts.get(e.pointerId)
     if (!q) return
-    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8) return
-    clearTimeout(hold)
-    start = null
     const dx = e.clientX - q.x, dy = e.clientY - q.y
+    if (start && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 3 : 8)) return
+    endPeek()
+    start = lastTap = null
     q.x = e.clientX; q.y = e.clientY
-    if (dividing === e.pointerId) {
+    if (dividing) {
       if (split) placeDivider(e.clientX)
-      return
+    } else if (pinch) {
+      const { midpoint, distance } = fingers()
+      zoomAt(0, midpoint, pinchZoom(pinch.z, distance / pinch.distance, fitz), pinch.image)
+    } else {
+      panning = true
+      pan(dx, dy)
     }
-    if (pts.size === 2 && pinch) {
-      const next = pinchZoom(pinch.z, dist() / pinch.d, fitz, pinch.initial)
-      const [a, b] = [...pts.values()]
-      if (next !== zoom) zoomAt(0, (a.x + b.x) / 2, (a.y + b.y) / 2, next)
-      return
-    }
-    el.scrollBy(-dx, -dy)
   }
   function up(e: PointerEvent) {
-    if (!pts.has(e.pointerId)) return
-    pts.delete(e.pointerId)
+    if (!pts.delete(e.pointerId)) return
     endPeek()
-    if (dividing === e.pointerId) dividing = null
-    if (pts.size < 2) pinch = null
-    if (e.type === 'pointerup' && pts.size === 0 && start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8) {
-      const time = performance.now()
-      if (lastTap && time - lastTap.time < 300 && Math.hypot(start.x - lastTap.x, start.y - lastTap.y) < 24) {
-        onfit()
-        lastTap = null
-      } else {
-        lastTap = { ...start, time }
-        // At zoom, tap the slider track to compare or tap elsewhere to centre.
-        if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) {
-          const r = el.getBoundingClientRect()
-          el.scrollBy(e.clientX - r.left - el.clientWidth / 2, e.clientY - r.top - el.clientHeight / 2)
-        } else if (split) placeDivider(e.clientX)
-      }
+    pinch = null
+    if (pts.size) return
+    panning = dividing = false
+    const tap = start
+    start = null
+    if (!tap || e.type !== 'pointerup') return
+    if (split) {
+      placeDivider(e.clientX)
+      lastTap = null
+      return
     }
-    if (pts.size === 0) start = null
+    const time = performance.now()
+    const point = local(e.clientX, e.clientY)
+    if (lastTap && time - lastTap.time < 300 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 24) {
+      if (zoom == null) zoomAt(0, point, Math.ceil(z * 2))
+      else onfit()
+      lastTap = null
+    } else {
+      lastTap = { ...tap, time }
+      if (zoom != null) pan(width / 2 - point.x, height / 2 - point.y)
+    }
   }
 
   function key(e: KeyboardEvent) {
@@ -219,7 +269,7 @@
     else if (ARROWS[k]) {
       e.preventDefault()
       const s = Math.max(1, p) * (e.shiftKey ? 10 : 1) // one art pixel x zoom
-      el.scrollBy(ARROWS[k][0] * s, ARROWS[k][1] * s)
+      pan(-ARROWS[k][0] * s, -ARROWS[k][1] * s)
     }
   }
   const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
@@ -237,10 +287,14 @@
   bind:clientWidth={width}
   bind:clientHeight={height}
   style:--padding="{padding}px"
-  class="stage"
+  style:--gutter-x="{gutterX}px"
+  style:--gutter-y="{gutterY}px"
+  class={['stage', { interactive: !!candidate, panning, dividing }]}
+  oncontextmenu={(e) => { if (candidate) e.preventDefault() }}
+  onauxclick={(e) => { if (candidate) e.preventDefault() }}
   tabindex="0"
   role="group"
-  aria-label={T.preview}
+  aria-label={t('preview')}
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
@@ -256,19 +310,21 @@
       <div class={['frame', { dim }]} style:width={px(frame[2] - frame[0])} style:height={px(frame[3] - frame[1])}>
         <div
           bind:this={art}
-          class={['art', { checker: before || split || report?.output?.transparent }]}
+          class={['art', { checker: report?.output?.transparent }]}
           style:--seam={split ? `${seam}px` : '0px'}
           style:left={px(-frame[0])} style:top={px(-frame[1])} style:width={px(w)} style:height={px(h)}
         >
-          <!-- Clip both halves independently so a transparent pixel reveals only the checker. -->
-          <div class={['pic', { hidden: before, split }]} role="img" aria-label={label} aria-hidden={before}>
+          <!-- Never clip or rescale the result when entering Split. At fractional
+               zoom a new clipping layer can shift nearest-neighbour sampling. -->
+          <div class={['pic', { hidden: before }]} role="img" aria-label={label} aria-hidden={before}>
             <canvas {@attach draw}></canvas>
             {#if showGrid && !before && p >= 6}
               <div class="pixgrid" style:background-size="{p}px {p}px" aria-hidden="true"></div>
             {/if}
           </div>
           {#if (before || split) && geo}
-            <div class={['source', { split }]}>
+            <!-- The source's opaque checker masks the result even in transparent areas. -->
+            <div class={['source', 'checker', { split }]}>
               <div
                 class={['crop', { outline: before && !geo.full }]}
                 style:left={px(geo.dst[0])} style:top={px(geo.dst[1])}
@@ -300,7 +356,7 @@
               <div class="divider" aria-hidden="true"></div>
               <input
                 type="range" min="0" max="100" step="any" bind:value={position}
-                aria-label={T.splitPosition} aria-valuetext={splitValue(Math.round(position))}
+                aria-label={t('splitPosition')} aria-valuetext={splitValue(Math.round(position))}
               />
               <svg class="handle" viewBox="0 0 32 32" aria-hidden="true">
                 <path d="M13 11 8 16l5 5m6-10 5 5-5 5" />
@@ -325,9 +381,12 @@
     outline-offset: -3px; user-select: none; -webkit-user-select: none;
     container-type: size; overflow-anchor: none; scrollbar-width: none;
   }
+  .interactive { cursor: grab; -webkit-touch-callout: none; }
+  .panning, .panning .divider { cursor: grabbing; }
+  .dividing { cursor: ew-resize; }
   .wrap {
     display: grid; place-items: center; min-width: 100%; min-height: 100%; width: max-content;
-    padding: var(--padding); box-sizing: border-box; overflow: clip;
+    padding: var(--gutter-y) var(--gutter-x); box-sizing: border-box; overflow: clip;
   }
   .frame { position: relative; }
   .frame.dim { opacity: 0.4; }
@@ -336,7 +395,6 @@
   .art, .whole, .sample { box-shadow: var(--art-shadow); }
   .pic, .source, .cuts { position: absolute; inset: 0; }
   .pic.hidden { visibility: hidden; }
-  .pic.split { clip-path: inset(0 0 0 var(--seam)); }
   .source { pointer-events: none; }
   .source.split { clip-path: inset(0 calc(100% - var(--seam)) 0 0); }
   .split .crop { overflow: clip; }
@@ -373,7 +431,7 @@
   .comparison input {
     appearance: none; position: absolute; left: -22px; top: 50%; transform: translateY(-50%);
     width: calc(100% + 44px); height: 44px; padding: 0; border: 0; margin: 0;
-    opacity: 0; cursor: ew-resize; touch-action: none;
+    opacity: 0; cursor: inherit; touch-action: none;
   }
   .comparison input::-webkit-slider-thumb { appearance: none; width: 44px; height: 44px; }
   .comparison input::-moz-range-thumb { width: 44px; height: 44px; border: 0; }

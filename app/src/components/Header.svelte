@@ -1,29 +1,37 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { onMount } from 'svelte'
+  import { localeName } from 'whisper-i18n'
   import icons from '../lib/icons.svg?no-inline'
   import { T } from '../lib/copy.ts'
+  import { browserLocale, currentLocale, languageChoice, languageLabel, locales, pickLanguage, t } from '../lib/i18n.ts'
   import Dialog from './Dialog.svelte'
 
-  let { name, filename, sample, detailsEnabled, onpick, onexample, ondetails, children }: {
+  let { name, filename, sample, detailsEnabled, inspectorOpen, onpick, onexample, ondetails, oninspector, children }: {
     name: string
     filename: string
     sample: string | null
     detailsEnabled: boolean
+    inspectorOpen: boolean | null
     onpick: () => void
     onexample: (path: string) => void
     ondetails: () => void
+    oninspector: () => void
     children: Snippet
   } = $props()
 
-  const examples = Object.entries(T.samples).map(([key, label]) => ({
+  const examples = $derived(Object.entries(T.samples).map(([key, label]) => ({
     label,
     path: key === 'lake' ? 'lake-day.webp' : `samples/${key}.png`,
     thumb: key === 'lake' ? 'lake-day.webp' : `samples/${key}-thumb.png`,
-  }))
+  })))
   const current = $derived(examples.find(e => e.path === sample))
+  const languageName = $derived(localeName(currentLocale()))
+  let automatic = $state(browserLocale())
+  let languageFailed = $state(false)
   let help = $state(false)
   let dark = $state(document.documentElement.dataset.theme === 'dark')
+  const themeLabel = $derived(dark ? t('light') : t('dark'))
   let options: HTMLDivElement
   let documentButton: HTMLButtonElement
 
@@ -37,6 +45,17 @@
     setTheme(!dark)
     try { localStorage.setItem('pixilate-theme', dark ? 'dark' : 'light') } catch { /* Session only. */ }
   }
+  async function switchLanguage(select: HTMLSelectElement) {
+    languageFailed = false
+    if (await pickLanguage(select.value) === false) {
+      select.value = languageChoice()
+      languageFailed = true
+    }
+  }
+  function browserChanged() {
+    automatic = browserLocale()
+    if (!languageChoice()) void pickLanguage('')
+  }
   function showGuide() {
     if (options.matches(':popover-open')) {
       options.hidePopover()
@@ -47,45 +66,68 @@
   onMount(() => setTheme(dark))
 </script>
 
+<svelte:head><title>{t('pageTitle')}</title></svelte:head>
+<svelte:window onlanguagechange={browserChanged} />
+
 {#snippet utilities()}
-  <button class="icon-btn" aria-label={T.help} title={T.help} onclick={showGuide}>
+  <button class="icon-btn" aria-label={t('help')} title={t('help')} onclick={showGuide}>
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#help" /></svg>
-    <span>{T.help}</span>
+    <span>{t('help')}</span>
   </button>
-  <button class="icon-btn" title={dark ? T.light : T.dark} aria-label={dark ? T.light : T.dark} onclick={switchTheme}>
+  <label class="icon-btn language" title="{t('language')} · {languageName}">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#globe" /></svg>
+    <span>{t('language')}</span>
+    <span class="language-name">{languageName}<svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#down" /></svg></span>
+    <select aria-label={t('language')} value={languageChoice()} onchange={e => switchLanguage(e.currentTarget)}
+      onblur={() => (languageFailed = false)}>
+      <option value="">{t('automatic')} · {localeName(automatic)}</option>
+      {#each locales as id (id)}
+        <option value={id} lang={id}>{languageLabel(id)}</option>
+      {/each}
+    </select>
+  </label>
+  {#if languageFailed}<p role="alert" class="language-error">{t('languageFailed')}</p>{/if}
+  <button class="icon-btn" title={themeLabel} aria-label={themeLabel} onclick={switchTheme}>
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{dark ? 'sun' : 'moon'}" /></svg>
-    <span>{dark ? T.light : T.dark}</span>
+    <span>{themeLabel}</span>
   </button>
 {/snippet}
 
 <header class="top">
   <div class="start">
     <h1 class="brand"><img src="{import.meta.env.BASE_URL}mark.svg" alt="" width="28" height="28" /><span>{T.app}</span></h1>
-    <button class="open" class:primary={!!sample || !name} title={T.openImage} aria-label={T.openImage} onclick={onpick}>
+    <button class={['open', { primary: !!sample || !name }]} title={t('openImage')} aria-label={t('openImage')} onclick={onpick}>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#folder" /></svg>
-      <span>{T.openImage}</span><span class="brief">{T.open}</span>
+      <span>{t('openImage')}</span><span class="brief">{t('open')}</span>
     </button>
   </div>
   <div class="document">
     <button class="filename" bind:this={documentButton} popovertarget="image-options"
-      aria-label="{T.documentMenu}, {current ? T.example + ' · ' + current.label : name || T.examples}" title={name || T.examples}>
-      {#if current}<span class="example">{T.example}</span>{/if}
-      <span class="name" class:sample-name={!!current}>{current?.label ?? (filename || T.examples)}</span>
+      aria-label="{t('documentMenu')}, {current ? t('example') + ' · ' + current.label : name || t('examples')}" title={name || t('examples')}>
+      {#if current}<span class="example">{t('example')}</span>{/if}
+      <span class={['name', { 'sample-name': !!current }]}>{current?.label ?? (filename || t('examples'))}</span>
       <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#down" /></svg>
     </button>
-    <button class="icon-btn info" aria-label={T.details} title={T.details} onclick={ondetails} disabled={!detailsEnabled}>
+    <button class="icon-btn info" aria-label={t('details')} title={t('details')} onclick={ondetails} disabled={!detailsEnabled}>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#info" /></svg>
     </button>
   </div>
   <div class="end">
     <div class="utils">{@render utilities()}</div>
+    {#if inspectorOpen !== null}
+      {@const label = inspectorOpen ? t('hideSettings') : t('showSettings')}
+      <button class="icon-btn" aria-label={label} title={label} aria-expanded={inspectorOpen} aria-controls="inspector"
+        onclick={(e) => { e.currentTarget.focus({ preventScroll: true }); oninspector() }}>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#panel" /></svg>
+      </button>
+    {/if}
     {@render children()}
   </div>
 </header>
 
 <div id="image-options" class="menu" popover="auto" bind:this={options}>
   {#if name}<p class="current num">{name}</p>{/if}
-  <h2 class="block-title">{T.examples}</h2>
+  <h2 class="block-title">{t('examples')}</h2>
   <div class="samples">
     {#each examples as e (e.path)}
       <button onclick={() => { options.hidePopover(); onexample(e.path) }} aria-pressed={e.path === sample}>
@@ -100,8 +142,8 @@
 
 <Dialog open={help} labelledby="help-title" onclose={() => (help = false)}>
   <div class="help-head">
-    <h2 id="help-title">{T.help}</h2>
-    <button class="icon-btn" aria-label={T.close} onclick={() => (help = false)}>
+    <h2 id="help-title">{t('help')}</h2>
+    <button class="icon-btn" aria-label={t('close')} onclick={() => (help = false)}>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#x" /></svg>
     </button>
   </div>
@@ -110,7 +152,7 @@
       <section><h3>{title}</h3><p>{text}</p></section>
     {/each}
     <a class="linkish" href="https://github.com/Shilo/pixilate" target="_blank" rel="noreferrer">
-      {T.source}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#external" /></svg>
+      {t('source')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#external" /></svg>
     </a>
   </div>
 </Dialog>
@@ -137,17 +179,26 @@
   .open { padding: 0 15px; font-weight: 600; flex: none; background: var(--button-bg); }
   .open .icon, .info .icon { width: 18px; height: 18px; }
   .open.primary { background: var(--gl-color-primary); color: var(--gl-color-on-primary); }
+  .document { min-width: 0; }
   .filename { min-width: 0; gap: 7px; }
-  .example { color: var(--gl-color-text-muted); font-weight: 450; }
+  .example { color: var(--gl-color-text-muted); font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .example::after { content: '/'; margin-left: 7px; opacity: .55; }
   .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 25vw; }
   .chevron { width: 15px; height: 15px; color: var(--gl-color-text-muted); }
   .info { width: 34px; }
   .brief, .compact-utils, .utils span { display: none; }
+  .language { position: relative; }
+  .language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+  .language:has(:focus-visible) { outline: 3px solid var(--ring); outline-offset: 2px; }
+  .utils .language-error {
+    position: fixed; top: var(--head-h); right: 16px; z-index: 2; max-width: min(320px, 100vw - 32px);
+    border: 1px solid var(--gl-border-medium); border-radius: 12px; padding: 12px;
+    background: var(--floating); box-shadow: var(--menu-shadow);
+  }
   .current { font-size: .8125rem; color: var(--gl-color-text-muted); padding: 4px 8px 12px; overflow-wrap: anywhere; }
   #image-options { inset-inline: 0; margin-inline: auto; width: min(288px, 100vw - 24px); }
   .menu h2 { padding: 6px 8px 8px; }
-  .samples button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; text-align: start; }
+  .samples button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; text-align: start; overflow-wrap: anywhere; }
   .samples img { object-fit: contain; image-rendering: pixelated; border-radius: 5px; }
   .samples .icon { margin-left: auto; color: var(--ring); }
   .help-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 10px 24px; }
@@ -165,23 +216,32 @@
     .open, .filename { min-height: 44px; }
     .info { width: 44px; }
   }
-  @media (max-width: 950px), (max-width: 62rem) {
+  @media (max-width: 67rem) {
     .top { grid-template-columns: auto minmax(0, 1fr) auto; padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); gap: 6px; }
     .start { gap: 12px; }
     .brand span, .brand::after { display: none; }
     .document { justify-content: center; }
     .end { gap: 6px; }
   }
-  @media (max-width: 700px), (max-width: 44rem) {
+  /* Leave room for the inspector toggle and longer translations on landscape phones. */
+  @media (max-width: 700px), (max-width: 44rem), (max-width: 54rem) and (max-height: 559px) {
     .utils { display: none; }
     .compact-utils { display: grid; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--gl-border-subtle); }
-    .compact-utils button { width: 100%; justify-content: start; padding-inline: 12px; gap: 12px; font-size: .875rem; }
+    .compact-utils .icon-btn {
+      width: 100%; min-width: 0; height: auto; min-height: 44px; justify-content: start; padding: 5px 12px;
+      gap: 12px; font-size: .875rem; overflow-wrap: anywhere; text-align: start;
+    }
+    .compact-utils .language-name { display: flex; align-items: center; gap: 4px; margin-left: auto; font-weight: 450; text-align: end; }
+    .compact-utils .language-error { padding: 0 12px 8px; }
     .filename { padding: 0 4px; }
     .open { padding-inline: 12px; gap: 7px; }
   }
-  @media (max-width: 580px), (max-width: 36rem) {
-    .open span:not(.brief), .sample-name, .example::after { display: none; }
+  @media (max-width: 48rem), (max-width: 62rem) and (max-height: 559px) {
+    .open span:not(.brief) { display: none; }
     .brief { display: inline; }
+  }
+  @media (max-width: 580px), (max-width: 36rem), (max-width: 44rem) and (min-aspect-ratio: 3/2) {
+    .sample-name, .example::after { display: none; }
     .brand img { width: 24px; height: 24px; }
     .start { gap: 8px; }
     .example { color: inherit; font-weight: 560; }
@@ -193,9 +253,10 @@
     .brand { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
     .open { padding-inline: 10px; }
   }
-  @media (max-width: 340px) {
+  @media (max-width: 364px) {
     .open .icon { display: none; }
-    .open { padding-inline: 12px; }
+    .open { min-width: 44px; justify-content: center; padding-inline: 6px; }
+    .filename { padding-inline: 0; }
   }
   @container layout (max-width: 18rem) {
     .top { grid-template-columns: 1fr 1fr; row-gap: 0; }

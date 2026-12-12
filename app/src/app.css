@@ -114,7 +114,15 @@ h1, h2, h3, p { margin: 0; }
   height: var(--app-h, 100dvh); display: grid; overflow: hidden;
   grid-template: "top" auto "stage" minmax(0, 1fr) "dock" auto / minmax(0, 1fr);
 }
-#app:has(.side) { grid-template: "top top" auto "stage dock" minmax(0, 1fr) / minmax(0, 1fr) var(--panel-w); }
+/* Keep the inspector at its natural width while its grid track slides it out of view.
+   Clipping prevents focus on a newly revealed field from scrolling the whole editor. */
+#app:has(> .side) {
+  --panel-duration: 200ms;
+  grid-template: "top top" auto "stage dock" minmax(0, 1fr) / minmax(0, 1fr) var(--panel-w);
+  overflow: clip;
+  transition: grid-template-columns var(--panel-duration) cubic-bezier(.2,.75,.3,1);
+}
+#app:has(> .side[inert]) { grid-template-columns: minmax(0, 1fr) 0px; }
 .stage-area {
   grid-area: stage; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; container: workspace / size;
   background-color: var(--stage-bg); background-image: radial-gradient(var(--dot) .8px, transparent 1px);
@@ -126,7 +134,11 @@ h1, h2, h3, p { margin: 0; }
   background: var(--surface-solid); border: 0; border-top: 1px solid var(--gl-border-subtle);
   border-radius: 0; padding: 0; box-shadow: none; backdrop-filter: none;
 }
-.dock.side { max-height: none; border-top: 0; border-left: 1px solid var(--gl-border-subtle); padding-right: env(safe-area-inset-right); }
+.dock.side {
+  width: var(--panel-w); max-height: none; border-top: 0;
+  border-left: 1px solid var(--gl-border-subtle); padding-right: env(safe-area-inset-right);
+}
+.dock.side[inert] { visibility: hidden; transition: visibility 0s var(--panel-duration); }
 .dock-scroll {
   position: relative; min-height: 0; overflow: auto; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: var(--gl-border-medium) transparent; scroll-padding-block: 8px;
@@ -259,7 +271,7 @@ svg.icon, .glass-btn svg.icon { width: 19px; height: 19px; fill: none; stroke: c
 }
 @media (forced-colors: active) {
   :root, [data-theme] { --ring: Highlight; }
-  .glass-segmented__item[aria-pressed="true"], .glass-badge--selected, .icon-btn[aria-pressed="true"], .keep[aria-pressed="true"] { outline: 2px solid Highlight; }
+  .glass-segmented__item[aria-pressed="true"], .glass-badge--selected, .icon-btn[aria-pressed="true"], .icon-btn[aria-expanded="true"], .keep[aria-pressed="true"] { outline: 2px solid Highlight; }
   .glass-toggle__thumb { background: CanvasText; }
   .glass-toggle__input:checked + .glass-toggle__track { background: Highlight; }
 }

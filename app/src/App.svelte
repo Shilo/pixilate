@@ -2,6 +2,7 @@
   import type { Info, Result, ResultReply, Reply, Size, GridOverride as GridSettings, Settings, OpenFile, Previous, Status, Tools as ToolsState } from './lib/types.ts'
   // App shell and state machine (spec §5): EMPTY → ANALYSING → NEEDS_SIZE | CONVERTING → RESULT | FAILED.
   // The worker does all decoding and conversion; this thread only draws, so the output is the engine's bytes.
+  import { t } from './lib/i18n.ts'
   import { onMount, tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import Header from './components/Header.svelte'
@@ -18,8 +19,8 @@
   import { canDrop, fetchDiscordImage, transferredImage } from './lib/transfer.ts'
   import icons from './lib/icons.svg?no-inline'
   import {
-    T, dims, reason, styleLabel, styleDesc, detectedSize, warningLine, errorCopy, fileError, derivation, needsHeading,
-    readyStatus, subjectNote, bgLine, trimCaption, savedToast, copiedToast, coloursUsed, toolsButton, sizeName, zoomTip, artLabel, topDims, STYLE_ORDER,
+    decimal, dims, reason, styleLabel, styleDesc, detectedSize, warningLine, errorCopy, fileError, derivation, needsHeading,
+    readyStatus, bgLine, trimCaption, savedToast, copiedToast, coloursUsed, toolsButton, sizeName, zoomTip, artLabel, topDims, STYLE_ORDER,
   } from './lib/copy.ts'
   import {
     DEFAULT_TOOLS, chips, prefill, needsCase, isValid, showsFit, toEngineOpts, baseName, fileName, recipe, deriveH, deriveW,
@@ -31,7 +32,7 @@
   const touchPointer = new MediaQuery('(pointer: coarse)')
   const canCopy = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write
   const shareFiles = !!navigator.canShare?.({ files: [new File([new Uint8Array(1)], 'x.png', { type: 'image/png' })] })
-  const blankSize = (lock = true): Size => ({ w: null, h: null, lock, fit: 'contain', source: null, chip: null, note: null, derived: null })
+  const blankSize = (lock = true): Size => ({ w: null, h: null, lock, fit: 'contain', source: null, chip: null, derived: null })
 
   const side = $derived(sideLayout.current)
   const coarse = $derived(touchPointer.current)
@@ -39,7 +40,7 @@
   let status = $state<Status>('empty') // empty | analysing | needs | converting | result | failed
   let file = $state.raw<OpenFile | null>(null) // { name, base, bytes, mime, url }
   let info = $state.raw<Info | null>(null) // analysis reply
-  let derivationText = $state('')
+  const derivationText = $derived(info ? derivation(info) : '')
   let prefilled = $state.raw<Size | null>(null)
   let grid = $state.raw<GridSettings | null>(null) // pixel grid override { cols, rows } (AUTO-008), null = detected
   let gridOpen = $state(false), presetsOpen = $state(false)
@@ -51,7 +52,8 @@
   let error = $state.raw<{ code: string | null; message: string } | null>(null) // engine error { code, message }
   let fileErr = $state.raw<{ code: string; name: string | null } | null>(null) // a file that couldn't be opened { code, name }
   let sizeDraft = $state(false), gridDraft = $state(false)
-  let bgKept = $state<string | null>(null) // Remove background was refused and switched back off
+  let refusedBackground = $state.raw<Previous['refusedBackground']>(null)
+  const bgKept = $derived(refusedBackground ? bgLine(refusedBackground) ?? t('bgKept') : null)
   let busy = $state({ pill: false, stop: false, slow: false })
   let looking = $state(false)
   let stoppedFlash = $state(false)
@@ -59,6 +61,7 @@
   let zoom = $state<number | null>(null), fitz = $state(1), dpr = $state(1)
   let exportScale = $state(1)
   let openSection = $state<string | null>(matchMedia('(min-height: 700px)').matches ? 'style' : null)
+  let inspectorOpen = $state(true)
   let detailsOpen = $state(false)
   let dragging = $state(false)
   let toast = $state(''), live = $state('')
@@ -104,9 +107,9 @@
     const m = report.route === 'grid' ? report.fit.basis : bw >= bh ? [L, deriveH(L, bw, bh)] : [deriveW(L, bw, bh), L]
     return m[0] <= 1024 && m[1] <= 1024 && (m[0] !== size.w || m[1] !== size.h) ? m : null
   })
-  const caption = $derived((status === 'failed' || dirty) && cand ? T.previous : trimBox
-    ? `${T.subject} · ${dims(trimBox[2] - trimBox[0], trimBox[3] - trimBox[1])} ${T.px}` : null)
-  const saveWhy = $derived(ready ? null : dirty ? T.fixDraft : status === 'failed' ? T.failedSave : status === 'needs' ? T.chooseFirst : T.wait)
+  const caption = $derived((status === 'failed' || dirty) && cand ? t('previous') : trimBox
+    ? `${t('subject')} · ${dims(trimBox[2] - trimBox[0], trimBox[3] - trimBox[1])} px` : null)
+  const saveWhy = $derived(ready ? null : dirty ? t('fixDraft') : status === 'failed' ? t('failedSave') : status === 'needs' ? t('chooseFirst') : t('wait'))
   const errInfo = $derived(error ? errorCopy(error.code) : null)
   // panel warning line: the "Also fits" hint only when such a chip exists; the colour-metadata note lives in Details
   const warnLine = $derived(report ? warningLine(report.warnings.filter((w) => !w.startsWith('colour metadata') &&
@@ -114,17 +117,17 @@
   const colours = $derived(report ? report.output.colors ?? countColours(cand!.rgba) : null) // Original: counted here
   const swatches = $derived(cand && report?.output.colors != null ? paletteSwatches(cand.rgba) : [])
   const stagingSample = $derived((loadingStarter && !fileErr) || (file?.sample === starter && !cand && (status === 'analysing' || status === 'converting')))
-  const zoomText = $derived(!hasResult && !stagingSample ? T.fitImage : zoom == null && fitz < 1 ? T.fitShrunk : `${Math.round(z * 10) / 10}×`)
-  const sizeCaption = $derived(size.source === 'detected' ? T.detected : size.source === 'sprite' ? T.subject : isValid(size) ? T.yourSize : T.chooseSize)
+  const zoomText = $derived((!hasResult && !stagingSample) || (zoom == null && fitz < 1) ? t('fitImage') : `${decimal(z, z < 1 ? 2 : 1)}×`)
+  const sizeCaption = $derived(size.source === 'detected' ? t('detected') : size.source === 'sprite' ? t('subject') : isValid(size) ? t('yourSize') : t('chooseSize'))
 
-  const filename = $derived(file ? file.name ?? T.pasted : '')
+  const filename = $derived(file ? file.name ?? t('pasted') : '')
   const documentName = $derived(info ? topDims(filename, info.width, info.height) : filename)
   const compactSections = $derived([
-    { id: 'size', icon: 'size', title: T.size, value: dirty ? T.editSize : isValid(size) ? dims(size.w, size.h) : T.chooseSize,
-      label: isValid(size) ? sizeName(size.w, size.h, sizeCaption) : T.chooseSize },
-    { id: 'style', icon: 'layers', title: T.style, value: styleLabel(shownStyle), label: T.style },
-    { id: 'colours', icon: 'palette', title: T.colours, value: tools.colors === 'auto' ? T.auto : tools.colors, label: T.colours },
-    { id: 'tools', icon: 'sliders-horizontal', title: T.tools, value: null, label: toolsButton(toolCount) },
+    { id: 'size', icon: 'size', title: t('size'), value: dirty ? t('editSize') : isValid(size) ? dims(size.w, size.h) : t('chooseSize'),
+      label: isValid(size) ? sizeName(size.w, size.h, sizeCaption) : t('chooseSize') },
+    { id: 'style', icon: 'layers', title: t('style'), value: styleLabel(shownStyle), label: t('style') },
+    { id: 'colours', icon: 'palette', title: t('colours'), value: tools.colors === 'auto' ? t('auto') : tools.colors, label: t('colours') },
+    { id: 'tools', icon: 'sliders-horizontal', title: t('tools'), value: null, label: toolsButton(toolCount) },
   ])
   const canReset = $derived(!!info && (dirty || !!grid || !!chosen || toolCount > 0 || !size.lock ||
     (isValid(size) && size.source !== 'detected') || exportScale !== 1))
@@ -201,6 +204,12 @@
     clearTimeout(announceTimer)
   }
 
+  function requireSize() {
+    status = 'needs'
+    inspectorOpen = true
+    openSection = 'size'
+  }
+
   function onAnalysis(m: Info) {
     if (prev) { URL.revokeObjectURL(prev.file.url); prev = null }
     looking = false
@@ -210,7 +219,6 @@
     }
     exportScale = 1
     info = m
-    derivationText = derivation(m)
     prefilled = prefill(m)
     needs = needsCase(m)
     size = prefilled ?? blankSize()
@@ -223,9 +231,8 @@
       announce(derivationText)
       return run()
     }
-    status = 'needs'
+    requireSize()
     announce(needsHeading(needs, m))
-    openSection = 'size'
     if (moveFocus) tick().then(() => heads.size?.focus())
   }
 
@@ -239,13 +246,13 @@
     if (dimsChanged) zoom = null
     // A refused Remove background switches itself back off (the result would be the same) and says so.
     if (pending!.tools.background && !report!.background.applied) {
-      bgKept = bgLine(report!.background) ?? T.bgKept
+      refusedBackground = report!.background
       tools = { ...tools, background: false, trim: info!.hasAlpha ? tools.trim : false }
       return run() // announced with the next result
     }
     // Crop to subject on a detected size: switch to the subject's own detected size (a size the user picked stays)
     if (pending!.tools.trim && size.source === 'detected' && match && report!.route === 'grid') {
-      size = { ...size, w: match[0], h: match[1], source: 'sprite', chip: 'sprite', auto: true, note: subjectNote(match[0], match[1]), derived: null }
+      size = { ...size, w: match[0], h: match[1], source: 'sprite', chip: 'sprite', auto: true, derived: null }
       return run() // announced with the next result
     }
     const extra = [bgKept, tools.background && bgLine(report!.background), tools.trim && trimCaption(report)].filter(Boolean).join(' ')
@@ -259,7 +266,7 @@
     clearTimeout(announceTimer)
     if (file) URL.revokeObjectURL(file.url)
     if (!prev) { client.clear(); file = null; info = null; result = null; status = 'empty'; return }
-    ;({ file, zoom, mode, showGrid, sourceGrid, openSection, error, bgKept, info, derivationText, prefilled, needs, size, tools, grid, gridOpen, result, chosen, status } = prev)
+    ;({ file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, prefilled, needs, size, tools, grid, gridOpen, result, chosen, status } = prev)
     prev = null
     lastKey = result?.settings?.key ?? null
     client.restore(file.bytes, file.mime)
@@ -316,10 +323,9 @@
       lastKey = null
       needs = 'stopped'
       size = blankSize(size.lock)
-      status = 'needs'
-      if (!side) openSection = 'size'
+      requireSize()
     }
-    announce(T.stopped)
+    announce(t('stopped'))
     focusStage()
   }
   // a user change dismisses an engine error only through its replacement job; a refusal note clears at once
@@ -344,10 +350,10 @@
     zoom = null
     lastKey = null
     needs = needsCase(info!)
-    status = 'needs'
+    requireSize()
   }
   function setTools(t: ToolsState) {
-    bgKept = null
+    refusedBackground = null
     // the automatic subject size goes back to the detected size when Crop to subject is turned off
     if (!t.trim && size.auto && prefilled) size = prefilled
     tools = t
@@ -360,10 +366,9 @@
     tools = { ...DEFAULT_TOOLS }
     gridOpen = presetsOpen = gridDraft = sizeDraft = false
     exportScale = 1
-    bgKept = null
+    refusedBackground = null
     size = prefilled ? { ...prefilled } : blankSize()
     setGrid(null)
-    if (!isValid(size)) openSection = 'size'
   }
 
   // ---- open ----
@@ -381,17 +386,17 @@
     if (id !== readId) return
     loadingStarter = false
     document.querySelector<HTMLElement>(':popover-open')?.hidePopover()
-    if (file && !prev) prev = { file, zoom, mode, showGrid, sourceGrid, openSection, error, bgKept, info, derivationText, prefilled, needs, size, tools, grid, gridOpen, result, chosen, status }
+    if (file && !prev) prev = { file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, prefilled, needs, size, tools, grid, gridOpen, result, chosen, status }
     else if (file) URL.revokeObjectURL(file.url)
     file = { sample, name, base: baseName(name), bytes, mime: f.type || '', url: URL.createObjectURL(f) }
-    info = null; result = null; chosen = null; error = null; fileErr = null; bgKept = null; size = blankSize(); tools = { ...DEFAULT_TOOLS }
+    info = null; result = null; chosen = null; error = null; fileErr = null; refusedBackground = null; size = blankSize(); tools = { ...DEFAULT_TOOLS }
     grid = null; gridOpen = presetsOpen = false
     sizeDraft = gridDraft = sourceGrid = peek = false
     toast = ''; stoppedFlash = false
     lastKey = null; zoom = null; mode = 'after'; showGrid = false; shareReady = null
     stopBusy()
     status = 'analysing'
-    announce(T.analysing)
+    announce(t('analysing'))
     looking = false
     setTimeout(() => { if (status === 'analysing') looking = true }, 150)
     client.open(bytes, file.mime)
@@ -418,7 +423,7 @@
     const request = new AbortController()
     linkRequest = request
     fileErr = null
-    announce(T.fetching)
+    announce(t('fetching'))
     try {
       const image = await fetchDiscordImage(url, request.signal)
       if (id === readId) await openFile(image, image.name, id)
@@ -431,7 +436,7 @@
 
   // ---- export (Save and Share give the exact engine PNG; Copy goes through the clipboard) ----
   const pngFor = (s: number) => (s === 1 ? Promise.resolve(cand!.png) : client.exportPng(cand!.rgba, cand!.width, cand!.height, s))
-  const outName = (s: number) => fileName(file!.base, styleLabel(shownStyle)!.toLowerCase(), cand!.width, cand!.height, s)
+  const outName = (s: number) => fileName(file!.base, shownStyle === 'grid' ? 'faithful' : shownStyle!, cand!.width, cand!.height, s)
   function say(text: string) {
     toast = text
     announce(text)
@@ -447,7 +452,10 @@
     if (!ready) {
       say(saveWhy!)
       if (dirty || status === 'needs') {
-        if (!side && openSection !== 'size') await toggleSection('size')
+        if (side && !inspectorOpen) {
+          inspectorOpen = true
+          await tick()
+        } else if (!side && openSection !== 'size') await toggleSection('size')
         const field = document.querySelector<HTMLInputElement>('.sizing input.glass-input--error') ?? document.getElementById('size-w')
         field?.focus()
       }
@@ -456,16 +464,16 @@
     const s = scale, name = outName(s), source = cand
     try {
       const bytes = await pngFor(s)
-      if (source !== cand || s !== scale || !ready) return say(T.saveChanged)
+      if (source !== cand || s !== scale || !ready) return say(t('saveChanged'))
       download(new Blob([bytes], { type: 'image/png' }), name)
-    } catch { return say(T.saveFailed) }
+    } catch { return say(t('saveFailed')) }
     say(savedToast(name))
   }
   function copyPng() {
     if (!ready || !canCopy) return
     const s = scale, w = cand!.width * s, h = cand!.height * s
     const blob = pngFor(s).then((b) => new Blob([b], { type: 'image/png' }))
-    navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => say(copiedToast(w, h)), () => say(T.copyFailed))
+    navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => say(copiedToast(w, h)), () => say(t('copyFailed')))
   }
   async function share() {
     if (!ready) return
@@ -477,11 +485,11 @@
         if (candidate !== cand || s !== scale || !ready) return
         f = new File([bytes], name, { type: 'image/png' })
         shareReady = { candidate, scale: s, file: f }
-      } catch { return say(T.saveFailed) }
+      } catch { return say(t('saveFailed')) }
     }
     navigator.share({ files: [f] }).catch((e) => {
-      if (e?.name === 'NotAllowedError') say(T.shareAgain)
-      else if (e?.name !== 'AbortError') say(T.shareFailed)
+      if (e?.name === 'NotAllowedError') say(t('shareAgain'))
+      else if (e?.name !== 'AbortError') say(t('shareFailed'))
     })
   }
   function saveRecipe() {
@@ -490,7 +498,7 @@
     download(new Blob([JSON.stringify(j, null, 2)], { type: 'application/json' }), `${file!.base}-recipe.json`)
     say(savedToast(`${file!.base}-recipe.json`))
   }
-  const copyText = (t: string) => navigator.clipboard?.writeText(t).then(() => say(T.copy + ' ✓'), () => say(T.copyFailed))
+  const copyText = (text: string) => navigator.clipboard?.writeText(text).then(() => say(t('copy') + ' ✓'), () => say(t('copyFailed')))
 
   // ---- errors: one-tap fixes ----
   function fix(kind: string) {
@@ -501,13 +509,13 @@
       lastKey = null
       size = prefilled ?? blankSize()
       if (prefilled) run()
-      else { needs = needsCase(info!); status = 'needs'; error = null }
+      else { needs = needsCase(info!); requireSize(); error = null }
     } else if (kind === 'retry') { lastKey = null; run() }
   }
 
   // ---- styles, zoom, sections ----
   function toggleGrid() {
-    if (!gridOk) return say(viewMode === 'before' ? T.noGrid : T.gridZoom)
+    if (!gridOk) return say(viewMode === 'before' ? t('noGrid') : t('gridZoom'))
     if (viewMode === 'before') sourceGrid = !sourceGrid
     else showGrid = !showGrid
   }
@@ -577,9 +585,10 @@
 
 <input bind:this={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onchange={onPick} />
 <div class="sr-only" role="status" aria-live="polite">{live}</div>
-<a class="skip" href="#save">{T.skip}</a>
+<a class="skip" href="#save">{t('skip')}</a>
 
 <Header sample={stagingSample ? starter : file?.sample ?? null} name={documentName} {filename} detailsEnabled={!!info}
+  inspectorOpen={side ? inspectorOpen : null} oninspector={() => (inspectorOpen = !inspectorOpen)}
   onpick={() => picker.click()} onexample={example} ondetails={() => (detailsOpen = true)}>
   <Export w={cand?.width} h={cand?.height} {scale} disabled={saveWhy} primary={!!file && !file.sample}
     onscale={(s) => (exportScale = s)} onsave={save} oncopy={copyPng} onshare={share} {canCopy} {canShare} />
@@ -587,8 +596,8 @@
 
 <main class={['stage-area', { working: busy.pill }]}>
   <ViewBar enabled={hasResult} mode={viewMode} onmode={(m) => (mode = m)} showGrid={gridVisible} ongrid={toggleGrid}
-    {gridOk} gridWhy={viewMode === 'before' ? T.noGrid : T.gridZoom} {caption} example={!!file?.sample && !linkRequest}
-    {zoomText} zoomTitle={zoomTip(Math.round(z * 100) / 100)} onzoom={zoomBy}>
+    {gridOk} gridWhy={viewMode === 'before' ? t('noGrid') : t('gridZoom')} {caption}
+    {zoomText} zoomTitle={zoomTip(z)} onzoom={zoomBy}>
     <Stage
       candidate={cand}
       source={{ url: file && info ? file.url : '', width: info?.width ?? 0, height: info?.height ?? 0 }}
@@ -600,20 +609,20 @@
       ontoggle={() => (mode = mode === 'before' ? 'after' : 'before')} ongrid={toggleGrid}
     />
     {#if !stagingSample && status === 'empty'}
-      <div class="placeholder"><button class="pill-btn" onclick={() => example(starter)}>{T.retryExample}</button></div>
+      <div class="placeholder"><button class="pill-btn" onclick={() => example(starter)}>{t('retryExample')}</button></div>
     {/if}
     {#if linkRequest || (looking && status === 'analysing') || busy.pill}
       <div class="progress" role="presentation">
         <div class="pill">
-          <span class="spinner" aria-hidden="true"></span><span class="static-working">{T.working}</span>
-          <span>{linkRequest ? T.fetching : status === 'analysing' ? T.looking : T.making}</span>
+          <span class="spinner" aria-hidden="true"></span><span class="static-working">{t('working')}</span>
+          <span>{linkRequest ? t('fetching') : status === 'analysing' ? t('looking') : t('making')}</span>
           {#if linkRequest}
-            <button class="stopbtn" onclick={() => { beginRead(); announce(T.stopped) }}>{T.stop}</button>
+            <button class="stopbtn" onclick={() => { beginRead(); announce(t('stopped')) }}>{t('stop')}</button>
           {:else if busy.stop && status === 'converting'}
-            <button class="stopbtn" onclick={stop}>{T.stop}</button>
+            <button class="stopbtn" onclick={stop}>{t('stop')}</button>
           {/if}
         </div>
-        {#if busy.slow}<p class="small slow">{T.slow}</p>{/if}
+        {#if busy.slow}<p class="small slow">{t('slow')}</p>{/if}
       </div>
     {/if}
   </ViewBar>
@@ -622,15 +631,15 @@
       <p>{errInfo!.message}</p>
       <div class="row">
         <button class="glass-btn glass-btn--secondary glass-btn--sm glass-btn--auto" onclick={() => fix(errInfo!.fix)}>{errInfo!.label}</button>
-        {#if errInfo!.fix === 'retry'}<button class="linkish" onclick={() => copyText(`${error!.code}: ${error!.message}`)}>{T.copyDetails}</button>{/if}
+        {#if errInfo!.fix === 'retry'}<button class="linkish" onclick={() => copyText(`${error!.code}: ${error!.message}`)}>{t('copyDetails')}</button>{/if}
       </div>
     </div>
   {:else if fileErr}
     <div class="file-banner" role="alert">
       <p>{fileError(fileErr.code, fileErr.name)}</p>
       <div class="row">
-        <button class="glass-btn glass-btn--secondary glass-btn--sm glass-btn--auto" onclick={() => picker.click()}>{T.chooseAnother}</button>
-        <button class="icon-btn" aria-label={T.dismiss} onclick={() => (fileErr = null)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#x" /></svg></button>
+        <button class="glass-btn glass-btn--secondary glass-btn--sm glass-btn--auto" onclick={() => picker.click()}>{t('chooseAnother')}</button>
+        <button class="icon-btn" aria-label={t('dismiss')} onclick={() => (fileErr = null)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#x" /></svg></button>
       </div>
     </div>
   {/if}
@@ -643,76 +652,77 @@
     </h2>
     {#if id === 'size' && info && status !== 'needs'}
       <button class="text-action presets-toggle" aria-expanded={presetsOpen} onclick={() => (presetsOpen = !presetsOpen)}>
-        {T.sizePresets}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#down" /></svg>
+        {t('sizePresets')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#down" /></svg>
       </button>
     {:else if id === 'style' && overridden}
-      <button class="text-action" onclick={useBest}>{T.useBest}</button>
+      <button class="text-action" onclick={useBest}>{t('useBest')}</button>
     {:else if id === 'style' && result && result.candidates.length > 1}
-      <span class="recommended">{T.recommended}</span>
+      <span class="recommended">{t('recommended')}</span>
     {:else if id === 'colours' && colours != null}
       <span class="small muted num" title={coloursUsed(colours, report?.output?.colorsAllowed ?? null)}>{coloursUsed(colours, null)}</span>
     {:else if id === 'tools' && !side && canReset}
-      <button class="text-action" onclick={resetEdits}>{T.reset}</button>
+      <button class="text-action" onclick={resetEdits}>{t('reset')}</button>
     {/if}
     {#if !side}
-      <button class="text-action close-panel" onclick={() => toggleSection(id)}>{T.done}</button>
+      <button class="text-action close-panel" onclick={() => toggleSection(id)}>{t('done')}</button>
     {/if}
   </div>
 {/snippet}
 
-<aside class="dock glass-card" class:side aria-label={T.settings}>
-  <div class="dock-scroll">
+<aside id="inspector" class={['dock glass-card', { side }]} inert={side && !inspectorOpen} aria-label={t('settings')}>
+  <!-- Keep a focused phone field available if the layout switches back to a side inspector. -->
+  <div class="dock-scroll" onfocusin={() => (inspectorOpen = true)}>
     <section class="block sizing" id="panel-size" hidden={!side && openSection !== 'size'} aria-labelledby="h-size">
-      {@render sectionHead('size', T.outputSize, 'size')}
+      {@render sectionHead('size', t('outputSize'), 'size')}
       {#if info}
         <SizePicker {size} W={info.width} H={info.height} {info} {prefilled} presetsOpen={status === 'needs' || presetsOpen}
           heading={status === 'needs' ? needsHeading(needs, info) : null}
           {fitShown} {match} onchange={setSize} bind:editing={sizeDraft} />
         <GridOverride {grid} detected={detectedGrid(info)} W={info.width} H={info.height} open={gridOpen}
-          label={prefilled && !grid ? detectedSize(prefilled.w, prefilled.h) : T.adjustGrid}
+          label={prefilled && !grid ? detectedSize(prefilled.w, prefilled.h) : t('adjustGrid')}
           derivation={derivationText} bind:editing={gridDraft}
           ontoggle={() => {
             gridOpen = !gridOpen
             tick().then(() => document.getElementById(gridOpen ? 'grid-cols' : 'grid-toggle')?.focus())
           }} onchange={setGrid} />
       {:else}
-        <p class="small muted">{!file && !loadingStarter ? T.openPrompt : T.analysing}</p>
+        <p class="small muted">{!file && !loadingStarter ? t('openPrompt') : t('analysing')}</p>
       {/if}
     </section>
 
     <section class="block style-choice" id="panel-style" hidden={!side && openSection !== 'style'} aria-labelledby="h-style">
-      {@render sectionHead('style', T.style, 'layers')}
+      {@render sectionHead('style', t('style'), 'layers')}
       {#if result}
         <StylePicker {result} {shown} onchoose={choose} />
         <div class="notes">
-          {#if stoppedFlash}<p>{T.stopped}</p>{/if}
+          {#if stoppedFlash}<p>{t('stopped')}</p>{/if}
           {#if status !== 'failed'}
             <p>{overridden ? styleDesc(shownStyle, report!.route) : reason(result.recommendation, info!.grid.class)}</p>
             {#if warnLine}<p>{warnLine}</p>{/if}
           {/if}
         </div>
       {:else if stagingSample}
-        <div class="style-loading" aria-busy="true" aria-label={T.analysing}>
+        <div class="style-loading" aria-busy="true" aria-label={t('analysing')}>
           <span></span><span></span><span></span>
         </div>
       {:else if status === 'needs'}
-        <p class="notes">{T.chooseFirst}</p>
+        <p class="notes">{t('chooseFirst')}</p>
       {/if}
     </section>
 
     <section class="block" id="panel-colours" hidden={!side && openSection !== 'colours'} aria-labelledby="h-colours">
-      {@render sectionHead('colours', T.colours, 'palette')}
+      {@render sectionHead('colours', t('colours'), 'palette')}
       <fieldset disabled={!result}>
         <Colours {swatches} value={tools.colors} onchange={(colors) => setTools({ ...tools, colors })} />
       </fieldset>
     </section>
 
     <section class="block" id="panel-tools" hidden={!side && openSection !== 'tools'} aria-labelledby="h-tools">
-      {@render sectionHead('tools', T.tools, 'sliders-horizontal')}
+      {@render sectionHead('tools', t('tools'), 'sliders-horizontal')}
       <fieldset disabled={!result}>
         <Tools {tools} hasAlpha={!!info?.hasAlpha} report={result && status !== 'failed' ? report : null} {bgKept} onchange={setTools} />
       </fieldset>
-      {#if !side && toolCount}<button class="text-action" onclick={() => setTools({ ...DEFAULT_TOOLS })}>{T.allOff}</button>{/if}
+      {#if !side && toolCount}<button class="text-action" onclick={() => setTools({ ...DEFAULT_TOOLS })}>{t('allOff')}</button>{/if}
     </section>
   </div>
   {#if side}
@@ -720,15 +730,15 @@
       {#if cand}
         <span class="output-label num small">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#photo" /></svg>
-          {dims(cand.width * scale, cand.height * scale)} {T.px}
+          {dims(cand.width * scale, cand.height * scale)} px
         </span>
       {/if}
       <button class="text-action full-reset" disabled={!canReset} onclick={resetEdits}>
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#reset" /></svg>{T.reset}
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#reset" /></svg>{t('reset')}
       </button>
     </div>
   {:else}
-    <div class="mobile-tools" role="group" aria-label={T.settings}>
+    <div class="mobile-tools" role="group" aria-label={t('settings')}>
       {#each compactSections as item (item.id)}
         <button aria-expanded={openSection === item.id} aria-controls="panel-{item.id}" bind:this={btns[item.id]} aria-label={item.label}
           disabled={item.id === 'size' ? !info : !result} title={item.value ? `${item.title} · ${item.value}` : item.title} onclick={() => toggleSection(item.id)}>
@@ -749,7 +759,7 @@
   {info} {result} {shown} {swatches} {ready} {toast} onrecipe={saveRecipe} oncopyhash={copyText} />
 
 <div class="toast" class:on={!!toast} aria-hidden="true"><span class="num">{toast}</span></div>
-{#if dragging}<div class="drop" aria-hidden="true"><p>{T.dropHere}</p></div>{/if}
+{#if dragging}<div class="drop" aria-hidden="true"><p>{t('dropHere')}</p></div>{/if}
 
 <style>
   .progress {
@@ -786,14 +796,14 @@
   .full-reset { margin-inline-start: auto; }
   .output-label { color: var(--gl-color-text-muted); display: inline-flex; gap: 7px; align-items: center; }
   .output-label .icon { width: 16px; height: 16px; }
-  .mobile-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; border-top: 1px solid var(--gl-border-subtle); padding: 4px 6px max(6px, env(safe-area-inset-bottom)); }
+  .mobile-tools { display: grid; grid-template-columns: repeat(4, minmax(min-content, 1fr)); gap: 2px; border-top: 1px solid var(--gl-border-subtle); padding: 4px 6px max(6px, env(safe-area-inset-bottom)); }
   .mobile-tools button {
-    background: transparent; border: 0; min-width: 0; border-radius: 9px; cursor: pointer; min-height: 62px; display: flex;
+    background: transparent; border: 0; min-width: 0; padding: 2px 4px; border-radius: 9px; cursor: pointer; min-height: 62px; display: flex;
     flex-direction: column; align-items: center; justify-content: center; gap: 5px; color: var(--gl-color-text-muted); font-size: .8125rem; font-weight: 550;
   }
   .mobile-tools button[aria-expanded="true"] { color: var(--ring); background: var(--accent-bg); }
   .mobile-tools .icon { width: 21px; height: 21px; }
-  .mobile-tools span { max-width: 100%; overflow-wrap: anywhere; }
+  .mobile-tools span { max-width: 100%; overflow-wrap: break-word; }
   .mobile-tools .icon-wrap { position: relative; display: flex; }
   .active-dot { position: absolute; width: 6px; height: 6px; top: -2px; right: -7px; background: var(--ring); border-radius: 50%; }
   @media (max-height: 520px) { .mobile-tools button { min-height: 50px; } }

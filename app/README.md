@@ -6,19 +6,27 @@ Turn AI-generated or handmade images into real pixel art at the exact size you c
 
 1. **Start in the editor.** Lighthouse is a working example. Open a file or paste or drop a copied image, file or direct Discord image link anywhere in the app. Choose the image name in the top bar to try another example. The three sprites demonstrate grid recovery. Mountain lake demonstrates choosing a size when the grid is uncertain.
 2. **Set the output size.** Accept the detected size, choose a preset or enter dimensions from 1 to 1024 pixels. Keep shape links the two fields. Unlink them to enter an independent width and height. When the aspect ratios differ, choose Fit, Fill or Stretch.
-3. **Inspect the result.** Hold the preview to peek at the original. Split shows the original on the left and the output on the right. Drag or tap the divider track, or focus it and use the arrow keys. Fit uses all available space on the limiting axis while preserving the aspect ratio. For equal-width pixels, use the whole-number zoom steps or click the readout for 1×. Zoom never changes the PNG.
+3. **Inspect the result.** Hold the preview to peek at the original. Split shows the original on the left and the output on the right. Click or tap anywhere on the image to move the split line there. You can also drag the divider or focus it and use the arrow keys.
 4. **Choose corrections if needed.** Background removal, subject cropping, colour limits and manual grid adjustment are optional. The colour strip shows the result. Details includes the palette, warnings, keyboard shortcuts and a downloadable settings recipe.
-5. **Save PNG.** At 1× the file matches the artwork dimensions. The arrow beside Save opens enlargement options, final dimensions and any supported Copy and Share actions. Nearest-neighbour enlargement goes up to 16× with a limit of 4096 pixels per side. A successful replacement starts at 1×. If opening fails, the previous image and enlargement remain available.
+5. **Save PNG.** At 1× the file matches the artwork dimensions. Use the arrow beside Save to choose an enlargement, check the final dimensions and save directly from the menu. Copy and Share appear where supported. Nearest-neighbour enlargement goes up to 16× with a limit of 4096 pixels per side. A successful replacement starts at 1×. If opening fails, the previous image and enlargement remain available.
 
-On a desktop the inspector sits beside the artwork. On a phone, tap **Size**, **Style**, **Colours** or **Tools** below the canvas. Done closes the controls while keeping the result visible. The PNG dimensions appear below Save on narrow screens and at the foot of the side inspector on wide screens. Reset edits restores the initial settings for the current image. To release an image, switch to an example or close the tab.
+Scroll over a detail or pinch to zoom around it. Drag with the left, middle or right mouse button or with one finger to pan, even when the whole image fits. Outside Split, double-click or double-tap to zoom in or return to Fit. Fit uses all available space while preserving the aspect ratio. For equal-width pixels, use the whole-number zoom steps or click the zoom readout for 1×. Preview zoom never changes the PNG.
+
+On a desktop, use **Hide settings** to give the artwork the full width. **Show settings** restores the inspector with edits intact. On a phone, tap **Size**, **Style**, **Colours** or **Tools** below the canvas. Done closes the controls while keeping the result visible. The PNG dimensions appear below Save on narrow screens and at the foot of the side inspector on wide screens. Reset edits restores the initial settings for the current image. To release an image, switch to an example or close the tab.
 
 **Adjust pixel grid** in Size describes the original image in blocks across and down. Detected counts appear when available. The engine receives `manualPeriod = [width / columns, height / rows]`. The recipe includes both the counts and the engine option. Before can display the cut lines. Grid changes update automatically chosen dimensions and leave user-set dimensions intact. Reset removes the override. If no grid was detected and the override supplied the only size, clearing it returns to size selection.
+
+## Language
+
+Use the globe in the toolbar, or open the image menu on a small screen and choose **Language**. **Automatic** follows the browser. Choosing a specific language keeps it for future visits. Switching languages preserves the current image, edits, zoom and PNG export settings.
+
+Pixilate supports English, German, Spanish, French, Indonesian, Japanese, Korean, Brazilian Portuguese, Turkish and Simplified Chinese. English is the fallback. File names, recipe identifiers and raw diagnostic data keep their original values.
 
 ## Local processing
 
 Svelte 5.57.2, Vite 8.3.4, strict TypeScript 6.0.3 and GlassKit 1.22.2 power the interface. A Web Worker imports the engine directly from `../prototype/src/lib` via the `$engine` alias. At 1×, Save and Share use the engine PNG byte for byte. The system clipboard may re-encode a copied image.
 
-Local images and generated PNGs stay on the device. The app uses system fonts and starts with a dark canvas. The theme switch in the header or image menu saves only the selected theme in `localStorage` when available. No account, analytics or generative processing is involved.
+Local images and generated PNGs stay on the device. The app uses system fonts and starts with a dark canvas. When storage is available, the app saves the theme and explicit language choice in `localStorage`. Automatic clears the saved language. No account, analytics or generative processing is involved.
 
 Pasting or dropping a direct Discord image link requests that image from `cdn.discordapp.com` or `media.discordapp.net` over HTTPS. The request omits credentials and referrer, rejects redirects and preserves signed parameters. Discord message links require access to the message and are ignored. If a [signed attachment link](https://docs.discord.com/developers/reference#signed-attachment-cdn-urls) has expired, copy a fresh image link or paste the pixels directly. When the browser provides both pixels and a link, the pixels take priority. Ordinary text paste stays available in the size and grid fields.
 
@@ -32,7 +40,8 @@ Use Node.js **24.22.1** and npm **11.19.1**. Install the prototype first so its 
 cd prototype && npm ci
 cd ../app && npm ci
 npm run dev       # http://localhost:5210
-npm run check     # Svelte, TypeScript, build and test configuration
+npm run check     # Svelte, TypeScript, build and test configuration, and localization
+npm run check:locales  # catalog keys, placeholder consistency and code usage
 npm test          # settings, copy, geometry, job handling, sample previews and engine parity
 npx playwright install chromium
 npm run e2e:smoke # production desktop and touch flows, including decoded downloads
@@ -46,7 +55,8 @@ npm run example   # regenerate seeded PNG sources and native-size thumbnails
 ## Layout and assets
 
 - `src/App.svelte` handles file lifetime, worker replies, editing state, keyboard shortcuts and export.
-- `src/components/` contains the persistent header, preview, inspector controls and dialogs. User-facing copy lives in `src/lib/copy.ts`.
+- `src/components/` contains the persistent header, preview, inspector controls and dialogs. The [language module](src/lib/i18n.ts) loads the selected catalog on demand. [Copy helpers](src/lib/copy.ts) turn engine data into localized explanations.
+- [English](src/locales/en.json) is the source for the other nine catalogs in `src/locales/`. Keep named placeholders intact and include an `other` form for each plural group. Check label fit on a phone, especially the comparison controls and bottom dock.
 - `src/lib/opts.ts` translates controls to engine options and recipes. `geometry.ts` maps views, colours and enlargement. `client.ts` and `jobs.ts` handle worker lifecycles and jobs.
 - `scripts/make-example.mjs` contains the original cat, island and potion drawings. It applies seeded distortions, checks grid detection and writes `public/samples/`. The previews are the recommended engine outputs. The script also preserves the original `public/example.png`.
 - The pixel mark is a custom SVG. Lighthouse and Mountain lake are static examples created with OpenAI ImageGen for this project. The lighthouse illustration was converted to a 144 × 96 Smooth result and enlarged 4× using the seeded bilinear fixture generator. The bundled thumbnail matches the recommended conversion of this 576 × 384 source byte for byte. The app runs the real conversion on load. The two illustrations are separate from the sprite generation script.
@@ -56,6 +66,8 @@ npm run example   # regenerate seeded PNG sources and native-size thumbnails
 Pixilate is licensed under the [MIT License](../LICENSE).
 
 GlassKit 1.22.2 (`@jungherz-de/glasskit`, pinned exactly), MIT License, Copyright (c) 2026 Jungherz GmbH, <https://github.com/JUNGHERZ/GlassKit>. Only `glasskit.css` is used; the package has no install scripts and the stylesheet has no `@import` or remote `url()`. GlassKit is not affiliated with Pixilate.
+
+[Whisper-i18n](https://github.com/Shilo/whisper-i18n) 3.0.1 (MIT) provides message lookup, plurals, language detection and persistence. The catalogs ship with Pixilate.
 
 The SVG sprite in `src/lib/icons.svg` combines Lucide paths (ISC) with original glyphs. The worker bundles fast-png, iobuffer, fflate (MIT) and jpeg-js (BSD-3-Clause) through the engine. The full licence texts ship as `public/THIRD-PARTY-NOTICES.txt` (copied to `dist/`).
 

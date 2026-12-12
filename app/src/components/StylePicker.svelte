@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.ts'
   import type { Candidate, ResultReply } from '../lib/types.ts'
   interface Props { result: ResultReply; shown: string | null; onchoose: (id: string) => void }
-  import { T, STYLE_ORDER, styleLabel, styleName } from '../lib/copy.ts'
+  import { STYLE_ORDER, styleLabel, styleName } from '../lib/copy.ts'
   import { styleIdOf } from '../lib/opts.ts'
 
   let { result, shown, onchoose }: Props = $props()
@@ -18,7 +19,7 @@
 </script>
 
 <fieldset class="styles">
-  <legend class="sr-only">{T.style}</legend>
+  <legend class="sr-only">{t('style')}</legend>
   <div class="opts">
     {#each list as c (c.id)}
       {@const best = c.id === result.recommended}

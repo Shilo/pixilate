@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.ts'
   import type { Tools } from '../lib/types.ts'
-  import { T } from '../lib/copy.ts'
   import { COLOURS } from '../lib/opts.ts'
 
   let { swatches, value, onchange }: {
@@ -19,9 +19,9 @@
   })
 </script>
 
-<div class="glass-segmented colours" role="group" aria-label={T.colours}>
+<div class="glass-segmented colours" role="group" aria-label={t('colours')}>
   {#each COLOURS as c (c)}
-    <button class="glass-segmented__item num" aria-pressed={value === c} onclick={() => onchange(c)}>{c === 'auto' ? T.auto : c}</button>
+    <button class="glass-segmented__item num" aria-pressed={value === c} onclick={() => onchange(c)}>{c === 'auto' ? t('auto') : c}</button>
   {/each}
 </div>
 {#if palette.length}

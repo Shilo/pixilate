@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.ts'
   import type { Info, Result } from '../lib/types.ts'
   interface Props { swatches: string[]; open: boolean; ready: boolean; toast: string; onclose: () => void; variant: string; info: Info | null; result: Result | null; shown: string | null; onrecipe: () => void; oncopyhash: (hash: string) => void }
 // Plain report of the shown result (spec §8.7). Raw engine text appears only in the one Technical
   // disclosure at the end.
   import Dialog from './Dialog.svelte'
   import icons from '../lib/icons.svg?no-inline'
-  import { T, dims, styleLabel, styleDesc, reason, warningSentences, bgLine, trimCaption, failedStyle, metaClaim, cleanLine, bestIs } from '../lib/copy.ts'
+  import { T, dims, periodLabel, styleLabel, styleDesc, reason, warningSentences, bgLine, trimCaption, failedStyle, metaClaim, cleanLine, bestIs } from '../lib/copy.ts'
   import { styleIdOf } from '../lib/opts.ts'
   import { countColours } from '../lib/geometry.ts'
 
@@ -17,47 +18,46 @@
   const label = $derived(c ? styleLabel(styleIdOf(c, result)) : '')
   const best = $derived(!!c && c.id === result!.recommended)
   const bestCand = $derived(result?.candidates.find((x) => x.id === result.recommended) ?? null)
-  const per = (p: number[]) => (p[0] === p[1] ? `${p[0]} px` : `${p[0]} × ${p[1]} px`)
   const convGridDiffers = $derived(!!(r?.grid && g0 && (r.grid.native[0] !== g0.native[0] || r.grid.native[1] !== g0.native[1])))
   // decode warnings are listed once, under Image
   const notes = $derived(r ? warningSentences(r.warnings.filter((w) => !(info?.warnings ?? []).includes(w))) : [])
   const technical = $derived.by(() => {
     const out = []
-    if (result) out.push(`Recommendation: ${result.recommendation.rule}: ${result.recommendation.evidence}`)
-    if (r || g0) out.push('Grid evidence:', ...(r?.grid?.evidence ?? g0!.evidence))
-    if (r?.warnings.length) out.push('Warnings:', ...r.warnings)
-    if (r) out.push('Stages: ' + JSON.stringify({ background: r.background, trim: r.trim, cleanup: r.cleanup }))
-    for (const f of result?.failed ?? []) out.push(`Failed ${f.id}: ${f.message}`)
-    if (r) out.push('Options: ' + JSON.stringify(r.recipe.options))
+    if (result) out.push(`${t('technicalRec')}: ${result.recommendation.rule}: ${result.recommendation.evidence}`)
+    if (r || g0) out.push(t('technicalGrid') + ':', ...(r?.grid?.evidence ?? g0!.evidence))
+    if (r?.warnings.length) out.push(t('technicalWarnings') + ':', ...r.warnings)
+    if (r) out.push(t('technicalStages') + ': ' + JSON.stringify({ background: r.background, trim: r.trim, cleanup: r.cleanup }))
+    for (const f of result?.failed ?? []) out.push(`${t('technicalFailed', { style: f.id })}: ${f.message}`)
+    if (r) out.push(t('technicalOptions') + ': ' + JSON.stringify(r.recipe.options))
     return out.join('\n')
   })
 </script>
 
 <Dialog {open} {onclose} {variant} labelledby="details-title">
   <div class="head">
-    <h2 class="glass-modal__title" id="details-title">{T.details}</h2>
-    <button class="icon-btn close" aria-label={T.close} onclick={onclose}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#x" /></svg></button>
+    <h2 class="glass-modal__title" id="details-title">{t('details')}</h2>
+    <button class="icon-btn close" aria-label={t('close')} onclick={onclose}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#x" /></svg></button>
   </div>
   <div role="status" class="notice">{toast}</div>
   <div class="body">
     {#if c && r}
       <section>
-        <h3>{T.dResult}</h3>
+        <h3>{t('dResult')}</h3>
         <dl>
-          <dt>{T.style}</dt><dd>{label}{best ? ` · ${T.best}` : ''}</dd>
-          <dt>{T.size}</dt><dd class="num">{dims(c.width, c.height)}</dd>
-          <dt>{T.coloursUsed}</dt><dd class="num">{r.output.colors ?? countColours(c.rgba)}{r.output.colorsAllowed ? ` (${r.output.colorsAllowed} ${T.coloursAllowed})` : ''}</dd>
-          <dt>{T.seeThrough}</dt><dd>{r.output.transparent ? T.yes : T.no}</dd>
+          <dt>{t('style')}</dt><dd>{label}{best ? ` · ${t('best')}` : ''}</dd>
+          <dt>{t('size')}</dt><dd class="num">{dims(c.width, c.height)}</dd>
+          <dt>{t('coloursUsed')}</dt><dd class="num">{r.output.colors ?? countColours(c.rgba)}{r.output.colorsAllowed ? ` (${t('allowedLimit', { count: r.output.colorsAllowed })})` : ''}</dd>
+          <dt>{t('seeThrough')}</dt><dd>{r.output.transparent ? t('yes') : t('no')}</dd>
         </dl>
         {#if swatches.length}
-          <ul class="sw" aria-label={T.coloursUsed}>
+          <ul class="sw" aria-label={t('coloursUsed')}>
             {#each swatches as s (s)}<li style:background={s} aria-label={s} title={s}></li>{/each}
           </ul>
         {/if}
       </section>
 
       <section>
-        <h3>{T.dWhy}</h3>
+        <h3>{t('dWhy')}</h3>
         {#if best}
           <p>{reason(result!.recommendation, g0?.class)}</p>
         {:else}
@@ -69,31 +69,31 @@
 
     {#if g0}
       <section>
-        <h3>{T.dGrid}</h3>
+        <h3>{t('dGrid')}</h3>
         <dl>
-          <dt>{T.dGrid}</dt><dd>{T.gridClass[g0.class]}</dd>
-          {#if g0.confidence > 0}<dt>{T.confidence}</dt><dd class="num">{Math.round(g0.confidence * 100)} %</dd>{/if}
+          <dt>{t('dGrid')}</dt><dd>{t(`gridClass_${g0.class}`)}</dd>
+          {#if g0.confidence > 0}<dt>{t('confidence')}</dt><dd class="num">{Math.round(g0.confidence * 100)} %</dd>{/if}
           {#if g0.class !== 'none'}
-            <dt>{T.blockSize}</dt><dd class="num">{per(g0.period)}</dd>
-            <dt>{T.nativeSize}</dt><dd class="num">{dims(g0.native[0], g0.native[1])}</dd>
+            <dt>{t('blockSize')}</dt><dd class="num">{periodLabel(g0.period)} px</dd>
+            <dt>{t('nativeSize')}</dt><dd class="num">{dims(g0.native[0], g0.native[1])}</dd>
           {/if}
           {#if g0.candidates?.filter((k) => k.sx > 1 && k.sx === k.sy).length! > 1}
-            <dt>{T.alternatives}</dt><dd class="num">{g0.candidates!.filter((k) => k.sx > 1 && k.sx === k.sy).slice(1, 5).map((k) => dims(k.countX, k.countY)).join(', ')}</dd>
+            <dt>{t('alternatives')}</dt><dd class="num">{g0.candidates!.filter((k) => k.sx > 1 && k.sx === k.sy).slice(1, 5).map((k) => dims(k.countX, k.countY)).join(', ')}</dd>
           {/if}
-          {#if convGridDiffers}<dt>{T.usedGrid}</dt><dd class="num">{dims(r!.grid!.native[0], r!.grid!.native[1])}</dd>{/if}
+          {#if convGridDiffers}<dt>{t('usedGrid')}</dt><dd class="num">{dims(r!.grid!.native[0], r!.grid!.native[1])}</dd>{/if}
         </dl>
       </section>
     {/if}
 
     {#if r}
       <section>
-        <h3>{T.dNotes}</h3>
-        {#each notes as s (s)}<p>{s}</p>{:else}<p class="muted">{T.noNotes}</p>{/each}
+        <h3>{t('dNotes')}</h3>
+        {#each notes as s (s)}<p>{s}</p>{:else}<p class="muted">{t('noNotes')}</p>{/each}
       </section>
 
       {#if r.background?.mode || r.trim?.enabled || c!.id === 'clean'}
         <section>
-          <h3>{T.dTools}</h3>
+          <h3>{t('dTools')}</h3>
           {#if r.background?.mode}<p>{bgLine(r.background)}</p>{/if}
           {#if r.trim?.enabled}<p class="num">{trimCaption(r)}</p>{/if}
           {#if c!.id === 'clean'}<p>{cleanLine(r)}</p>{/if}
@@ -103,12 +103,12 @@
 
     {#if info}
       <section>
-        <h3>{T.dImage}</h3>
+        <h3>{t('dImage')}</h3>
         <dl>
-          <dt>{T.size}</dt><dd class="num">{dims(info.width, info.height)}</dd>
-          <dt>{T.format}</dt><dd>{info.format?.toUpperCase()}</dd>
-          <dt>{T.decodeMode}</dt><dd>{info.decode === 'js' ? T.exactMode : T.compatMode}</dd>
-          <dt>{T.seeThrough}</dt><dd>{info.hasAlpha ? T.yes : T.no}</dd>
+          <dt>{t('size')}</dt><dd class="num">{dims(info.width, info.height)}</dd>
+          <dt>{t('format')}</dt><dd>{info.format?.toUpperCase()}</dd>
+          <dt>{t('decodeMode')}</dt><dd>{info.decode === 'js' ? t('exactMode') : t('compatMode')}</dd>
+          <dt>{t('seeThrough')}</dt><dd>{info.hasAlpha ? t('yes') : t('no')}</dd>
         </dl>
         {#each warningSentences(info.warnings) as s (s)}<p>{s}</p>{/each}
         {#if info.generator?.confidence?.startsWith('declared')}<p>{metaClaim(info.generator.family)}</p>{/if}
@@ -117,38 +117,38 @@
 
     {#if result && ((result.alias.clean && result.alias.clean !== 'clean') || result.failed.length)}
       <section>
-        <h3>{T.dOther}</h3>
-        {#if result.alias.clean && result.alias.clean !== 'clean'}<p>{T.cleanNone}</p>{/if}
+        <h3>{t('dOther')}</h3>
+        {#if result.alias.clean && result.alias.clean !== 'clean'}<p>{t('cleanNone')}</p>{/if}
         {#each result.failed as f (f.id)}<p>{failedStyle(f.id, f.code)}</p>{/each}
       </section>
     {/if}
 
     {#if c && r}
       <section>
-        <h3>{T.dRepro}</h3>
+        <h3>{t('dRepro')}</h3>
         <dl>
-          <dt>{T.engine}</dt><dd class="num">{r.recipe.engine.id} {r.recipe.engine.version}</dd>
-          <dt>{T.hash}</dt>
+          <dt>{t('engine')}</dt><dd class="num">{r.recipe.engine.id} {r.recipe.engine.version}</dd>
+          <dt>{t('hash')}</dt>
           <dd class="hash">
-            {#if c.hash}<code>{c.hash}</code> <button class="glass-badge glass-badge--interactive tap" onclick={() => oncopyhash(c.hash!)}>{T.copyHash}</button>
-            {:else}<span class="muted">{T.unavailable}</span>{/if}
+            {#if c.hash}<code>{c.hash}</code> <button class="glass-badge glass-badge--interactive tap" onclick={() => oncopyhash(c.hash!)}>{t('copy')}</button>
+            {:else}<span class="muted">{t('unavailable')}</span>{/if}
           </dd>
         </dl>
-        <p class="small muted">{T.copyNote}</p>
-        <button class="glass-btn glass-btn--secondary glass-btn--sm" disabled={!ready} onclick={onrecipe}>{T.saveRecipe}</button>
+        <p class="small muted">{t('copyNote')}</p>
+        <button class="glass-btn glass-btn--secondary glass-btn--sm" disabled={!ready} onclick={onrecipe}>{t('saveRecipe')}</button>
       </section>
     {/if}
 
     <section>
       <details>
-        <summary>{T.keys}</summary>
+        <summary>{t('keys')}</summary>
         <table>
           <tbody>{#each T.keyRows as [k, a] (k)}<tr><th scope="row"><kbd>{k}</kbd></th><td>{a}</td></tr>{/each}</tbody>
         </table>
       </details>
       {#if technical}
         <details>
-          <summary>{T.technical}</summary>
+          <summary>{t('technical')}</summary>
           <pre>{technical}</pre>
         </details>
       {/if}

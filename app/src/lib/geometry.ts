@@ -25,13 +25,9 @@ export function fitZoom(stage: {width: number; height: number}, w: number, h: nu
 /** Even a very small sprite can fill the viewport and be inspected above Fit. */
 export const zoomLimit = (fit: number) => Math.max(64, Math.ceil(fit * 2))
 
-/** Keep the first pinch step on the intended side of a fractional Fit. */
-export function pinchZoom(start: number, ratio: number, fit: number, initial: number | null) {
-  if (Math.abs(ratio - 1) < 0.035) return initial
-  const target = start * ratio
-  if (target < 1 && fit < 1) return null
-  const step = ratio < 1 ? Math.min(Math.floor(start), Math.round(target)) : Math.max(Math.ceil(start), Math.round(target))
-  return Math.max(1, Math.min(Math.max(zoomLimit(fit), start), step))
+/** Keep pinches continuous even at fractional Fit. Buttons use whole steps. */
+export function pinchZoom(start: number, ratio: number, fit: number) {
+  return Math.max(Math.min(1, fit), Math.min(Math.max(zoomLimit(fit), start), start * ratio))
 }
 
 /** Visible interval along one axis of the art, in CSS pixels from its edge.

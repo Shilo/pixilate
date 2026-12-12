@@ -75,12 +75,13 @@ describe('fitZoom counts device pixels', () => {
     expect(zoomLimit(fit)).toBeGreaterThan(fit)
     expect(fitZoom({ width: 0, height: 0 }, 8, 8)).toBe(1)
   })
-  test('pinching from Fit steps in the intended direction and allows small movements', () => {
-    expect(pinchZoom(2.6, 0.99, 2.6, null)).toBeNull()
-    expect(pinchZoom(2.6, 0.95, 2.6, null)).toBe(2)
-    expect(pinchZoom(2.2, 1.05, 2.2, null)).toBe(3)
-    expect(pinchZoom(8, 1.01, 2.2, 8)).toBe(8)
-    expect(pinchZoom(1, 0.8, 0.75, 1)).toBeNull()
+  test('pinching tracks the continuous distance ratio and respects both limits', () => {
+    expect(pinchZoom(2.6, 0.99, 2.6)).toBeCloseTo(2.574)
+    expect(pinchZoom(2.2, 1.05, 2.2)).toBeCloseTo(2.31)
+    expect(pinchZoom(1, 0.8, 0.75)).toBe(0.8)
+    expect(pinchZoom(1, 0.5, 0.75)).toBe(0.75)
+    expect(pinchZoom(8, 0.1, 2.2)).toBe(1)
+    expect(pinchZoom(40, 3, 2.2)).toBe(64)
   })
 })
 

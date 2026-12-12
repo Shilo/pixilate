@@ -1,15 +1,15 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.ts'
   import type { GridOverride } from '../lib/types.ts'
   interface Props { derivation: string; label: string; editing: boolean; grid?: GridOverride | null; detected?: GridOverride | null; W: number; H: number; open?: boolean; ontoggle: () => void; onchange: (grid: GridOverride | null) => void }
 // Pixel grid override (PRD AUTO-008): progressive disclosure inside Size. Columns x rows of the source's
   // pixel blocks; "Reset to detected" drops the override. Values commit on Enter, blur, or 400 ms after a
   // valid keystroke, like the size fields.
-  import { T } from '../lib/copy.ts'
   import { validateGrid } from '../lib/opts.ts'
 
   let { derivation, label, editing = $bindable(false), grid = null, detected = null, W, H, open = false, ontoggle, onchange }: Props = $props()
 
-  let dc = $state(''), dr = $state(''), errors = $state<Partial<Record<string, string>>>({})
+  let dc = $state(''), dr = $state('')
   let timer: ReturnType<typeof setTimeout> | number = 0
   function resetDraft() {
     clearTimeout(timer)
@@ -17,7 +17,6 @@
     const g = grid ?? detected
     dc = g ? String(g.cols) : ''
     dr = g ? String(g.rows) : ''
-    errors = {}
   }
   $effect(() => {
     resetDraft()
@@ -25,10 +24,10 @@
   })
 
   const draft = () => ({ cols: dc.trim() === '' ? NaN : Number(dc), rows: dr.trim() === '' ? NaN : Number(dr) })
+  const errors = $derived(editing ? validateGrid(draft(), W, H) : {})
   function input(k: string, raw: string) {
     editing = true
     if (k === 'cols') dc = raw; else dr = raw
-    errors = validateGrid(draft(), W, H)
     clearTimeout(timer)
     if (!Object.keys(errors).length) timer = setTimeout(commit, 400)
   }
@@ -43,7 +42,7 @@
   }
 </script>
 
-<button aria-label={T.adjustGrid} title={T.adjustGrid} id="grid-toggle" class="grid-toggle" aria-expanded={open} aria-controls={open ? 'grid-override' : undefined}
+<button aria-label={t('adjustGrid')} title={t('adjustGrid')} id="grid-toggle" class="grid-toggle" aria-expanded={open} aria-controls={open ? 'grid-override' : undefined}
   onclick={() => { resetDraft(); ontoggle() }}>
   <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
   <span>{label}</span>
@@ -51,10 +50,10 @@
 </button>
 {#if open}
   <div class="grid-override" id="grid-override" role="group" aria-labelledby="grid-label">
-    <span class="lab" id="grid-label">{T.gridLabel}</span>
-    <p class="small muted" id="grid-help">{derivation} {T.gridHelp}</p>
+    <span class="lab" id="grid-label">{t('gridLabel')}</span>
+    <p class="small muted" id="grid-help">{derivation} {t('gridHelp')}</p>
     <div class="fields">
-      {#each [['cols', T.gridAcross, dc], ['rows', T.gridDown, dr]] as [k, lab, val], i (k)}
+      {#each [['cols', t('gridAcross'), dc], ['rows', t('gridDown'), dr]] as const as [k, lab, val], i (k)}
         {#if i === 1}<span class="times" aria-hidden="true">×</span>{/if}
         <div class="glass-input-group field">
           <label class="glass-label" for="grid-{k}">{lab}</label>
@@ -71,7 +70,7 @@
       {/each}
     </div>
     {#if grid || editing}
-      <button class="pill-btn reset" onclick={() => { resetDraft(); if (grid) onchange(null) }}>{detected ? T.gridReset : T.gridClear}</button>
+      <button class="pill-btn reset" onclick={() => { resetDraft(); if (grid) onchange(null) }}>{detected ? t('gridReset') : t('gridClear')}</button>
     {/if}
   </div>
 {/if}

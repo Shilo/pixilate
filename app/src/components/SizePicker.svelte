@@ -1,30 +1,32 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.ts'
   import type { Size, Info } from '../lib/types.ts'
   interface Props { editing: boolean; presetsOpen: boolean; size: Size; W: number; H: number; info: Info; prefilled: Size | null; heading?: string | null; fitShown?: boolean; match?: number[] | null; onchange: (size: Size, fromChip?: boolean) => void }
 // Output size (spec §8.1): chips apply at once; typed values commit on Enter, blur, or 400 ms after the
   // last valid keystroke. With Keep shape on, the other side is derived (half-even) and shown before any job.
   import icons from '../lib/icons.svg?no-inline'
-  import { T, dims } from '../lib/copy.ts'
-  import { PRESETS, applyPreset, chips, typed, validate } from '../lib/opts.ts'
+  import { dims } from '../lib/copy.ts'
+  import { PRESETS, applyPreset, chips, typed, sizeNote, validate } from '../lib/opts.ts'
 
   // onchange(size, fromChip): chips and presets pass true so Stack can close the section after a tap
   let { editing = $bindable(false), presetsOpen, size, W, H, info, prefilled, heading = null, fitShown = false, match = null, onchange }: Props = $props()
 
-  let dw = $state(''), dh = $state(''), errors = $state<Partial<Record<"w" | "h", string>>>({}), derivedBad = $state<"w" | "h" | null>(null)
-  let pending: Size | null = null, timer: ReturnType<typeof setTimeout> | number = 0
+  let dw = $state(''), dh = $state('')
+  let draft = $state.raw<Size | null>(null)
+  const errors = $derived(draft ? validate(draft) : {})
+  const derivedBad = $derived(draft?.derived && draft[draft.derived]! > 1024 ? draft.derived : null)
+  let timer: ReturnType<typeof setTimeout> | number = 0
 
   $effect(() => {
     dw = size.w == null ? '' : String(size.w)
     dh = size.h == null ? '' : String(size.h)
-    errors = {}
-    derivedBad = null
+    draft = null
     editing = false
-    pending = null
     return () => clearTimeout(timer)
   })
 
   const list = $derived(chips(info, prefilled))
-  const note = $derived(size.note)
+  const note = $derived(sizeNote(size, W, H))
   const squareN = $derived(Math.max(size.w ?? 0, size.h ?? 0) || 64)
 
   function input(field: "w" | "h", raw: string) {
@@ -33,22 +35,19 @@
     editing = true
     const s = typed({ ...size, w: dw ? Number(dw) : null, h: dh ? Number(dh) : null }, field, v, W, H)
     if (field === 'w') { dw = raw; if (s.derived) dh = String(s.h) } else { dh = raw; if (s.derived) dw = String(s.w) }
-    errors = validate(s)
-    derivedBad = s.derived && s[s.derived]! > 1024 ? s.derived : null // the derived field is invalid too
-    pending = s
+    draft = s
     clearTimeout(timer)
     if (!Object.keys(errors).length) timer = setTimeout(commit, 400)
   }
   function commit() {
     clearTimeout(timer)
-    if (pending && !Object.keys(validate(pending)).length) {
-      editing = false
-      onchange(pending)
-    }
-    pending = null
+    if (!draft || Object.keys(errors).length) return
+    editing = false
+    onchange(draft)
+    draft = null
   }
-  const pick = (c: { key: string; w: number | null; h: number | null; source: string }) => onchange({ ...size, w: c.w, h: c.h, source: c.source, chip: c.key, note: null, derived: null }, true)
-  const square = () => onchange({ ...size, lock: false, w: squareN, h: squareN, source: 'typed', chip: 'square', note: null, derived: null }, true)
+  const pick = (c: { key: string; w: number | null; h: number | null; source: string }) => onchange({ ...size, w: c.w, h: c.h, source: c.source, chip: c.key, derived: null }, true)
+  const square = () => onchange({ ...size, lock: false, w: squareN, h: squareN, source: 'typed', chip: 'square', derived: null }, true)
   function lockToggle() {
     const s = { ...size, lock: !size.lock, chip: size.chip?.startsWith('preset-') ? null : size.chip }
     if (s.lock && Number.isInteger(size.w)) onchange(typed(s, 'w', size.w!, W, H))
@@ -61,9 +60,9 @@
   {#if heading}<p class="heading">{heading}</p>{/if}
 
   <div class="fields">
-    {#each [['w', T.width, dw], ['h', T.height, dh]] as const as [f, lab, val] (f)}
+    {#each [['w', t('width'), dw], ['h', t('height'), dh]] as const as [f, lab, val] (f)}
       {#if f === 'h'}
-        <button class="keep icon-btn" aria-label={T.keepShape} title={T.keepShape} aria-pressed={size.lock} onclick={lockToggle}>
+        <button class="keep icon-btn" aria-label={t('keepShape')} title={t('keepShape')} aria-pressed={size.lock} onclick={lockToggle}>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{size.lock ? 'link' : 'unlink'}" /></svg>
         </button>
       {/if}
@@ -78,14 +77,14 @@
             onkeydown={(e) => e.key === 'Enter' && commit()}
             onblur={commit}
           />
-          <span class="glass-input-wrap__suffix muted">{T.px}</span>
+          <span class="glass-input-wrap__suffix muted">px</span>
         </div>
         <span class="glass-hint glass-hint--error" id="size-{f}-err" aria-live="polite">{errors[f] ?? ''}</span>
       </div>
     {/each}
   </div>
   {#if presetsOpen}
-    <div class="chips presets" role="group" aria-label={T.presets}>
+    <div class="chips presets" role="group" aria-label={t('presets')}>
       {#each presets as { n, target } (n)}
         <button class="glass-badge glass-badge--interactive num" class:glass-badge--selected={size.chip === target.chip}
           title={dims(target.w, target.h)} aria-pressed={size.chip === target.chip} onclick={() => onchange(target, true)}>
@@ -94,7 +93,7 @@
       {/each}
     </div>
     {#if list.length || match || W !== H}
-      <div class="chips" role="group" aria-label={T.size}>
+      <div class="chips" role="group" aria-label={t('size')}>
         {#each list as c (c.key)}
           <button class="glass-badge glass-badge--interactive" class:glass-badge--selected={size.chip === c.key} aria-pressed={size.chip === c.key} onclick={() => pick(c)}>
             {c.label} <span class="num">{dims(c.w, c.h)}</span>
@@ -102,23 +101,23 @@
         {/each}
         {#if W !== H}
           <button class="glass-badge glass-badge--interactive" title={dims(squareN, squareN)}
-            class:glass-badge--selected={size.chip === 'square'} aria-pressed={size.chip === 'square'} onclick={square}>{T.square}</button>
+            class:glass-badge--selected={size.chip === 'square'} aria-pressed={size.chip === 'square'} onclick={square}>{t('square')}</button>
         {/if}
         {#if match}
           <button class="glass-badge glass-badge--interactive" class:glass-badge--selected={size.chip === 'sprite'} aria-pressed={size.chip === 'sprite'}
-            onclick={() => pick({ key: 'sprite', w: match[0], h: match[1], source: 'sprite' })}>{T.matchSprite} <span class="num">{dims(match[0], match[1])}</span></button>
+            onclick={() => pick({ key: 'sprite', w: match[0], h: match[1], source: 'sprite' })}>{t('matchSprite')} <span class="num">{dims(match[0], match[1])}</span></button>
         {/if}
       </div>
     {/if}
   {/if}
 
   {#if fitShown}
-    <div class="glass-segmented glass-segmented--full" role="group" aria-label={T.fitMode}>
+    <div class="glass-segmented glass-segmented--full" role="group" aria-label={t('fitMode')}>
       {#each ['contain', 'cover', 'stretch'] as const as m (m)}
-        <button class="glass-segmented__item" aria-pressed={size.fit === m} onclick={() => onchange({ ...size, fit: m })}>{T.fit[m]}</button>
+        <button class="glass-segmented__item" aria-pressed={size.fit === m} onclick={() => onchange({ ...size, fit: m })}>{t(`fit_${m}`)}</button>
       {/each}
     </div>
-    <p class="small muted">{T.fitHelp[size.fit]}</p>
+    <p class="small muted">{t(`fitHelp_${size.fit}`)}</p>
   {/if}
 
   {#if note}<p class="small num">{note}</p>{/if}

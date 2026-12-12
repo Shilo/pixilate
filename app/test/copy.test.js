@@ -2,6 +2,7 @@
 // plain copy, and no UI string uses the engine's jargon.
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
+import en from '../src/locales/en.json'
 import * as C from '../src/lib/copy.ts'
 
 const src = (rel) => readFileSync(new URL(`../../prototype/src/lib/${rel}`, import.meta.url), 'utf8')
@@ -23,10 +24,10 @@ test('the engine source yields the expected sets', () => {
 
 describe('every engine string maps to copy', () => {
   test.each(RULES)('rule %s', (rule) => {
-    for (const cls of ['exact', 'grid', 'weak', 'none']) expect(C.reason({ rule, evidence: '' }, cls)).not.toBe(C.UNKNOWN_REASON)
+    for (const cls of ['exact', 'grid', 'weak', 'none']) expect(C.reason({ rule, evidence: '' }, cls)).not.toBe(en.reasonFallback)
   })
   test.each(REFUSALS)('background reason %s', (reason) => {
-    expect(C.bgLine({ mode: 'auto', applied: false, reason: reason + ' x' })).not.toContain(C.BG_OTHER)
+    expect(C.bgLine({ mode: 'auto', applied: false, reason: reason + ' x' })).not.toContain(en.bgOther)
   })
   test.each(WARNINGS)('warning %s', (w) => {
     const s = C.warningSentence(w)
@@ -47,7 +48,9 @@ describe('every engine string maps to copy', () => {
 // Every string the UI can show, from the static table and from each function over the engine's inputs.
 function uiStrings() {
   const out = []
-  const walk = (v) => (typeof v === 'string' ? out.push(v) : v && typeof v === 'object' && Object.values(v).forEach(walk))
+  // Placeholder identifiers never reach the screen. The functions below exercise their rendered values.
+  const walk = (v) => (typeof v === 'string' ? out.push(v.replace(/\{\w+\}/g, '')) : v && typeof v === 'object' && Object.values(v).forEach(walk))
+  walk(en)
   walk(C.T)
   for (const id of C.STYLE_ORDER) for (const route of ['grid', 'raster']) out.push(C.styleLabel(id), C.styleDesc(id, route), C.styleName(id, route, true))
   for (const rule of [...RULES, 'other']) for (const cls of ['exact', 'grid', 'weak', 'none']) for (const ev of ['reduction', 'Clean identical', 'd2', '']) out.push(C.reason({ rule, evidence: ev }, cls))
@@ -75,7 +78,7 @@ test('UI strings never use the banned words', () => {
 })
 
 test('British spelling and thin-spaced dimensions', () => {
-  expect(C.T.colours).toBe('Colours')
+  expect(en.colours).toBe('Colours')
   expect(C.dims(32, 16)).toBe('32 × 16')
   expect(C.srDims(32, 16)).toBe('32 by 16')
 })

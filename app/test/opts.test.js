@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest'
 import {
-  DEFAULT_TOOLS, detectedGrid, gridOfPeriod, manualPeriodOf, sizeAfterReset, sizeForGrid, validateGrid, applyPreset, baseName, chips, clampScale, deriveH, deriveW, fileName, needsCase, prefill, recipe, recoverJob, showsFit, styleIdOf, toEngineOpts, typed, validate,
+  DEFAULT_TOOLS, detectedGrid, gridOfPeriod, manualPeriodOf, sizeAfterReset, sizeForGrid, sizeNote, validateGrid, applyPreset, baseName, chips, clampScale, deriveH, deriveW, fileName, needsCase, prefill, recipe, recoverJob, showsFit, styleIdOf, toEngineOpts, typed, validate,
 } from '../src/lib/opts.ts'
 import pkg from '../package.json'
-import { T } from '../src/lib/copy.ts'
+import en from '../src/locales/en.json'
 
 const info = (cls, suggestedSize, extra = {}) => ({ width: 1024, height: 1024, grid: { class: cls, suggestedSize, ...extra } })
-const S = { w: 32, h: 32, lock: true, fit: 'contain', source: 'detected', chip: 'detected', note: null, derived: null }
+const S = { w: 32, h: 32, lock: true, fit: 'contain', source: 'detected', chip: 'detected', derived: null }
 
 describe('engine options', () => {
   test('stages are off unless chosen', () => {
@@ -33,7 +33,7 @@ describe('lock derivation (half-even)', () => {
   test('typing with the lock on derives and notes it', () => {
     const s = typed(S, 'w', 48, 1024, 1536)
     expect([s.w, s.h, s.source, s.derived]).toEqual([48, 72, 'derived', 'h'])
-    expect(s.note).toBe('Height 72 keeps the 1024 × 1536 shape.')
+    expect(sizeNote(s, 1024, 1536)).toBe('Height 72 keeps the 1024 × 1536 shape.')
     const u = typed({ ...S, lock: false }, 'w', 48, 1024, 1536)
     expect([u.w, u.h, u.source, u.derived]).toEqual([48, 32, 'typed', null])
   })
@@ -46,8 +46,8 @@ describe('lock derivation (half-even)', () => {
 
 describe('limits', () => {
   test('whole numbers 1..1024', () => {
-    for (const v of [NaN, 0, -3, 2.5]) expect(validate({ ...S, w: v })).toEqual({ w: T.errWhole })
-    expect(validate({ ...S, h: 1025 })).toEqual({ h: T.errOver })
+    for (const v of [NaN, 0, -3, 2.5]) expect(validate({ ...S, w: v })).toEqual({ w: en.errWhole })
+    expect(validate({ ...S, h: 1025 })).toEqual({ h: en.errOver })
     expect(validate(S)).toEqual({})
   })
   test('a derived side over 1024 is named under the typed field', () => {

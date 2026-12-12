@@ -2,7 +2,8 @@ import type { Options } from '$engine/core/types.ts'
 import type { Size, Tools, Info, GridOverride, Result, ResultReply, Candidate } from './types.ts'
 // Size logic (GEO-002), engine options and the recipe (spec §8.1, §8.7). Pure; tested in test/opts.test.js.
 import { roundHalfEven } from '$engine/core/canonical.ts'
-import { MAX, T, derivedTooBig, derivedNote, gridError, gridNote } from './copy.ts'
+import { MAX, derivedTooBig, derivedNote, gridError, gridNote, subjectNote } from './copy.ts'
+import { t } from './i18n.ts'
 import { exportScales } from './geometry.ts'
 import { version } from '../../package.json'
 
@@ -20,7 +21,7 @@ const fits = (s: number[] | null | undefined) => s && s[0] <= MAX && s[1] <= MAX
 export function prefill(info: Info | null): (Size & { w: number; h: number }) | null {
   const g = info?.grid, s = g?.suggestedSize
   if (!g || !['exact', 'grid'].includes(g.class) || !fits(s)) return null
-  return { w: s![0], h: s![1], lock: true, fit: 'contain', source: 'detected', chip: 'detected', note: null, derived: null }
+  return { w: s![0], h: s![1], lock: true, fit: 'contain', source: 'detected', chip: 'detected', derived: null }
 }
 
 /** Why the size must be chosen: 'over' | 'weak' | 'ambiguous' | 'none' (null when prefilled). */
@@ -36,8 +37,8 @@ export function needsCase(info: Info) {
 export function chips(info: Info | null, prefilled: Size | null) {
   const out = []
   const g = info?.grid
-  if (prefilled) out.push({ key: 'detected', label: T.detected, w: prefilled.w, h: prefilled.h, source: 'detected' })
-  if (g?.class === 'weak' && fits(g.suggestedSize)) out.push({ key: 'maybe', label: T.maybe, w: g.suggestedSize![0], h: g.suggestedSize![1], source: 'suggestion' })
+  if (prefilled) out.push({ key: 'detected', label: t('detected'), w: prefilled.w, h: prefilled.h, source: 'detected' })
+  if (g?.class === 'weak' && fits(g.suggestedSize)) out.push({ key: 'maybe', label: t('maybe'), w: g.suggestedSize![0], h: g.suggestedSize![1], source: 'suggestion' })
   if (g?.ambiguous && g.candidates) {
     const seen = new Set(prefilled ? [`${prefilled.w}x${prefilled.h}`] : [])
     for (const c of g.candidates) {
@@ -45,7 +46,7 @@ export function chips(info: Info | null, prefilled: Size | null) {
       // square blocks only: a 16 x 32 "fit" of a square picture would distort it (beyond the spec's wording)
       if (c.sx !== c.sy || c.sx === 1 || seen.has(k) || !fits([c.countX, c.countY])) continue
       seen.add(k)
-      out.push({ key: `also-${k}`, label: T.alsoFits, w: c.countX, h: c.countY, source: 'suggestion' })
+      out.push({ key: `also-${k}`, label: t('alsoFits'), w: c.countX, h: c.countY, source: 'suggestion' })
       if (out.filter((o) => o.key.startsWith('also-')).length === 3) break
     }
   }
@@ -54,21 +55,29 @@ export function chips(info: Info | null, prefilled: Size | null) {
 
 /** Preset N: the long side, the other derived (lock on), or N x N (lock off). */
 export function applyPreset(size: Size, n: number, W: number, H: number) {
-  const base: Size = { ...size, source: 'preset', chip: `preset-${n}`, note: null, derived: null }
+  const base: Size = { ...size, source: 'preset', chip: `preset-${n}`, derived: null }
   if (!size.lock) return { ...base, w: n, h: n }
   return W >= H ? { ...base, w: n, h: deriveH(n, W, H) } : { ...base, w: deriveW(n, W, H), h: n }
 }
 
 /** A typed value for one field; with the lock on the other side is derived (and noted). */
 export function typed(size: Size, field: "w" | "h", value: number, W: number, H: number) {
-  const s: Size = { ...size, [field]: value, source: 'typed', chip: null, note: null, derived: null }
+  const s: Size = { ...size, [field]: value, source: 'typed', chip: null, derived: null }
   if (!size.lock || !Number.isInteger(value) || value < 1) return s
   const other = field === 'w' ? 'h' : 'w'
   s[other] = field === 'w' ? deriveH(value, W, H) : deriveW(value, W, H)
   s.source = 'derived'
   s.derived = other
-  s.note = derivedNote(other, s[other], W, H)
   return s
+}
+
+/** Render a note in the current language, even if the size was chosen in another one. */
+export function sizeNote(size: Size, W: number, H: number) {
+  if (!size.w || !size.h) return null
+  if (size.derived) return derivedNote(size.derived, size[size.derived], W, H)
+  if (size.source === 'grid') return gridNote(size.w, size.h)
+  if (size.source === 'sprite' && size.auto) return subjectNote(size.w, size.h)
+  return null
 }
 
 /** Field errors { w?, h? }; an empty object means valid. */
@@ -76,8 +85,8 @@ export function validate(size: Size) {
   const errors: Partial<Record<"w" | "h" | "cols" | "rows", string>> = {}
   for (const k of ['w', 'h'] as const) {
     const v = size[k]
-    if (!Number.isInteger(v) || v! < 1) errors[k] = T.errWhole
-    else if (v! > MAX) errors[k] = size.derived === k ? derivedTooBig(k, v) : T.errOver
+    if (!Number.isInteger(v) || v! < 1) errors[k] = t('errWhole')
+    else if (v! > MAX) errors[k] = size.derived === k ? derivedTooBig(k, v) : t('errOver')
   }
   // a derived error belongs under the field the user typed
   if (size.derived && errors[size.derived]) {
@@ -129,11 +138,11 @@ export const gridOfPeriod = (period: number[] | null, W: number, H: number) => (
 export function sizeForGrid(size: Size, grid: GridOverride | null) {
   const follows = size.auto || size.source === 'detected' || size.source === 'grid' || !isValid(size)
   if (!grid || !follows || grid.cols > MAX || grid.rows > MAX) return size
-  return { ...size, w: grid.cols, h: grid.rows, source: 'grid', chip: null, note: gridNote(grid.cols, grid.rows), derived: null, auto: false }
+  return { ...size, w: grid.cols, h: grid.rows, source: 'grid', chip: null, derived: null, auto: false }
 }
 
 /** Reset to detected: drop the override; a grid-derived size returns to the detected one (or is cleared). */
-export const sizeAfterReset = (size: Size, prefilled: Size | null) => (size.source === 'grid' ? prefilled ?? { ...size, w: null, h: null, source: null, note: null } : size)
+export const sizeAfterReset = (size: Size, prefilled: Size | null) => (size.source === 'grid' ? prefilled ?? { ...size, w: null, h: null, source: null } : size)
 
 /** File-name base: lower-case [a-z0-9-], at most 40 characters. */
 export function baseName(name: string | null) {
@@ -151,7 +160,7 @@ export function recipe({ result, shown, size, derivation, info, grid = null }: {
     app: { name: 'pixilate-app', version },
     engine: r.recipe.engine, profile: r.recipe.profile, alphaPolicy: r.recipe.alphaPolicy,
     options: r.recipe.options,
-    size: { w: size.w, h: size.h, source: size.source, derivation, note: size.note ?? null },
+    size: { w: size.w, h: size.h, source: size.source, derivation, note: sizeNote(size, info.width, info.height) },
     grid: grid ? { cols: grid.cols, rows: grid.rows, source: 'override' } : null, // options.manualPeriod holds the engine form
     style: { chosen: shown, recommended: result.recommended, rule: result.recommendation.rule, evidence: result.recommendation.evidence },
     input: { width: info.width, height: info.height, format: info.format, decode: info.decode },

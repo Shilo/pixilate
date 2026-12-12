@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.ts'
   import icons from '../lib/icons.svg?no-inline'
-  import { T, saveLabel, moreLabel, dims } from '../lib/copy.ts'
+  import { saveLabel, moreLabel, dims } from '../lib/copy.ts'
   import { exportScales } from '../lib/geometry.ts'
 
   interface Props {
@@ -10,58 +11,68 @@
   }
   let { w = 0, h = 0, scale, disabled, primary, canCopy, canShare, onscale, onsave, oncopy, onshare }: Props = $props()
   const off = $derived(!!disabled || !w)
-  const label = $derived(w ? saveLabel(w, h, scale) : (disabled ?? T.savePng))
+  const label = $derived(w ? saveLabel(w, h, scale) : (disabled ?? t('savePng')))
+  let options: HTMLDivElement
+  let optionsButton: HTMLButtonElement
+
+  function saveFromOptions() {
+    options.hidePopover()
+    optionsButton.focus()
+    onsave()
+  }
 </script>
 
 <div class="export-bar" class:primary>
   <button id="save" aria-disabled={off} aria-label={label} title={disabled ?? label}
     aria-describedby={disabled ? 'save-why' : undefined} onclick={onsave}>
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#download" /></svg>
-    <span class="full">{T.savePng}</span>
-    <span class="brief">{T.save}{#if w}<span class="dimensions num">{dims(w * scale, h * scale)}</span>{/if}</span>
+    <span class="full">{t('savePng')}</span>
+    <span class="brief">{t('save')}{#if w}<span class="dimensions num">{dims(w * scale, h * scale)}</span>{/if}</span>
     {#if scale > 1}<span class="multiplier num">{scale}×</span>{/if}
   </button>
-  <button class="options" popovertarget="export-options" aria-label={moreLabel(scale)} title={T.saveOptions} disabled={!w}>
+  <button class="options" bind:this={optionsButton} popovertarget="export-options" aria-label={moreLabel(scale)} title={t('saveOptions')} disabled={!w}>
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#down" /></svg>
   </button>
 </div>
 {#if disabled}<span class="sr-only" id="save-why">{disabled}</span>{/if}
 
-<div class="menu" id="export-options" popover="auto" aria-labelledby="export-title">
+<div class="menu" id="export-options" bind:this={options} popover="auto" aria-labelledby="export-title">
   <div class="heading">
-    <h2 id="export-title" class="block-title">{T.saveOptions}</h2>
-    <button class="icon-btn" aria-label={T.close} popovertarget="export-options" popovertargetaction="hide">
+    <h2 id="export-title" class="block-title">{t('saveOptions')}</h2>
+    <button class="icon-btn" aria-label={t('close')} popovertarget="export-options" popovertargetaction="hide">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#x" /></svg>
     </button>
   </div>
   {#if w}
-    <span class="small muted" id="scale-label">{T.enlarge}</span>
+    <span class="small muted" id="scale-label">{t('enlarge')}</span>
     <div class="glass-segmented" role="group" aria-labelledby="scale-label">
       {#each exportScales(w, h) as k (k)}
         <button class="glass-segmented__item num" aria-pressed={scale === k} onclick={() => onscale(k)}>{k}×</button>
       {/each}
     </div>
-    <div class="readout"><span>{T.finalSize}</span><strong class="num">{dims(w * scale, h * scale)} {T.px}</strong></div>
-    {#if canCopy || canShare}
-      <div class="row">
-        {#if canCopy}
-          <button class="pill-btn" disabled={off} onclick={oncopy}>
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#copy" /></svg>{T.copy}
-          </button>
-        {/if}
-        {#if canShare}
-          <button class="pill-btn" disabled={off} onclick={onshare}>
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#share" /></svg>{T.share}
-          </button>
-        {/if}
-      </div>
-    {/if}
+    <div class="readout"><span>{t('finalSize')}</span><strong class="num">{dims(w * scale, h * scale)} px</strong></div>
+    <div class="row">
+      {#if canCopy}
+        <button class="pill-btn" disabled={off} onclick={oncopy}>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#copy" /></svg>{t('copy')}
+        </button>
+      {/if}
+      <button class="pill-btn primary" disabled={off} title={disabled ?? label}
+        aria-describedby={disabled ? 'save-why' : undefined} onclick={saveFromOptions}>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#download" /></svg>{t('savePng')}
+      </button>
+      {#if canShare}
+        <button class="pill-btn" disabled={off} onclick={onshare}>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#share" /></svg>{t('share')}
+        </button>
+      {/if}
+    </div>
   {/if}
 </div>
 
 <style>
-  .export-bar { display: flex; border-radius: 8px; background: var(--button-bg); }
-  .export-bar.primary { background: var(--gl-color-primary); color: var(--gl-color-on-primary); }
+  .export-bar { display: flex; flex: none; white-space: nowrap; border-radius: 8px; background: var(--button-bg); }
+  .export-bar.primary, .pill-btn.primary:not(:disabled) { background: var(--gl-color-primary); color: var(--gl-color-on-primary); }
   .export-bar button {
     display: inline-flex; align-items: center; gap: 8px; justify-content: center; font-size: .875rem; font-weight: 600;
     padding: 0 14px; min-height: 38px; cursor: pointer; background: transparent; border: 0; border-radius: 8px 0 0 8px;
@@ -80,10 +91,12 @@
   .glass-segmented { width: 100%; flex-wrap: wrap; margin-top: 6px; }
   .glass-segmented__item { padding-inline: 3px; flex: 1 0 44px; }
   .readout { margin-top: 16px; flex-wrap: wrap; }
-  .row { margin-top: 18px; }
-  .pill-btn { flex: 1; }
+  .row { margin-top: 18px; flex-wrap: wrap; align-items: stretch; }
+  .pill-btn { flex: 1 1 7.5rem; overflow-wrap: anywhere; padding-block: 6px; }
+  .pill-btn.primary { font-weight: 600; }
   @media (hover: hover) {
     .export-bar button:hover:not([aria-disabled="true"]):not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
+    .pill-btn.primary:not(:disabled):hover { background: var(--primary-hover); }
   }
   @media (any-pointer: coarse) {
     .export-bar button { min-height: 44px; }

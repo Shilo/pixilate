@@ -1,16 +1,17 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.ts'
   import type { Tools as ToolSettings, Report } from '../lib/types.ts'
   interface Props { tools: ToolSettings; hasAlpha: boolean; report?: Report | null; bgKept?: string | null; onchange: (tools: ToolSettings) => void }
 // Explicit, composable stages, all off by default (spec §8.3): background, trim (basis 'cells'), colours.
   // iOS layout: label and help on the left, the switch on the right.
-  import { T, bgLine, trimCaption } from '../lib/copy.ts'
+  import { bgLine, trimCaption } from '../lib/copy.ts'
 
   let { tools, hasAlpha, report = null, bgKept = null, onchange }: Props = $props()
   const canTrim = $derived(hasAlpha || tools.background)
   const set = (k: keyof ToolSettings, v: ToolSettings[keyof ToolSettings]) => {
-    const t = { ...tools, [k]: v }
-    if (k === 'background' && !v && !hasAlpha) t.trim = false // Fit to sprite needs see-through edges
-    onchange(t)
+    const next = { ...tools, [k]: v }
+    if (k === 'background' && !v && !hasAlpha) next.trim = false // Fit to sprite needs see-through edges
+    onchange(next)
   }
   const removed = $derived(tools.background && report?.background?.applied ? report.background.removed : null)
   const cap = $derived(tools.trim && report ? trimCaption(report) : null)
@@ -21,7 +22,7 @@
     <span class="txt">
       <span class="glass-toggle__label">{label}</span>
       <span class="sr-only" id="{key}-help">{help}</span>
-      {#if disabled}<span class="requirement small muted" aria-hidden="true">{T.needsTransparency}</span>{/if}
+      {#if disabled}<span class="requirement small muted" aria-hidden="true">{t('needsTransparency')}</span>{/if}
     </span>
     <input class="glass-toggle__input" type="checkbox" role="switch" aria-label={label} checked={tools[key]} {disabled} aria-describedby="{key}-help"
       onchange={(e) => set(key, e.currentTarget.checked)} />
@@ -31,12 +32,12 @@
 
 <div class="tools">
   <div class="item">
-    {@render toggle('background', T.bgLabel, T.bgHelp, false)}
+    {@render toggle('background', t('bgLabel'), t('bgHelp'), false)}
     {#if bgKept}<p class="small warn">{bgKept}</p>{:else if removed != null}<p class="small">{bgLine(report!.background)}</p>{/if}
   </div>
 
   <div class="item">
-    {@render toggle('trim', T.trimLabel, canTrim ? T.trimHelp : T.trimNeeds, !canTrim)}
+    {@render toggle('trim', t('trimLabel'), canTrim ? t('trimHelp') : t('trimNeeds'), !canTrim)}
     {#if cap}<p class="small num">{cap}</p>{/if}
   </div>
 </div>
