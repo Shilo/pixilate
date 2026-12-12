@@ -95,7 +95,12 @@
 
 <header class="top">
   <div class="start">
-    <h1 class="brand"><img src="{import.meta.env.BASE_URL}mark.svg" alt="" width="28" height="28" /><span>{T.app}</span></h1>
+    <h1 class="brand">
+      <picture>
+        <source media="(max-width: 67rem)" srcset="{import.meta.env.BASE_URL}{dark ? 'mark.svg' : 'mark-light.svg'}" />
+        <img src="{import.meta.env.BASE_URL}logo-{dark ? 'dark' : 'light'}.svg" alt={T.app} />
+      </picture>
+    </h1>
     <button class={['open', { primary: !!sample || !name }]} title={t('openImage')} aria-label={t('openImage')} onclick={onpick}>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#folder" /></svg>
       <span>{t('openImage')}</span><span class="brief">{t('open')}</span>
@@ -167,10 +172,8 @@
   .start, .end, .brand, .document, .filename, .open, .utils { display: flex; align-items: center; }
   .end { justify-content: flex-end; gap: 16px; }
   .start { gap: 22px; }
-  .brand {
-    flex: none; gap: 8px; font-size: 1.3125rem; font-weight: 700; line-height: 1; letter-spacing: -.035em;
-    color: var(--gl-color-text-heading);
-  }
+  .brand { flex: none; gap: 8px; }
+  .brand img { display: block; width: auto; height: 30px; }
   .brand::after { content: ''; width: 1px; height: 24px; background: var(--gl-border-medium); margin-left: 14px; }
   .open, .filename, .samples button {
     cursor: pointer; border: 0; background: transparent; font-size: .875rem; border-radius: 8px; min-height: 38px; gap: 9px;
@@ -219,7 +222,8 @@
   @media (max-width: 67rem) {
     .top { grid-template-columns: auto minmax(0, 1fr) auto; padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); gap: 6px; }
     .start { gap: 12px; }
-    .brand span, .brand::after { display: none; }
+    .brand::after { display: none; }
+    .brand img { width: 28px; height: 28px; }
     .document { justify-content: center; }
     .end { gap: 6px; }
   }

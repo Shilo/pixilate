@@ -1,6 +1,8 @@
-# Pixilate app
+# <picture><source media="(prefers-color-scheme: dark)" srcset="public/mark.svg"><img src="public/mark-light.svg" width="32" alt=""></picture> Pixilate app
 
 Turn AI-generated or handmade images into real pixel art at the exact size you choose. [Open Pixilate](https://shilo.github.io/pixilate/) · [Product brief](PRODUCT.md) · [Design system](DESIGN.md) · [Workflow research](../docs/reviews/converter-ux-research.md) · [Verification notes](../docs/reviews/editor-overhaul-2026-12-12.md)
+
+The [Pixelwing artwork](../docs/brand/README.md) includes the logo, compact mark and app icons. The [web app manifest](public/manifest.webmanifest) uses relative paths so an installed shortcut opens in the same deployment directory.
 
 ## From image to PNG
 

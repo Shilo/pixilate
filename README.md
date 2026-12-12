@@ -1,4 +1,9 @@
-# Pixilate
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="app/public/logo-dark.svg">
+    <img src="app/public/logo-light.svg" width="245" alt="Pixilate">
+  </picture>
+</h1>
 
 Every pixel is a true pixel. Turn AI-generated or handmade images into real pixel art at the exact size you choose, with a clean palette and no generative AI needed.
 

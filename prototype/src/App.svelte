@@ -166,7 +166,7 @@
 <svelte:window ondragover={(e) => e.preventDefault()} ondrop={onDrop} onpaste={onPaste} />
 
 <main>
-  <h1>Pixilate prototype</h1>
+  <h1><img src="{import.meta.env.BASE_URL}favicon.svg" width="32" height="32" alt="" /> Pixilate prototype</h1>
   <p>Research test harness: converts an image to pixel art at an exact W×H, deterministically, in your browser.</p>
 
   <label class="drop">
