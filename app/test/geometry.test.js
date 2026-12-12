@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { convertCandidates } from '$engine/core/pipeline.ts'
-import { beforeRect, countColours, exportScales, fitZoom, upscale } from '../src/lib/geometry.ts'
+import { beforeRect, countColours, paletteSwatches, exportScales, fitZoom, upscale, visibleSpan } from '../src/lib/geometry.ts'
 
 // 16 x 16 cells at 8 px (128 x 128): a 2-colour cell checker in cells 4..11, transparent around it.
 function sprite() {
@@ -71,6 +71,17 @@ describe('fitZoom counts device pixels', () => {
   })
 })
 
+describe('split comparison follows the visible art', () => {
+  test('a centred image excludes the margins', () => {
+    expect(visibleSpan(100.5, 400, 0, 16)).toEqual({ start: 0, length: 100.5 })
+  })
+  test('panning excludes padding at either end and preserves subpixel offsets', () => {
+    expect(visibleSpan(1200, 400, 0, 16)).toEqual({ start: 0, length: 384 })
+    expect(visibleSpan(1200, 400, 600.5, 16)).toEqual({ start: 584.5, length: 400 })
+    expect(visibleSpan(1200, 400, 832, 16)).toEqual({ start: 816, length: 384 })
+  })
+})
+
 test('export scales stay within 4096', () => {
   expect(exportScales(32, 32)).toEqual([1, 2, 4, 8, 16])
   expect(exportScales(300, 200)).toEqual([1, 2, 4, 8])
@@ -80,6 +91,13 @@ test('export scales stay within 4096', () => {
 test('upscale is nearest neighbour', () => {
   const px = Uint8ClampedArray.from([1, 2, 3, 4, 5, 6, 7, 8])
   expect(Array.from(upscale(px, 2, 1, 2))).toEqual([1, 2, 3, 4, 1, 2, 3, 4, 5, 6, 7, 8, 5, 6, 7, 8, 1, 2, 3, 4, 1, 2, 3, 4, 5, 6, 7, 8, 5, 6, 7, 8])
+})
+
+test('swatches reflect only the visible output colours, in order and up to 64', () => {
+  const bytes = new Uint8ClampedArray([4, 255, 6, 255, 9, 9, 9, 0, 0, 1, 2, 255, 4, 255, 6, 255])
+  expect(paletteSwatches(bytes)).toEqual(['#04ff06', '#000102'])
+  const many = Uint8ClampedArray.from(Array.from({ length: 100 }, (_, i) => [i, i, i, 255]).flat())
+  expect(paletteSwatches(many)).toHaveLength(64)
 })
 
 test('countColours counts distinct visible colours only', () => {

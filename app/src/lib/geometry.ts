@@ -23,6 +23,14 @@ export function fitZoom(stage: {width: number; height: number}, w: number, h: nu
   return s < 1 ? s : Math.min(64, Math.floor(s))
 }
 
+/** Visible interval along one axis of the art, in CSS pixels from its edge.
+ * The split control spans this interval, even when the middle of the art is offscreen. */
+export function visibleSpan(size: number, viewport: number, scroll: number, padding: number) {
+  const origin = Math.max(padding, (viewport - size) / 2) - scroll
+  const start = Math.max(0, -origin)
+  return { start, length: Math.max(0, Math.min(size, viewport - origin) - start) }
+}
+
 export const SCALES = [1, 2, 4, 8, 16]
 /** Export scales whose result stays within 4096 px on each side. */
 export const exportScales = (w: number, h: number) => SCALES.filter((s) => w * s <= 4096 && h * s <= 4096)
@@ -32,6 +40,15 @@ export function countColours(rgba: Uint8ClampedArray) {
   const seen = new Set()
   for (let p = 0; p < rgba.length; p += 4) if (rgba[p + 3]) seen.add((rgba[p] << 16) | (rgba[p + 1] << 8) | rgba[p + 2])
   return seen.size
+}
+
+/** Read-only palette in first appearance order, bounded even on larger exact art. */
+export function paletteSwatches(rgba: Uint8ClampedArray) {
+  const seen = new Set<number>()
+  for (let p = 0; p < rgba.length && seen.size < 64; p += 4) {
+    if (rgba[p + 3]) seen.add((rgba[p] << 16) | (rgba[p + 1] << 8) | rgba[p + 2])
+  }
+  return Array.from(seen, rgb => '#' + rgb.toString(16).padStart(6, '0'))
 }
 
 /** Nearest-neighbour integer upscale of RGBA8. */

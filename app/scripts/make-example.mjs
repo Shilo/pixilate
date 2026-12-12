@@ -1,24 +1,174 @@
-// Writes public/example.png: a procedural sprite (project-authored, rights-clean) degraded by the seeded
-// generator's 'mixel-detail' preset (AI-style mixels, texture and drift) from prototype/test. It must detect as exact or grid at its true lattice size (sprite plus margins),
-// so "Try an example" shows the confident path; otherwise the next seed is tried.
-import { writeFileSync } from 'node:fs'
+// Original pixel drawings, enlarged with the same seeded mixels, drift and texture as the engine fixtures.
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { proceduralSprites } from '../../prototype/test/fixtures.js'
 import { degrade, PRESETS } from '../../prototype/test/synth.js'
-import { analyze } from '../../prototype/src/lib/core/pipeline.ts'
+import { analyze, convertCandidates } from '../../prototype/src/lib/core/pipeline.ts'
 import { encodePng } from '../../prototype/src/lib/decode.ts'
 
-const sprite = proceduralSprites(1).find((s) => s.id === 'proc-blob').img
-// stronger than the preset so the messy-to-crisp change is visible at a glance: blurred edges, shading drift,
-// texture and noise inside the blocks
-const PARAMS = { ...PRESETS['mixel-detail'], edgeBlurSigma: 0.9, cellJitter: 6, cellGradient: 14, textureAmp: 6, noiseSigma: 2.2 }
-for (let seed = 1; seed <= 50; seed++) {
-  const { img, truth } = degrade(sprite, PARAMS, seed) // truth: the full lattice, margins included
-  const a = analyze(img)
-  const [w, h] = a.grid.suggestedSize ?? []
-  if (['exact', 'grid'].includes(a.grid.class) && w === truth.cellsX && h === truth.cellsY) {
-    writeFileSync(new URL('../public/example.png', import.meta.url), encodePng(img))
-    console.log(`example.png: seed ${seed}, ${img.width}x${img.height}, ${a.grid.class} ${w}x${h}`)
-    process.exit(0)
+function sprite(palette, drawing) {
+  const rows = drawing.trim().split('\n')
+  const width = rows[0].length, height = rows.length
+  const data = new Uint8ClampedArray(width * height * 4)
+  let offset = 0
+  for (const row of rows) {
+    if (row.length !== width) throw new Error(`Expected ${width} cells in ${row}`)
+    for (const cell of row) {
+      if (cell !== '.') {
+        const rgb = palette[cell]
+        if (rgb === undefined) throw new Error(`Unknown palette key ${cell}`)
+        data.set([rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255], offset)
+      }
+      offset += 4
+    }
   }
+  return { width, height, data }
 }
-throw new Error('no seed in 1..50 detects at the true lattice size')
+
+const cat = sprite({
+  '#': 0x332039, s: 0x53334a, d: 0x755065, e: 0xe36032, o: 0xff9036, y: 0xffd575,
+  w: 0xfff4d7, c: 0xe6bb9d, p: 0xff938c, r: 0xe5586a, W: 0xffffff, a: 0xfcab40,
+}, `
+.....###..................###.....
+....#ooo##..............##sss#....
+...#oywyyo#...##..##...#sddcd#....
+...#oywyyoo#.#oy##o#..#sddcds#....
+...#oyppwyo##oyyyoos###sdwppds#...
+...#oyrppwyooeoooeyosssdwpprds#...
+..#oyyrpppwyoeeooeywssswppprdds#..
+..#oyyrppppwoeyooywwwdwpppprdds#..
+..#oyyrpppwyoyyyywwwwwdwppprdds#..
+..#ooyrrpwyooyyywwwwwwddwprrdds#..
+..#oooyywyyyyywwwwwwwwdddddddds#..
+..#oooooyyyyywwwwwwwwwdddddssds#..
+..#ooyyc###cwwwwwwwwwwc###cddss#..
+.#oyyyc#####cwwwwwwwwc#####cddss#.
+.#oooy##WW###wwwwwwww##WW###ddss#.
+.#ooyy##WW###wwwwwwww##WW###ddss#.
+.#oyyw#####W#wwwwwwww#####W#ddss#.
+.#wwww#assaa#wwwwwwww#aassa#wwww#.
+####www#####www####www#####www####
+.#wppppppwwwwwww##wwwwwwwppppppw#.
+.#wpprprpwwww#ww##ww#wwwwprprppw#.
+.###pprpwwwwww######wwwwwwprpp###.
+##.#ccwwwwwwwww#rr#wwwwwwwwwcc#.##
+....#cccwwwwwww#pp#wwwwwwwccc#....
+.....##ccwwwwwww##wwwwwwwcc##.....
+.......##ccccwwwwwwwwcccc##.......
+.........###cccccccccc###.........
+............##########............
+`)
+
+const island = sprite({
+  '#': 0x342340, j: 0x315162, g: 0x118361, l: 0x32c05d, n: 0x97ee49, y: 0xffe674,
+  t: 0xa12b46, b: 0x5c3446, r: 0xf43249, o: 0xff7441, w: 0xfff3cc, c: 0xffb660,
+  a: 0xba87a0, p: 0x845279, v: 0x54365e, d: 0xe89a6b, f: 0x68eafb,
+}, `
+........#####.....................
+......##yynnn#.........#####......
+......#ynnlnll#........#ddd#......
+...###ynnnlllg#.........#db#......
+..#yynnnlllllgg#..#######tb#......
+..#ynlllnnnllgg#.#oooooooorr#.....
+.##nlllynnllgggg##ocoroooror#.....
+#ynnlggnllgggglg#ocorrrrorrrr#....
+#nnllglllggnlg##oo#orrrroooorr#...
+#llggnllgglll##oo#w#oroorrroorr#..
+.#glgggggggg#orr#www#orrrrrrrrrr#.
+..###ggjjjj#orr#ww#ww#rtttttttttt#
+....####db#####ww#f#ww#bbbbbbbbb##
+.......#db#..##ww#f#ww#ddddddd##..
+...#ynn#db#####wwcccww#tbbbbd#nn#.
+...#nrn#tb#rn##wcbbbcw#tbyybt#nyl#
+.##nywlldtlwl##wwbftbc#dbbbbd#rll#
+#nyynllngllnnn#wcbttbc#ccccc#lllg#
+#nlnnynllnnnnnyyyywwcynnnlllynllg#
+.#gllglllnggllllllywyyngglggllgg#.
+..#gggngggllggggllggggglgllgggg#..
+...##jglgjjjlngggggjjgjjjlggj##...
+...#dblgppvajlgjvjjbbpappng##.....
+....#ng#padppngvaavvbpapvlg#......
+....#lg#pappvlgvaaaappvvb#g#......
+....#g#vppvvvg#vapppvvbb###.......
+..##.##vb##pv##vppvvb###..........
+..#p#...##.#apvvvbb#..............
+..##.......#ppvvbb#.......##......
+............#vvbb#.......#av#.....
+.............#bb#.........##......
+..............##..................
+`)
+
+const potion = sprite({
+  '#': 0x332040, b: 0x753949, c: 0xc86743, o: 0xffac54, y: 0xffe05b, w: 0xfffbdc,
+  W: 0xffffff, i: 0xc4faff, a: 0x75d9f6, l: 0x968ae4, s: 0x5c4a96, v: 0x802180,
+  m: 0xc51487, p: 0xff228d, f: 0xff63b0, r: 0xffaad5, h: 0xffe5f3,
+}, `
+....................####........
+.....o.............#yooc##......
+.....y.............#oycooc#.....
+....oyo...........#cccoocb#.....
+..oyywyyo........###bccbc#......
+....oyo.........#iwW##bb#.......
+.....y.........#iWiiia###.......
+.....o.........#aaiWiiiaa#......
+................##aahhaals#.....
+..........#######i##aalls#......
+.y......##iiWWiiiaia##ls#.......
+ywy....#iWWiiiiWiiihal##........
+.y....#iWWhiiiiihhhhal#.....o...
+.....#iWWhiiihhhhrrrla##...oyo..
+....#iWWiiihrrrffrrhrals#.oywyo.
+....#iWWirrrffppppffrhls#..oyo..
+...#iWWWhrfffppppppffrrls#..o...
+...#iWWWhhffffffffrrrrrls#......
+...#aWWhhrrhhhhhhhhrrfvls#......
+...#aiWWfrfffffrffpppmvls#......
+...#aaWhfpppfpprpppfrfmvs#......
+...#aaafpppppprhrpprhrmvs#......
+...#aaafppppfrhWhrffrfvvs#......
+....#alrfppppprhrpmmmvvs#...o...
+....#alrfWWhppprpmvvvvls#...y...
+.....#lalfhWpppfmvvvlls#...oyo..
+......#lllrrffmmmvvlls#..oyywyyo
+.......#alllrrrfffvvs#.....oyo..
+........#laaaaalllls#.......y...
+.........##iiiaaas##........o...
+...........#######..............
+`)
+
+const params = {
+  ...PRESETS['mixel-detail'], edgeBlurSigma: 0.9, cellJitter: 6, cellGradient: 14, textureAmp: 6, noiseSigma: 2.2,
+}
+
+function writeExample(path, source, settings) {
+  for (let seed = 1; seed <= 50; seed++) {
+    const { img, truth } = degrade(source, settings, seed)
+    const { grid } = analyze(img)
+    const [w, h] = grid.suggestedSize ?? []
+    if (['exact', 'grid'].includes(grid.class) && w === truth.cellsX && h === truth.cellsY) {
+      const bytes = encodePng(img)
+      writeFileSync(new URL(`../public/${path}`, import.meta.url), bytes)
+      if (path.startsWith('samples/')) {
+        // The example menu only needs the small, native-size conversion.
+        const result = convertCandidates(img, { targetW: w, targetH: h, format: 'png', decode: 'js', strict: true }, bytes)
+        const best = result.candidates.find(c => c.id === result.recommended)
+        writeFileSync(new URL(`../public/${path.replace('.png', '-thumb.png')}`, import.meta.url), encodePng(best.image))
+      }
+      console.log(`${path}: seed ${seed}, ${img.width}x${img.height}, ${grid.class} ${w}x${h}`)
+      return
+    }
+  }
+  throw new Error(`${path}: no seed in 1..50 detects at the true lattice size`)
+}
+
+// Keep the original example reproducible with its original background and margins.
+writeExample('example.png', proceduralSprites(1).find((s) => s.id === 'proc-blob').img, params)
+
+// One cell of padding keeps the thumbnails tight. Limit half-cell mixels so small details
+// like the cat's mouth survive, while the enlarged blocks still show blur, drift and noise.
+mkdirSync(new URL('../public/samples/', import.meta.url), { recursive: true })
+for (const [name, source] of Object.entries({ cat, island, potion })) {
+  writeExample(`samples/${name}.png`, source, {
+    ...params, bgMode: 'keep-alpha', marginFrac: 0.03, cellSize: 8, aniso: 0, phaseX: 0, phaseY: 0,
+    cellJitter: 3, mixelMaxFrac: 0.02,
+  })
+}

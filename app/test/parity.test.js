@@ -1,6 +1,7 @@
 // Determinism: what the app's worker produces equals a direct engine call, byte for byte (canonical hash),
 // on committed procedural fixtures only. Also: the 1x PNG decodes to the candidate's RGBA, and the xN export
 // decodes to the nearest-neighbour upscale.
+import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { canonicalHash, convert, convertCandidates } from '$engine/core/pipeline.ts'
 import { decodeImage, encodePng } from '$engine/decode.ts'
@@ -31,8 +32,26 @@ function input(c) {
   return { img, w: T.width, h: T.height }
 }
 
-// Runs the worker handler in-process; resolves with its reply.
-const ask = (handle, msg) => new Promise((resolve) => handle(msg, resolve))
+// Transfer buffers just as postMessage does, so accidental detachment of cached pixels is observable.
+async function ask(handle, msg) {
+  let reply
+  await handle(msg, (data, transfer) => { reply = structuredClone(data, { transfer }) })
+  return reply
+}
+
+test.each([['lighthouse', 144, 96], ['cat', 36, 30], ['island', 36, 34], ['potion', 34, 33]])(
+  'the %s sample thumbnail matches the recommended conversion at its detected size', async (name, w, h) => {
+    const sample = suffix => readFileSync(new URL(`../public/samples/${name}${suffix}.png`, import.meta.url))
+    const handle = createJobs()
+    const bytes = Uint8Array.from(sample('')).buffer
+    const info = await ask(handle, { type: 'open', jobId: 1, bytes, mime: 'image/png', analyze: true })
+    expect(info.grid.suggestedSize).toEqual([w, h])
+    const result = await ask(handle, { type: 'convert', jobId: 2, opts: toEngineOpts({ w, h }) })
+    expect(new Set(result.candidates.map(candidate => candidate.hash)).size).toBe(3)
+    const best = result.candidates.find(candidate => candidate.id === result.recommended)
+    expect(Buffer.from(best.png).equals(sample('-thumb'))).toBe(true)
+  }, 15000,
+)
 
 describe('worker output equals the engine', () => {
   test.each(PICKS.map(([c, tools]) => [c.id, c, tools]))('%s', async (_, c, tools) => {
@@ -53,6 +72,7 @@ describe('worker output equals the engine', () => {
     expect(r.recommended).toBe(direct.recommended)
     for (const [i, x] of r.candidates.entries()) {
       expect(x.hash).toBe(await canonicalHash(direct.candidates[i].image))
+      expect(Buffer.from(x.png).equals(Buffer.from(encodePng(direct.candidates[i].image)))).toBe(true)
       expect(await canonicalHash({ width: x.width, height: x.height, data: x.rgba })).toBe(x.hash)
       const png = await decodeImage(x.png, 'image/png')
       expect(Buffer.from(png.img.data).equals(Buffer.from(x.rgba))).toBe(true)
@@ -72,6 +92,40 @@ test('the xN export decodes to the nearest-neighbour upscale', async () => {
   expect([png.img.width, png.img.height]).toEqual([x.width * 4, x.height * 4])
   expect(Buffer.from(png.img.data).equals(Buffer.from(upscale(x.rgba, x.width, x.height, 4)))).toBe(true)
 }, 60000)
+
+test.each([
+  [1, 1, 1.5, 4],
+  [1, 1, -2, 4],
+  [0.5, 2, 2, 4],
+  [1, 1, 2, 8],
+  [2, 2, 2, 12],
+  [257, 1, 16, 257 * 4],
+  [1, 257, 16, 257 * 4],
+])('invalid export %s × %s at %s× with %s bytes fails before upscaling', async (width, height, scale, length) => {
+  const reply = await ask(createJobs(), { type: 'export', jobId: 7, rgba: new Uint8ClampedArray(length), width, height, scale })
+  expect(reply).toMatchObject({ type: 'error', jobId: 7, code: 'invalid-input' })
+})
+
+test('the maximum export side is inclusive and its PNG matches the engine', async () => {
+  const rgba = new Uint8ClampedArray(256 * 4).fill(255)
+  const result = await ask(createJobs(), { type: 'export', jobId: 1, rgba, width: 256, height: 1, scale: 16 })
+  const expected = encodePng({ width: 4096, height: 16, data: upscale(rgba, 256, 1, 16) })
+  expect(result.png).toEqual(expected)
+})
+
+test('transferring an Original result and rejecting a bad size leave the cached decode intact', async () => {
+  const handle = createJobs()
+  const data = new Uint8ClampedArray([100, 0, 0, 255, 0, 200, 0, 255, 0, 0, 50, 255, 0, 0, 0, 0])
+  const bytes = encodePng({ width: 2, height: 2, data }).slice().buffer
+  const opts = toEngineOpts({ w: 2, h: 2 })
+  await ask(handle, { type: 'open', jobId: 1, bytes, mime: 'image/png', analyze: false })
+  const first = await ask(handle, { type: 'convert', jobId: 2, opts })
+  expect(first.candidates[0]).toMatchObject({ id: 'original', rgba: data })
+  const bad = await ask(handle, { type: 'convert', jobId: 3, opts: { ...opts, targetH: 0 } })
+  expect(bad).toMatchObject({ type: 'error', code: 'invalid-input', jobId: 3 })
+  const retry = await ask(handle, { type: 'convert', jobId: 4, opts })
+  expect(retry.candidates[0].png).toEqual(first.candidates[0].png)
+})
 
 test('decode errors carry the app codes', async () => {
   const handle = createJobs()

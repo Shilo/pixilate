@@ -125,10 +125,9 @@ export const manualPeriodOf = (grid: GridOverride | null, W: number, H: number) 
 /** The inverse, for reading a recipe back. */
 export const gridOfPeriod = (period: number[] | null, W: number, H: number) => (period ? { cols: Math.max(1, Math.round(W / period[0])), rows: Math.max(1, Math.round(H / period[1])) } : null)
 
-/** Applying an override: a detected (or grid-derived, or unset) output size follows the grid counts; a size
- * the user chose stays. */
+/** A detected, automatically cropped, grid-derived or unset size follows the grid. A user choice stays. */
 export function sizeForGrid(size: Size, grid: GridOverride | null) {
-  const follows = ['detected', 'grid'].includes(size.source!) || !isValid(size)
+  const follows = size.auto || size.source === 'detected' || size.source === 'grid' || !isValid(size)
   if (!grid || !follows || grid.cols > MAX || grid.rows > MAX) return size
   return { ...size, w: grid.cols, h: grid.rows, source: 'grid', chip: null, note: gridNote(grid.cols, grid.rows), derived: null, auto: false }
 }

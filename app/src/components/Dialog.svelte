@@ -34,13 +34,13 @@
   onclick={(e) => { if (e.target === el) onclose() }}
 >
   <div class="glass-modal">
-    {#if variant === 'sheet'}<div class="grabber" aria-hidden="true"></div>{/if}
     {@render children()}
   </div>
 </dialog>
 
 <style>
   .dlg { transition-duration: 150ms; }
+  .dlg:not([open]) { display: none; }
   .dlg :global(.glass-modal) {
     --gl-modal-max-width: 560px;
     max-height: calc(100dvh - 32px); overflow: hidden; display: flex; flex-direction: column; text-align: start;
@@ -49,8 +49,7 @@
   }
   .dlg.sheet { align-items: flex-end; padding: 0; }
   .dlg.sheet :global(.glass-modal) {
-    max-width: 720px; max-height: 88dvh; border-radius: 24px 24px 0 0; border-bottom: 0;
+    max-width: 720px; max-height: 88dvh; border-radius: 14px 14px 0 0; border-bottom: 0;
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .grabber { width: 36px; height: 5px; border-radius: 3px; margin: 8px auto 0; background: var(--gl-border-strong); flex: none; }
 </style>

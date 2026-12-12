@@ -35,13 +35,13 @@ async function bytes(download: Download): Promise<Buffer> {
 
 async function openAt16(page: Page, input: Buffer): Promise<void> {
   await page.locator('input[type=file]').setInputFiles({ name: 'procedural.png', mimeType: 'image/png', buffer: input })
-  await expect(page.locator('#save')).toHaveAttribute('aria-disabled', 'false')
+  await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels/ })).toBeVisible()
   const presets = page.getByRole('group', { name: 'Common sizes (long side)', exact: true })
-  if (!await presets.isVisible()) await page.getByRole('button', { name: /^Size,/ }).click()
-  await presets.getByRole('button', { name: '16', exact: true }).click()
+  if (!await page.getByRole('spinbutton', { name: 'Width' }).isVisible()) await page.getByRole('button', { name: /^Size,/ }).click()
+  await page.getByRole('button', { name: 'Presets', exact: true }).click()
+  await presets.getByRole('button', { name: '16 × 16', exact: true }).click()
   const faithful = page.getByRole('radio', { name: /^Faithful/ })
-  // The existing compact layout omits the style selector when all styles share one result.
-  // In that case the labelled preview and downloaded bytes still verify the chosen Faithful output.
+  // The phone's style panel closes when a preset is applied. The bytes also verify the chosen output.
   if (await faithful.count()) {
     await faithful.locator('..').click()
     await expect(faithful).toBeChecked()

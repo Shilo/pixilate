@@ -1,0 +1,405 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T21:21:00.213Z",
+  "title": "Design System: Pixilate",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Mint"
+      },
+      "primary-light": {
+        "role": "primary",
+        "displayName": "Deep green"
+      },
+      "on-primary": {
+        "role": "primary",
+        "displayName": "Ink on mint"
+      },
+      "on-primary-light": {
+        "role": "primary",
+        "displayName": "White on green"
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Open hover (dark)"
+      },
+      "primary-hover-light": {
+        "role": "primary",
+        "displayName": "Open hover (light)"
+      },
+      "ring": {
+        "role": "primary",
+        "displayName": "Focus and selection (dark)"
+      },
+      "ring-light": {
+        "role": "primary",
+        "displayName": "Focus and selection (light)"
+      },
+      "accent-bg": {
+        "role": "primary",
+        "displayName": "Selection tint (dark)"
+      },
+      "accent-bg-light": {
+        "role": "primary",
+        "displayName": "Selection tint (light)"
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Text (dark)"
+      },
+      "text-light": {
+        "role": "neutral",
+        "displayName": "Text (light)"
+      },
+      "text-heading": {
+        "role": "neutral",
+        "displayName": "Section headings (dark)"
+      },
+      "text-heading-light": {
+        "role": "neutral",
+        "displayName": "Section headings (light)"
+      },
+      "text-muted": {
+        "role": "neutral",
+        "displayName": "Secondary text (dark)"
+      },
+      "text-muted-light": {
+        "role": "neutral",
+        "displayName": "Secondary text (light)"
+      },
+      "surface-solid": {
+        "role": "neutral",
+        "displayName": "Header and inspector (dark)"
+      },
+      "surface-solid-light": {
+        "role": "neutral",
+        "displayName": "Header and inspector (light)"
+      },
+      "stage-bg": {
+        "role": "neutral",
+        "displayName": "Canvas (dark)"
+      },
+      "stage-bg-light": {
+        "role": "neutral",
+        "displayName": "Canvas (light)"
+      },
+      "dot": {
+        "role": "neutral",
+        "displayName": "Canvas dots (dark)"
+      },
+      "dot-light": {
+        "role": "neutral",
+        "displayName": "Canvas dots (light)"
+      },
+      "checker-a": {
+        "role": "neutral",
+        "displayName": "Checker base (dark)"
+      },
+      "checker-a-light": {
+        "role": "neutral",
+        "displayName": "Checker base (light)"
+      },
+      "checker-b": {
+        "role": "neutral",
+        "displayName": "Checker alternate (dark)"
+      },
+      "checker-b-light": {
+        "role": "neutral",
+        "displayName": "Checker alternate (light)"
+      },
+      "field": {
+        "role": "neutral",
+        "displayName": "Field (dark)"
+      },
+      "field-light": {
+        "role": "neutral",
+        "displayName": "Field (light)"
+      },
+      "button-bg": {
+        "role": "neutral",
+        "displayName": "Neutral action (dark)"
+      },
+      "button-bg-light": {
+        "role": "neutral",
+        "displayName": "Neutral action (light)"
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Control hover (dark)"
+      },
+      "hover-light": {
+        "role": "neutral",
+        "displayName": "Control hover (light)"
+      },
+      "floating": {
+        "role": "neutral",
+        "displayName": "Floating controls (dark)"
+      },
+      "floating-light": {
+        "role": "neutral",
+        "displayName": "Floating controls (light)"
+      },
+      "seg-track": {
+        "role": "neutral",
+        "displayName": "Segment track (dark)"
+      },
+      "seg-track-light": {
+        "role": "neutral",
+        "displayName": "Segment track (light)"
+      },
+      "seg-on": {
+        "role": "neutral",
+        "displayName": "Selected segment (dark)"
+      },
+      "seg-on-light": {
+        "role": "neutral",
+        "displayName": "Selected segment (light)"
+      },
+      "switch": {
+        "role": "neutral",
+        "displayName": "Inactive switch (dark)"
+      },
+      "switch-light": {
+        "role": "neutral",
+        "displayName": "Inactive switch (light)"
+      },
+      "border-subtle": {
+        "role": "neutral",
+        "displayName": "Panel divider (dark)"
+      },
+      "border-subtle-light": {
+        "role": "neutral",
+        "displayName": "Panel divider (light)"
+      },
+      "border-medium": {
+        "role": "neutral",
+        "displayName": "Field border (dark)"
+      },
+      "border-medium-light": {
+        "role": "neutral",
+        "displayName": "Field border (light)"
+      }
+    },
+    "typographyMeta": {
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "Pixilate wordmark"
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Inspector sections and menu headings"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Editor text"
+      },
+      "action": {
+        "displayName": "Action",
+        "purpose": "Open and Save"
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels"
+      },
+      "dimension": {
+        "displayName": "Dimension",
+        "purpose": "Output width and height"
+      },
+      "note": {
+        "displayName": "Note",
+        "purpose": "Style explanation and warnings"
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Final PNG dimensions under Save on narrow screens"
+      },
+      "technical": {
+        "displayName": "Technical",
+        "purpose": "File fingerprints and technical data in Details"
+      }
+    },
+    "shadows": [
+      {
+        "name": "seg-on-shadow",
+        "value": "0 1px 4px #0003",
+        "purpose": "Selected segment"
+      },
+      {
+        "name": "seg-on-shadow-light",
+        "value": "0 1px 4px #10293426",
+        "purpose": "Selected segment"
+      },
+      {
+        "name": "lift",
+        "value": "0 4px 12px #0002",
+        "purpose": "View and zoom toolbars"
+      },
+      {
+        "name": "lift-light",
+        "value": "0 3px 12px #1a333c0c",
+        "purpose": "View and zoom toolbars"
+      },
+      {
+        "name": "art-shadow",
+        "value": "0 12px 34px #0004",
+        "purpose": "Artwork"
+      },
+      {
+        "name": "art-shadow-light",
+        "value": "0 10px 28px #162a3520",
+        "purpose": "Artwork"
+      },
+      {
+        "name": "menu-shadow",
+        "value": "0 14px 40px #0006",
+        "purpose": "Header popovers"
+      },
+      {
+        "name": "menu-shadow-light",
+        "value": "0 12px 36px #0f233029",
+        "purpose": "Header popovers"
+      }
+    ],
+    "motion": [
+      {
+        "name": "unfold",
+        "value": "160ms cubic-bezier(.16,1,.3,1)",
+        "purpose": "Open a menu from 5px above at 65% opacity."
+      },
+      {
+        "name": "dialog",
+        "value": "150ms",
+        "purpose": "Open and close dialogs. Reduced motion closes immediately."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "Right inspector",
+        "value": "(min-width: 860px) and (min-height: 560px)"
+      },
+      {
+        "name": "Short landscape inspector",
+        "value": "(min-width: 560px) and (max-height: 559px) and (min-aspect-ratio: 3/2)"
+      },
+      {
+        "name": "Style initially open",
+        "value": "(min-height: 700px)"
+      },
+      {
+        "name": "Compact header utilities",
+        "value": "(max-width: 700px), (max-width: 44rem)"
+      },
+      {
+        "name": "Short file labels",
+        "value": "(max-width: 580px), (max-width: 36rem)"
+      },
+      {
+        "name": "Two-column dock",
+        "value": "(max-width: 18rem)"
+      },
+      {
+        "name": "Frameless stage controls",
+        "value": "(max-height: 420px)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Open image",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The primary action while an example is open. A user image switches Open to the neutral fill.",
+      "html": "<button class=\"ds-open\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 18V6a2 2 0 0 1 2-2h4l2.5 3H19a2 2 0 0 1 2 2v1M3 18l2.7-7H22l-2.6 7.6A2 2 0 0 1 17.5 20H5a2 2 0 0 1-2-2Z\"/></svg>Open image</button>",
+      "css": ".ds-open{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:38px;padding:0 15px;border:0;border-radius:8px;background:var(--gl-color-primary,#68e4b5);color:var(--gl-color-on-primary,#0d3026);cursor:pointer;font:600 .875rem/1.4 var(--gl-font-family,-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);transition:background-color .15s}.ds-open:hover{background:var(--primary-hover,#80eec4)}.ds-open:focus-visible{outline:3px solid var(--ring,#74e2bb);outline-offset:2px}@media(any-pointer:coarse){.ds-open{min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-open{transition:none}}"
+    },
+    {
+      "name": "Save PNG",
+      "kind": "button",
+      "refersTo": "save-options",
+      "description": "Save stays on the right. Use a neutral fill for examples and the primary colour for a ready user image.",
+      "html": "<div class=\"ds-save\"><button><svg aria-hidden=\"true\" width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v12m5-5-5 5-5-5m-3 5v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4\"/></svg>Save PNG</button><button aria-label=\"Save options\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 9 6 6 6-6\"/></svg></button></div>",
+      "css": ".ds-save{display:inline-flex;border-radius:8px;background:var(--button-bg,#34373b);color:var(--gl-color-text,#eef0f1)}.ds-save button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:0 14px;border:0;border-radius:8px 0 0 8px;background:transparent;color:inherit;cursor:pointer;font:600 .875rem/1.4 var(--gl-font-family,-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);transition:background-color 150ms}.ds-save button+button{position:relative;width:34px;padding:0;border-radius:0 8px 8px 0}.ds-save button+button:before{content:'';position:absolute;left:0;width:1px;height:55%;background:currentColor;opacity:.25}.ds-save button:hover{background:color-mix(in srgb,currentColor 8%,transparent)}.ds-save button:focus-visible{outline:3px solid var(--ring,#74e2bb);outline-offset:2px}@media(any-pointer:coarse){.ds-save button{min-width:44px;min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-save button{transition:none}}"
+    },
+    {
+      "name": "Comparison",
+      "kind": "custom",
+      "refersTo": "view-switch",
+      "description": "The upper toolbar starts on After. The selected segment uses a neutral fill.",
+      "html": "<div class=\"ds-view\" role=\"group\" aria-label=\"View\"><button aria-pressed=\"false\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"3\"/><circle cx=\"9\" cy=\"9\" r=\"1.6\"/><path d=\"m5 20 9-9a2 2 0 0 1 3 0l4 4\"/></svg>Before</button><button aria-pressed=\"false\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 2v20M8 5H4v14h4m8-14h4v14h-4\"/></svg>Split</button><button aria-pressed=\"true\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 3h7v7H3zM3 14h7v7H3zM14 14h7v7h-7zM15 4h5v5h-5z\"/></svg>After</button></div>",
+      "css": ".ds-view{display:inline-flex;background:var(--floating,#242629);border:1px solid var(--gl-border-subtle,#ffffff14);border-radius:12px;box-shadow:var(--lift,0 4px 12px #0002);padding:4px;gap:2px;}.ds-view button{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:7px;color:var(--gl-color-text-muted,#abb0b7);background:transparent;cursor:pointer;transition:var(--gl-transition-fast,all .15s ease);font:500 .875rem/1.4 var(--gl-font-family,-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);gap:8px;padding:6px 16px;min-height:34px}.ds-view button[aria-pressed=true]{background:var(--seg-on,#383b3f);color:var(--gl-color-text-heading,#fafbfb);font-weight:620;box-shadow:var(--seg-on-shadow,0 1px 4px #0003)}.ds-view button:hover{color:var(--gl-color-text-heading,#fafbfb)}.ds-view button:focus-visible{outline:2px solid var(--ring,#74e2bb);outline-offset:1px}.ds-view button:focus-visible{box-shadow:none}@media(any-pointer:coarse){.ds-view button{min-width:44px;min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-view button{transition:none}}@media(pointer:coarse){.ds-view{padding:2px}}"
+    },
+    {
+      "name": "Output size",
+      "kind": "input",
+      "refersTo": "dimension",
+      "description": "Keep shape links Width and Height. Each field has its own label and unit.",
+      "html": "<div class=\"ds-size\"><label>Width<span><input type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"1024\" value=\"144\"/><span aria-hidden=\"true\">px</span></span></label><button aria-label=\"Keep shape\" aria-pressed=\"true\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\" /><path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\" /></svg></button><label>Height<span><input type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"1024\" value=\"96\"/><span aria-hidden=\"true\">px</span></span></label></div>",
+      "css": ".ds-size{box-sizing:border-box;width:min(100%,328px);background:var(--surface-solid,#202225);display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);gap:8px;padding:8px;color:var(--gl-color-text-muted,#abb0b7);font:460 .8125rem/1.4 var(--gl-font-family,-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif)}.ds-size label{display:grid;gap:4px;min-width:0}.ds-size label>span{display:grid;align-items:center;min-width:0}.ds-size input,.ds-size span span{grid-area:1/1}.ds-size input{box-sizing:border-box;appearance:textfield;min-width:0;height:40px;padding:0 30px 0 12px;font:400 1rem var(--gl-font-family,-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);font-variant-numeric:tabular-nums;color:var(--gl-color-text,#eef0f1);background:var(--field,#191b1e);border-radius:8px;border:1px solid var(--gl-border-medium,#ffffff25);caret-color:var(--ring,#74e2bb);transition:var(--gl-transition,all .25s ease)}.ds-size input::-webkit-inner-spin-button{appearance:none}.ds-size input:focus{background:var(--button-bg,#34373b);border-color:var(--ring,#74e2bb);box-shadow:0 0 0 1px var(--ring,#74e2bb)}.ds-size span span{pointer-events:none;justify-self:end;margin-right:16px}.ds-size button{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;width:38px;height:38px;border-radius:8px;border:0;background:transparent;color:var(--ring,#74e2bb);margin-top:22px}.ds-size button:hover{color:var(--gl-color-text,#eef0f1);background:var(--hover,#414449)}.ds-size input:focus-visible{outline:3px solid var(--ring,#74e2bb);outline-offset:2px}.ds-size button:focus-visible{outline:3px solid var(--ring,#74e2bb);outline-offset:2px}@media(any-pointer:coarse){.ds-size input,.ds-size button{min-height:44px;min-width:44px}}@media(prefers-reduced-motion:reduce){.ds-size input{transition:none}}"
+    },
+    {
+      "name": "Detected size",
+      "kind": "chip",
+      "refersTo": "chip-selected",
+      "description": "Show the current grid size alongside other available presets.",
+      "html": "<div class=\"ds-chips\"><button aria-pressed=\"true\">Detected <span>144 × 96</span></button><button aria-pressed=\"false\">Square</button></div>",
+      "css": ".ds-chips{display:inline-flex;gap:6px;flex-wrap:wrap}.ds-chips button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:4px 8px;border-radius:7px;border:1px solid var(--gl-border-medium,#ffffff25);color:var(--gl-color-text,#eef0f1);background:var(--field,#191b1e);cursor:pointer;font:500 .8125rem/1.4 var(--gl-font-family,-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);font-variant-numeric:tabular-nums;transition:var(--gl-transition-fast,all .15s ease)}.ds-chips [aria-pressed=true]{color:var(--ring,#74e2bb);background:var(--accent-bg,#253f37);border-color:var(--ring,#74e2bb)}.ds-chips button:hover{color:var(--gl-color-text,#eef0f1);background:var(--hover,#414449)}.ds-chips button:active{transform:scale(.96)}.ds-chips button:focus-visible{outline:3px solid var(--ring,#74e2bb);outline-offset:2px}@media(any-pointer:coarse){.ds-chips button{min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-chips button{transition:none}}"
+    },
+    {
+      "name": "Style",
+      "kind": "custom",
+      "refersTo": "style-thumbnail",
+      "description": "Distinct results for Floating island at its detected size. The selected thumbnail has a check and a separate focus outline.",
+      "html": "<div class=\"ds-style\" role=\"radiogroup\" aria-label=\"Style\"><label><input type=\"radio\" name=\"ds-style\" checked/><span><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"m4 8 3 3 5-6\"/></svg></span>Faithful</label><label><input type=\"radio\" name=\"ds-style\"/><span><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"m4 8 3 3 5-6\"/></svg></span>Clean</label><label><input type=\"radio\" name=\"ds-style\"/><span><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"m4 8 3 3 5-6\"/></svg></span>Smooth</label></div>",
+      "css": ".ds-style{box-sizing:border-box;width:min(100%,328px);background:var(--surface-solid,#202225);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(4.4rem,100%),1fr));gap:12px;padding:8px}.ds-style label{display:flex;position:relative;flex-direction:column;align-items:center;gap:7px;cursor:pointer;color:var(--gl-color-text-muted,#abb0b7);font:520 .8125rem/1.4 var(--gl-font-family,-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif)}.ds-style input{position:absolute;opacity:0;width:1px;height:1px}.ds-style span{position:relative;width:100%;height:62px;border-radius:7px;background:var(--seg-track,#16181b)}.ds-style span:before{content:'';position:absolute;inset:4px;background:center/contain no-repeat;image-rendering:pixelated}.ds-style label:nth-child(1) span:before{background-image:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACQAAAAiCAYAAAA3WXuFAAACfklEQVR4XtWVPUoEQRCFvYQHEEzM3dBADQQxExMXDEzUWPYGa+QBxA29gZgbCV5DMDISgzVR1H3Nvub1m56Z3llWtOAxTXd11dfVP7P0L623uvntcp9fMSb/fDoPunrdi+r3dougfCFzLYYwhOjdH8VvUEFw+Lxcn0WVzElMV+JViSATLQ+Pi4MTClUtnROsbnsURIEcyrdGNVrb7g7kEDk4B8L3a7DRqLf1naAiKK7EYfwMKYxCEejjth+TOwy/rUB+XjRpI4icJYdR5foaobC3uSpopRzQKwOx7cln3roQuCax9ilgDuZ9/JhAOUCurxFKt6FJXgnCUD7epkYoisnX908TeTKF8TbGcd1LVAsFUzBIHzWXApw8jyt9mHdxMAjfOjGWc2TNgRy6DUh/G64iEDgkT0BhhXDlKQXiC60ijOZwjmh0xP7TWZ997YceLm8ChCYklM7lLwltnhnEQR9vbQVEnULA6RXHikKQSTv2W4WQCFtGAEBhnNXNVShcCnlGKlXRHysd0dY3iGVmlbhdXLkD6VZSYTHypvEpqQBpwhyYiwug9DzpOdQ4kMeuABFKK6FtrZT3eyIAaaV1js/XhzaBoRGK0oC5QG39ClLnUwtD42HFq6wBk9d60uewFH1yc9Sn6A2CwSm+O9MgeGkhjN0NR0kCtOGL78rWYbxJ8Icv53IBxSBqPOQMwOAA9QRIjjG8R3q1FUgXh7bnazVeSwVCQsJ4AgLxq35UvDSzVgemk7laT6DjujXuR5jOW8VJbHvQWCEZz4F0hlBjQg/ioHo2XD53LitZEaFzQCVz23w6GYIqRAkMfFDZEt9O5lA+nrOFVYi28AR/wX4A7GGK0MWmfkIAAAAASUVORK5CYII=)}.ds-style label:nth-child(2) span:before{background-image:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACQAAAAiCAYAAAA3WXuFAAACf0lEQVR4XtWWvWpVQRSFfQkfQLCxzy0t1EIQO7ExYGGj1pI3iJUPIKb0DcTeSvA1BCsrsYiNYrxryDess87MOcONCcmGxRlm9uz9zZ6fe69dSdvcvHOSSp8LMyX/8/VV0dsfD6v2Nw+Gof7bYoABYvPpaf0WDQSXz/d3L6tG5kzMV5JVqSBbXT98NhwcKFV1dE6x3vY4iAMlVG4N+ntw++To1r3dgRKiBZdAnrynn3v3K2SknhuOCZNnyGEcCpjfH/Zr8oRxqMw/MYchMckWQewsJYzLodAilPa2BeOVSsCsjES7B5RgXagSuJO4B9iC+XX8ZQKVAK2+RSjfhiVlJYBBOb6mRShE8r1HLybKZA6TbY3ruo+oCyVzMMkftZQDPP92POvTPOb3tAiTlkAJvQbkPxspYli6ueFUb91ghXTlkQPxQruA8RzJUQ1H7T/O/ux7P0CC8IRA+Vx+ktTmzCiO+ri1MxB3KgFPr7hWVIJs27U/KqRE2jIABKXx1vmhQuVS2DMyq4r/sOKotr9BlJkqeYW4MQ7kW4nKYuxN4ymZAXnCFliKBSA/T0v/GDL2DAgor4S3vVLZn4kE5JX2OTnfH9oJDAYU8oCtQGv9DtLz6cJgHFa9yh5w8lpv+xIW4dOa4z5Db5AMx3LNT4O8fnxQpP6Ph0eTBGrLV98bd5/UmyR/+TKXBQyDuHHICUBwXddMoOQa+/zm/eRqO5AvTu3Mt2qswoGUEJhMABBffFweL/Otmk/2FXsCH/etST9gdtoqGZP4ZtBaITtrLZAzQWAkzCAeWF8/G6mce2ZbCwh0C2hk7prPTsZWATECIx9V9sKgcrxl5waDnXuCy2D/ALIlexdj2UruAAAAAElFTkSuQmCC)}.ds-style label:nth-child(3) span:before{background-image:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACQAAAAiCAYAAAA3WXuFAAADEklEQVR4XtWXz4uOURTH/RGyoqwtlMxuYjELhQ2NsVAySslMFiw0mbIgyUKyYWVBWYpSdspCyd8ga6VmMSspjD6PPm/f97zPPHNnNOLU6d7n/jjnc8+999z33fFfyv7d02tV65i/Isf2zXTO1z5f7/Tx6smRtkLVhbTO6xVhhJh6fWZUzrybbzLOmJUnV0faMmdMciU1KkAAg+66d7HZuFDzh881z+kkt+fjyuJYZFIB27l8dgKqbk3qnQOHtg5UIWqUUGASiPLn0pFBXZ36rU1QroTIJEw9QyjRUYUS6MebhZHzCmO5IVC9SW4JmmcnIVAj1QeT2tc2CEVnRkEgt6cPsEYGtV6dZ6Syf10oOmoUKpwRyStfYb59/TAGVQH62gahanTqWbFeIyHMq5ePJqBadBBK9ZwcnL0w0iEYQbJO/9zUie7Koy8OHl1X14VCEgzNpKb6rCTA4pfvXZmRYtz7u5c7MEq+rVOi2qwcvSKQE20fAsq2fDa4hfmtjXA3KQzILJ1AGkjVOc7UBGI7jIQ2fNOwj69BKAey/wJlaLMdfb78sHOuM0qh6HebzHPUOU/6oY3LNAGlAwdh0FvHijDCN+2Zg4wGIGwZ43AKFP2UwgpshIie2X8MKEHQzDe0c7vyO7cTGLfUm0QdO5lwc0tp157ppRdo79PZkYF8RipIjkk1WgD2/XRxofTlmzkBJFQ+F9QBTCATYz4pGc2EEijnWM8E3AujCMUZufFpbswgibEaqoC1PUHqz5YNYRQGoGZmDWbGrhEjkgnu3DqHNrN/czJkkIdUI7dOLXXXm1vy9sGzMQfUGUu5Z/r0KEXcP3+7G8vcm5eudQvI21n9DoqHHAfUrxxf6PIJoOkAIJzjGM0EyDjaAMvFbRoGYVL+5gHI1aI6YKsSSAVCkEyq2qv+NpSczKMKBFAmNtTVCsQYIBjHHNot3aZNw+Qk6xjNlx6n+U2dNiMnyJYhUnRYjVRQIkIkcktya3LuH0nLioTOiLTCtNjfkmDUreRctfwBpJ/Usa1QrZFRtg1G2XYH/4L8AkCGjIoW6jyyAAAAAElFTkSuQmCC)}.ds-style svg{position:absolute;bottom:4px;right:4px;display:none;width:17px;height:17px;border-radius:50%;background:var(--gl-color-primary,#68e4b5);stroke:var(--gl-color-on-primary,#0d3026);stroke-width:1.8;stroke-linecap:round;fill:none}.ds-style label:hover span{outline:2px solid var(--gl-border-medium,#ffffff25);outline-offset:2px}.ds-style label:has(:checked){color:var(--ring,#74e2bb);font-weight:620}.ds-style input:checked+span{outline:2px solid var(--ring,#74e2bb);outline-offset:2px}.ds-style input:checked+span svg{display:block}.ds-style label:has(:focus-visible){outline:2px solid var(--ring,#74e2bb);outline-offset:5px;border-radius:6px}@media(max-height:800px){.ds-style span{height:50px}}"
+    },
+    {
+      "name": "Colours",
+      "kind": "custom",
+      "refersTo": "colours",
+      "description": "Auto and five colour limits above a read-only sample of the Faithful palette for Floating island.",
+      "html": "<div class=\"ds-colours\"><div role=\"group\" aria-label=\"Colours\"><button aria-pressed=\"true\">Auto</button><button aria-pressed=\"false\">4</button><button aria-pressed=\"false\">8</button><button aria-pressed=\"false\">16</button><button aria-pressed=\"false\">32</button><button aria-pressed=\"false\">64</button></div><div aria-hidden=\"true\"><span style=\"background-color:#352441\"></span><span style=\"background-color:#21425a\"></span><span style=\"background-color:#5b354a\"></span><span style=\"background-color:#345368\"></span><span style=\"background-color:#158462\"></span><span style=\"background-color:#855575\"></span><span style=\"background-color:#f13447\"></span><span style=\"background-color:#35be5e\"></span><span style=\"background-color:#b3849a\"></span><span style=\"background-color:#fe753d\"></span><span style=\"background-color:#c48ba2\"></span><span style=\"background-color:#e99969\"></span><span style=\"background-color:#67e3f5\"></span><span style=\"background-color:#97ef4c\"></span><span style=\"background-color:#fce073\"></span><span style=\"background-color:#f6f5c7\"></span></div></div>",
+      "css": ".ds-colours{box-sizing:border-box;width:min(100%,328px);background:var(--surface-solid,#202225);padding:8px}.ds-colours [role=group]{display:flex;flex-wrap:wrap;gap:4px;background:var(--seg-track,#16181b);padding:3px;border-radius:9px}.ds-colours button{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:7px;color:var(--gl-color-text-muted,#abb0b7);background:transparent;cursor:pointer;transition:var(--gl-transition-fast,all .15s ease);font:500 .875rem/1.4 var(--gl-font-family,-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);font-variant-numeric:tabular-nums;flex:1 0 36px;padding:8px 2px;min-height:32px}.ds-colours button:first-child{flex:1.5 0 46px}.ds-colours button[aria-pressed=true]{background:var(--seg-on,#383b3f);color:var(--gl-color-text-heading,#fafbfb);font-weight:620;box-shadow:var(--seg-on-shadow,0 1px 4px #0003)}.ds-colours button:hover{color:var(--gl-color-text-heading,#fafbfb)}.ds-colours button:focus-visible{outline:2px solid var(--ring,#74e2bb);outline-offset:1px}.ds-colours button:focus-visible{box-shadow:none}@media(any-pointer:coarse){.ds-colours button{min-width:44px;min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-colours button{transition:none}}.ds-colours [aria-hidden]{display:flex;margin-top:14px;border-radius:5px;height:20px;overflow:hidden}.ds-colours span{flex:1;forced-color-adjust:none}"
+    },
+    {
+      "name": "Tools",
+      "kind": "custom",
+      "refersTo": "tool-switch",
+      "description": "Both switches start off. A transparent source allows Crop to subject independently.",
+      "html": "<div class=\"ds-tools\"><label>Remove background<input type=\"checkbox\" role=\"switch\"/><span></span></label><label>Crop to subject<input type=\"checkbox\" role=\"switch\"/><span></span></label></div>",
+      "css": ".ds-tools{box-sizing:border-box;width:min(100%,328px);background:var(--surface-solid,#202225);display:grid;gap:4px;padding:8px}.ds-tools label{display:flex;position:relative;justify-content:space-between;align-items:center;gap:10px;min-height:36px;font:460 .875rem/1.4 var(--gl-font-family,-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);color:var(--gl-color-text,#eef0f1);cursor:pointer}.ds-tools input{position:absolute;right:0;opacity:0;cursor:pointer;width:36px;height:21px;margin:0}.ds-tools span{position:relative;width:36px;height:21px;flex:none;border-radius:999px;background:var(--switch,#555a61);pointer-events:none}.ds-tools span:before{content:'';position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:50%;background:var(--gl-toggle-thumb-bg,#fff);box-shadow:0 2px 6px #0003}.ds-tools span,.ds-tools span:before{transition:var(--gl-transition,all .25s ease)}.ds-tools input:checked+span{background:var(--gl-color-primary,#68e4b5)}.ds-tools input:checked+span:before{transform:translateX(15px)}.ds-tools input:focus-visible+span{outline:2px solid var(--ring,#74e2bb);outline-offset:2px}@media(any-pointer:coarse){.ds-tools label{min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-tools span,.ds-tools span:before{transition:none}}"
+    },
+    {
+      "name": "Bottom dock",
+      "kind": "nav",
+      "refersTo": "dock-selected",
+      "description": "A tinted button marks the open section. The same settings appear in the right inspector on larger screens.",
+      "html": "<div class=\"ds-bottom\"><div role=\"group\" aria-label=\"Settings\"><button aria-expanded=\"false\"><svg aria-hidden=\"true\" width=\"21\" height=\"21\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 9h18M8 9v11M8 4v2m4-2v2m4-2v2M3 13h2m-2 3h2\"/></svg>Size</button><button aria-expanded=\"true\"><svg aria-hidden=\"true\" width=\"21\" height=\"21\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m2 7 10-5 10 5-10 5L2 7Zm0 5 10 5 10-5M2 17l10 5 10-5\"/></svg>Style</button><button aria-expanded=\"false\"><svg aria-hidden=\"true\" width=\"21\" height=\"21\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3a9 9 0 1 0 0 18c3.2 0 1.2-3 1.2-4.2 0-2 1.8-2.6 4.5-2.6 5.8 0 4.4-11.2-5.7-11.2Z\"/><path stroke-width=\"3\" d=\"M7 12h.1m2.4-4h.1m4.6-.5h.1m3.3 3.1h.1\"/></svg>Colours</button><button aria-expanded=\"false\"><svg aria-hidden=\"true\" width=\"21\" height=\"21\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\" /><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\" /><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\" /><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\" /><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\" /><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\" /><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\" /><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\" /><line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\" /></svg>Tools</button></div></div>",
+      "css": ".ds-bottom{width:min(100%,580px);container-type:inline-size;background:var(--surface-solid,#202225)}.ds-bottom [role=group]{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:4px 6px 6px;border-top:1px solid var(--gl-border-subtle,#ffffff14)}.ds-bottom button{display:inline-flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;min-height:62px;min-width:0;border:0;border-radius:9px;background:transparent;color:var(--gl-color-text-muted,#abb0b7);cursor:pointer;font:550 .8125rem/1.4 var(--gl-font-family,-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif)}.ds-bottom [aria-expanded=true]{color:var(--ring,#74e2bb);background:var(--accent-bg,#253f37)}.ds-bottom button:focus-visible{outline:3px solid var(--ring,#74e2bb);outline-offset:2px}@media(max-height:520px){.ds-bottom button{min-height:50px}}@container(max-width:18rem){.ds-bottom [role=group]{grid-template-columns:1fr 1fr}.ds-bottom button{min-height:44px}.ds-bottom svg{display:none}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "One editor, one canvas",
+    "overview": "Pixilate opens directly on Lighthouse, an editable example. Choose another example from the document menu, or open, drop or paste an image into the same workspace. Conversion runs on the device.",
+    "keyCharacteristics": [
+      "Keep the image centred between the comparison and zoom controls.",
+      "Keep Open image on the left and Save PNG on the right.",
+      "Use the same four settings sections beside or below the canvas."
+    ],
+    "rules": [
+      {
+        "name": "Keyboard focus",
+        "section": "colors",
+        "body": "Keep focus distinct from selection. Use the theme ring (3px with a 2px offset), tightening it inside segments (2px with a 1px offset). Honour system highlights in forced colours."
+      }
+    ],
+    "dos": [
+      "Do keep the source and result aligned during comparison.",
+      "Do preserve field drafts when the inspector moves."
+    ],
+    "donts": [
+      "Don't insert a landing page before the editor.",
+      "Don't let preview zoom change the saved dimensions."
+    ]
+  }
+}

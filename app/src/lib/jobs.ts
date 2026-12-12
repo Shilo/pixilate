@@ -4,7 +4,7 @@ interface ErrorDetails { code?: string; message?: string }
 // Worker job handler (spec §9), pure enough to run in Node tests: decode once, cache, analyse, convert,
 // export. The engine is imported in place from the prototype ($engine); nothing here changes pixels.
 import { decodeImage, encodePng, sniffFormat } from '$engine/decode.ts'
-import { analyze, canonicalHash, convertCandidates } from '$engine/core/pipeline.ts'
+import { analyze, canonicalHash, convertCandidates, PixilateError } from '$engine/core/pipeline.ts'
 import { upscale } from './geometry.ts'
 
 function decodeCode(e: ErrorDetails | null, u8: Uint8Array) {
@@ -32,7 +32,10 @@ export function createJobs() {
         let hasAlpha = false
         for (let p = 3; p < d.length && !hasAlpha; p += 4) hasAlpha = d[p] < 255
         const a = analyze(img, {}, u8)
-        return post({ type: 'analysis', jobId, width: img.width, height: img.height, format: meta.format, decode: meta.decode, warnings: meta.warnings, hasAlpha, ...a })
+        // An animated <img> would compare unrelated frames. Only these inputs need a still.
+        const still = meta.warnings.some(w => w.startsWith('animated '))
+          ? new Blob([encodePng(img).slice()], { type: 'image/png' }) : undefined
+        return post({ type: 'analysis', jobId, still, width: img.width, height: img.height, format: meta.format, decode: meta.decode, warnings: meta.warnings, hasAlpha, ...a })
       }
       if (type === 'convert') {
         if (!ready) throw Object.assign(new Error('no image open'), { code: 'invalid-input' })
@@ -49,7 +52,12 @@ export function createJobs() {
         return post({ type: 'result', jobId, candidates, recommended: res.recommended, recommendation: res.recommendation, alias: res.alias, analysis: res.analysis, failed: res.failed }, transfer)
       }
       if (type === 'export') {
-        const png = encodePng({ width: msg.width * msg.scale, height: msg.height * msg.scale, data: upscale(msg.rgba, msg.width, msg.height, msg.scale) }).slice()
+        const { rgba, width, height, scale } = msg
+        if (![width, height, scale].every((n) => Number.isInteger(n) && n > 0) ||
+            width * scale > 4096 || height * scale > 4096 || rgba.length !== width * height * 4) {
+          throw new PixilateError('invalid-input', 'invalid PNG dimensions, scale or pixel count')
+        }
+        const png = encodePng({ width: width * scale, height: height * scale, data: upscale(rgba, width, height, scale) }).slice()
         return post({ type: 'png', jobId, png }, [png.buffer])
       }
       throw new Error(`unknown message ${type}`)

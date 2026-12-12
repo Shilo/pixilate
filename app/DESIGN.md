@@ -1,0 +1,202 @@
+---
+name: Pixilate
+description: A single editor for converting images to exact-size pixel art.
+colors:
+  primary: "#68e4b5"
+  primary-light: "#087658"
+  on-primary: "#0d3026"
+  on-primary-light: "#fff"
+  primary-hover: "#80eec4"
+  primary-hover-light: "#075f4a"
+  ring: "#74e2bb"
+  ring-light: "#086b50"
+  accent-bg: "#253f37"
+  accent-bg-light: "#d9f4e9"
+  text: "#eef0f1"
+  text-light: "#272c30"
+  text-heading: "#fafbfb"
+  text-heading-light: "#14191b"
+  text-muted: "#abb0b7"
+  text-muted-light: "#5c626a"
+  surface-solid: "#202225"
+  surface-solid-light: "#fff"
+  stage-bg: "#151619"
+  stage-bg-light: "#eef0f2"
+  dot: "#303236"
+  dot-light: "#d0d4d8"
+  checker-a: "#343639"
+  checker-a-light: "#fff"
+  checker-b: "#2b2d30"
+  checker-b-light: "#e5e8eb"
+  field: "#191b1e"
+  field-light: "#f6f7f8"
+  button-bg: "#34373b"
+  button-bg-light: "#eceff1"
+  hover: "#414449"
+  hover-light: "#dfe5e7"
+  floating: "#242629"
+  floating-light: "#fafbfc"
+  seg-track: "#16181b"
+  seg-track-light: "#eef0f2"
+  seg-on: "#383b3f"
+  seg-on-light: "#fff"
+  switch: "#555a61"
+  switch-light: "#838b94"
+  border-subtle: "#ffffff14"
+  border-subtle-light: "#151b241a"
+  border-medium: "#ffffff25"
+  border-medium-light: "#18262d30"
+typography:
+  brand:
+    fontSize: "1.3125rem"
+    fontWeight: 700
+    lineHeight: 1
+    letterSpacing: "-.035em"
+  title:
+    fontSize: "1rem"
+    fontWeight: 640
+    letterSpacing: "-.012em"
+  body:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+    fontSize: ".875rem"
+    lineHeight: 1.4
+  action:
+    fontSize: ".875rem"
+    fontWeight: 600
+  label:
+    fontSize: ".8125rem"
+    fontWeight: 460
+  dimension:
+    fontSize: "1rem"
+  caption:
+    fontSize: ".75rem"
+    fontWeight: 460
+  technical:
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    fontSize: ".8125rem"
+  note:
+    fontSize: ".8125rem"
+    lineHeight: 1.5
+rounded:
+  swatches: "5px"
+  segment: "7px"
+  control: "8px"
+  track: "9px"
+  toolbar: "12px"
+  menu: "14px"
+spacing:
+  2xs: "4px"
+  xs: "8px"
+  sm: "12px"
+  md: "16px"
+  lg: "20px"
+  xl: "24px"
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    typography: "{typography.action}"
+    rounded: "{rounded.control}"
+    padding: "0 15px"
+  button-primary-hover:
+    backgroundColor: "{colors.primary-hover}"
+  save-options:
+    backgroundColor: "{colors.button-bg}"
+    textColor: "{colors.text}"
+    typography: "{typography.action}"
+    rounded: "{rounded.control}"
+  view-switch:
+    backgroundColor: "{colors.floating}"
+    rounded: "{rounded.toolbar}"
+    padding: "4px"
+  segment-selected:
+    backgroundColor: "{colors.seg-on}"
+    textColor: "{colors.text-heading}"
+    rounded: "{rounded.segment}"
+  dimension:
+    backgroundColor: "{colors.field}"
+    textColor: "{colors.text}"
+    typography: "{typography.dimension}"
+    rounded: "{rounded.control}"
+    height: "40px"
+  chip-selected:
+    backgroundColor: "{colors.accent-bg}"
+    textColor: "{colors.ring}"
+    rounded: "{rounded.segment}"
+    padding: "4px 8px"
+  style-thumbnail:
+    backgroundColor: "{colors.seg-track}"
+    rounded: "{rounded.segment}"
+    height: "62px"
+  colours:
+    backgroundColor: "{colors.seg-track}"
+    rounded: "{rounded.track}"
+    padding: "3px"
+  tool-switch:
+    backgroundColor: "{colors.switch}"
+    width: "36px"
+    height: "21px"
+  tool-switch-checked:
+    backgroundColor: "{colors.primary}"
+  dock-selected:
+    backgroundColor: "{colors.accent-bg}"
+    textColor: "{colors.ring}"
+    rounded: "{rounded.track}"
+---
+
+# Design System: Pixilate
+
+## Overview
+
+**One editor, one canvas**
+
+Pixilate opens directly on Lighthouse, an editable example. Choose another example from the document menu, or open, drop or paste an image into the same workspace. Conversion runs on the device.
+
+- Keep the image centred between the comparison and zoom controls.
+- Keep Open image on the left and Save PNG on the right.
+- Use the same four settings sections beside or below the canvas.
+
+## Colors
+
+Dark is the default. Choose light with the theme button. The app remembers the choice when storage is available. Unsuffixed tokens describe dark mode. Each `-light` partner replaces the same role. In [app.css](src/app.css), `text`, `text-heading`, `text-muted`, `primary` and `on-primary` take the `--gl-color-` prefix. Borders use `--gl-`. All other colour keys take `--`.
+
+Use charcoal for the dotted stage and a lighter solid surface for the header and inspector. Light mode pairs a cool grey stage with white panels. Mint becomes deep green. Give the main action a solid fill, selected presets and dock buttons a tint, and selected segments a raised neutral fill.
+
+**Keyboard focus.** Keep focus distinct from selection. Use the theme ring (3px with a 2px offset), tightening it inside segments (2px with a 1px offset). Honour system highlights in forced colours.
+
+## Typography
+
+Use the system sans serif for controls and copy. Reserve system monospace for hashes and technical data in Details. Pair the pixel mark with a compact bold wordmark. Give section titles more weight than field labels and keep explanations muted. Use tabular figures for dimensions and zoom, with thin spaces around ×.
+
+## Layout
+
+- **Header.** Centre the document name and Details between the file actions. On narrow screens, move help and theme into the document menu, shorten the actions to Open and Save, and show final dimensions under Save.
+- **Right inspector.** At widths of at least 860px and heights of at least 560px, use 25vw bounded by 320–368px. Stack the four sections above the output dimensions and Reset edits. Tighten spacing as height falls and allow scrolling. In short landscape (at least 560px wide, at most 559px tall, aspect ratio at least 3:2), use 40vw bounded by 270–326px.
+- **Bottom dock.** Elsewhere, place Size, Style, Colours and Tools in four equal columns. Open one scrollable section above them. Done collapses it and returns focus. Start with Style open at heights of 700px or more. Show Details as a sheet in this layout and a centred dialog in the side layout. Respect safe areas and bring focused fields above the keyboard.
+- **Tight spaces.** At 18rem wide or less, move the document menu to a second row and use two columns for dock buttons and presets. As the stage shrinks, drop the toolbar frames, then hide the bars during numeric entry if the stage is 220px tall or less.
+
+## Elevation & Depth
+
+Separate solid panels with fine rules. Lift the artwork, floating toolbars and popovers with soft shadows. Menus ease in over 160ms. Reduced motion removes animation and replaces the spinner with text.
+
+## Shapes
+
+Keep artwork corners square. Repeat stage dots every 20px and the transparency checker every 24px. Round fields and buttons slightly more than thumbnail and segment corners. Give the white split handle (34px) a wider drag target (44px).
+
+## Components
+
+GlassKit supplies the fields, badges, segments, switches, dock and dialogs. Use solid surfaces and enlarge touch targets (44px) for coarse pointers.
+
+- **File actions.** Emphasise Open image on examples. Move the accent to Save PNG when a user image is ready. Keep Save unavailable until the result matches the settings. Save at 1× by default. The arrow opens enlargement options, final dimensions and Copy or Share when supported.
+- **Preview.** Show the Lighthouse thumbnail while the example loads. Before, Split and After share one frame. Hold to peek at the source. Drag the divider or use the arrow keys. The zoom readout returns to 1×. Fit and the grid overlay have separate buttons.
+- **Output size.** Link Width and Height by default. Show presets in three columns when space permits and errors below the fields. Reveal Fit, Fill and Stretch for a shape mismatch. Expand the pixel grid row to correct the source grid manually.
+- **Style.** Show each distinct result once. Label pixelated radio thumbnails Faithful, Clean or Smooth. Original identifies unchanged artwork. Mark the selection with a ring and check, explain the recommendation and offer Use recommended after a change.
+- **Colours.** Start on Auto. Offer limits of 4, 8, 16, 32 or 64. Pair the actual count with a read-only strip of up to 16 swatches when available.
+- **Tools.** Right-align the Remove background and Crop to subject switches. Both start off. Cropping requires transparency or background removal.
+
+## Do's and Don'ts
+
+- **Do** keep the source and result aligned during comparison.
+- **Do** preserve field drafts when the inspector moves.
+- **Don't** insert a landing page before the editor.
+- **Don't** let preview zoom change the saved dimensions.

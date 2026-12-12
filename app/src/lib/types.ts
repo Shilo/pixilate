@@ -17,7 +17,7 @@ export interface Size {
 export interface Tools { background: boolean; trim: boolean; colors: 'auto' | number }
 export interface GridOverride { cols: number; rows: number }
 export interface Settings { size: Size; tools: Tools; grid: GridOverride | null; key: string }
-export interface OpenFile { name: string | null; base: string; bytes: ArrayBuffer; mime: string; url: string }
+export interface OpenFile { sample: string | null; name: string | null; base: string; bytes: ArrayBuffer; mime: string; url: string }
 export interface Candidate {
   id: string
   width: number
@@ -36,6 +36,7 @@ export interface Info extends ReturnType<typeof analyze> {
   decode: string
   warnings: string[]
   hasAlpha: boolean
+  still?: Blob
 }
 export interface ResultReply extends Omit<ReturnType<typeof convertCandidates>, 'candidates'> {
   type: 'result'
@@ -52,6 +53,8 @@ export type Job =
   | { type: 'export'; jobId: number; rgba: Uint8ClampedArray; width: number; height: number; scale: number }
 export type Status = 'empty' | 'analysing' | 'needs' | 'converting' | 'result' | 'failed'
 export interface Previous {
+  sourceGrid: boolean; zoom: number | null; mode: 'before' | 'after' | 'split'; showGrid: boolean; openSection: string | null
+  error: { code: string | null; message: string } | null; bgKept: string | null
   file: OpenFile; info: Info | null; derivationText: string; prefilled: Size | null; needs: string | null
   size: Size; tools: Tools; grid: GridOverride | null; gridOpen: boolean; result: Result | null; chosen: string | null; status: Status
 }

@@ -15,17 +15,32 @@ export const T = {
   details: 'Details',
   close: 'Close',
   done: 'Done',
-  // The public description (README, GitHub, index.html meta), split into title and lead.
-  emptyTitle: 'Every pixel is a true pixel',
-  emptyLead: 'Turn AI-generated or handmade images into real pixel art at the exact size you choose, with a clean palette and no generative AI needed.',
-  emptyFine: 'Drop an image here, paste it, or choose a file.',
-  emptyCoarse: 'Choose a photo or an image file.',
-  choose: 'Choose image',
+  open: 'Open',
+  examples: 'Examples',
+  example: 'Example',
+  documentMenu: 'Image and examples',
+  sizePresets: 'Presets',
+  reset: 'Reset edits',
+  previewHint: 'Drop or paste an image',
+  finalSize: 'PNG size',
+  openPrompt: 'Open an image to start editing.',
+  help: 'How it works',
+  dark: 'Switch to dark mode',
+  light: 'Switch to light mode',
+  source: 'View source on GitHub',
   chooseAnother: 'Choose another',
   dismiss: 'Dismiss',
-  example: 'Try an example',
-  private: 'Works on your device. Your image is never uploaded.',
-  formats: 'PNG, JPEG, WebP or GIF, up to 4096 × 4096.',
+  samples: { lighthouse: 'Lighthouse', cat: 'Calico cat', island: 'Floating island', potion: 'Magic potion', lake: 'Mountain lake' },
+  sampleFailed: 'Couldn’t load the example. Try again or choose an image.',
+  private: 'Your images stay on your device.',
+  formats: 'PNG, JPEG, WebP or GIF',
+  inputLimit: 'Up to 16.7 megapixels',
+  guide: [
+    ['Open an image', 'Open a PNG, JPEG, WebP or GIF, drop it anywhere or paste it. The example is editable. Your own image replaces it and stays on your device.'],
+    ['Set the output size', 'Pixilate looks for a pixel grid. Use the size it finds or enter your own width and height. Unlink the dimensions to set them independently.'],
+    ['Compare the results', 'Try the available styles. Identical results appear only once. Hold the preview to see the original, or select Split to compare both.'],
+    ['Save your PNG', 'Save PNG keeps the exact artwork size. Use the arrow beside Save to enlarge the file, copy or share it. Details includes the settings and keyboard shortcuts.'],
+  ],
   dropHere: 'Drop to make pixel art',
   looking: 'Looking for the pixel grid…',
   analysing: 'Analysing image',
@@ -36,6 +51,7 @@ export const T = {
   stopped: 'Stopped',
   wait: 'Wait for the new result',
   failedSave: 'Fix the problem above to save.',
+  saveChanged: 'The image changed during export. Save again to download the current preview.',
   saveFailed: "Couldn't make the PNG. Try a smaller enlargement.",
   shareAgain: 'Ready to share. Tap Share again.',
   enlarge: 'Enlarge',
@@ -48,17 +64,31 @@ export const T = {
   preview: 'Preview',
   before: 'Before',
   after: 'After',
+  split: 'Split',
+  splitPosition: 'Before and after divider',
+  fitView: 'Fit image to preview',
+  actualSize: 'Show at actual size',
+  zoomMenu: 'Preview zoom',
+  fitImage: 'Fit',
+  px: 'px',
+  outputSize: 'Output size',
+  fixDraft: 'Finish editing the size or grid to save.',
+  gridClear: 'Clear manual grid',
+  adjustGrid: 'Adjust pixel grid',
+  editSize: 'Edit dimensions',
+  shareFailed: 'Couldn’t share this image. Try Save PNG instead.',
+  pasted: 'Pasted image',
   view: 'View',
   grid: 'Pixel grid',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
-  zoomLevel: 'Zoom level: switch between Fit and twice Fit',
+  zoomLevel: 'Zoom level',
   fitShrunk: 'Fit (shrunk)',
   gridZoom: 'Zoom in to see the grid',
   noGrid: 'No pixel grid to show.',
   style: 'Style',
   best: 'Best',
-  useBest: 'Use Best',
+  useBest: 'Use recommended',
   size: 'Size',
   width: 'Width',
   height: 'Height',
@@ -68,7 +98,6 @@ export const T = {
   chooseSize: 'Choose a size',
   maybe: 'Maybe',
   alsoFits: 'Also fits',
-  gridLink: 'Grid looks wrong? Set the pixel grid',
   gridLabel: 'Pixel grid',
   gridHelp: 'How many pixel blocks the original image has across and down.',
   gridAcross: 'Across',
@@ -85,12 +114,12 @@ export const T = {
     stretch: 'Fills the size and distorts the shape.',
   },
   errWhole: 'Use a whole number from 1 to 1024.',
-  errOver: '1024 is the largest size. Use Save at 2× or more for a bigger file.',
+  errOver: 'Max 1024 px. Enlarge on save.',
   tools: 'Tools',
   bgLabel: 'Remove background',
-  bgHelp: 'Makes a plain background around the art see-through.',
+  bgHelp: 'Clears a plain colour around the edges.',
   trimLabel: 'Crop to subject',
-  trimHelp: 'Sizes the subject itself, not the empty space around it.',
+  trimHelp: 'Trims empty space around the subject.',
   trimNeeds: 'Needs a see-through background. Turn on Remove background first.',
   colours: 'Colours',
   coloursHelp: 'Auto keeps the colours the art needs.',
@@ -108,6 +137,9 @@ export const T = {
   copyDetails: 'Copy error details',
   keys: 'Keyboard shortcuts',
   settings: 'Settings',
+  recommended: 'Recommended',
+  retryExample: 'Retry example',
+  needsTransparency: 'Needs a transparent background.',
   // Details
   dResult: 'Result', dWhy: 'Why this style?', dGrid: 'Pixel grid', dNotes: 'Notes', dTools: 'Tools', dImage: 'Image',
   dOther: 'Other styles', dRepro: 'For reproducibility', technical: 'Technical details',
@@ -131,7 +163,7 @@ export const STYLE_ORDER = ['original', 'grid', 'clean', 'smooth']
 const LABEL: Record<string, string> = { original: 'Original', grid: 'Faithful', clean: 'Clean', smooth: 'Smooth' }
 export const styleLabel = (id: string | null | undefined) => LABEL[id!] ?? id
 export function styleDesc(id: string | null, route?: string | null) {
-  if (id === 'original') return 'Already pixel art at this size. Nothing changed.'
+  if (id === 'original') return 'Original size. No conversion applied.'
   if (id === 'grid') return "Keeps the picture's own pixels, as drawn."
   if (id === 'clean') return 'Removes stray pixels.'
   if (id === 'smooth') return 'Redraws the whole picture at your size.'
@@ -143,21 +175,21 @@ export const UNKNOWN_REASON = "Pixilate's best match for this image."
 export function reason(rec: Pick<Recommendation, "rule" | "evidence"> | null, gridClass?: string | null) {
   const ev = rec?.evidence ?? ''
   switch (rec?.rule) {
-    case 'identity': return "It's already pixel art at this size, so nothing needs changing."
-    case 'exact': return 'Found the exact pixel grid, so every pixel is kept as drawn.'
+    case 'identity': return 'The original already matches your size.'
+    case 'exact': return 'Faithful uses the exact pixel grid found in this image.'
     case 'no-grid': return gridClass === 'weak'
       ? 'The pixel grid is faint, so Smooth redraws the picture at your size.'
       : 'No pixel grid found, so Smooth redraws the picture at your size.'
     case 'manual-grid': return 'Uses the pixel grid you set.'
     case 'grid-failed': return "Faithful couldn't be made at this size, so this is the next best."
     case 'smooth-upscale-off-target': return 'This image was smoothly enlarged, and your size is far from its grid, so Smooth fits better.'
-    case 'light-touch-clean': return 'Clean only tidies a few stray pixels and keeps the outlines.'
-    case 'noisy-grid-clean': return 'This image has lots of stray-pixel noise, and Clean removes it.'
+    case 'light-touch-clean': return 'Clean removes stray pixels and keeps the outlines.'
+    case 'noisy-grid-clean': return 'Clean tidies stray pixels across this image.'
     case 'grid':
       if (ev.includes('reduction')) return "You're making it smaller, so Faithful keeps the pixels as found."
       if (ev.includes('Clean identical')) return 'Clean made no changes, so Faithful is the same picture.'
-      if (ev.includes('d2')) return 'This image was smoothly enlarged; Faithful rebuilds its original pixels.'
-      return "Faithful keeps the picture's own pixels; cleaning would change too much."
+      if (ev.includes('d2')) return 'Faithful restores the original pixel grid.'
+      return 'Faithful keeps details that cleaning could remove.'
     default: return UNKNOWN_REASON
   }
 }
@@ -232,8 +264,10 @@ export function trimCaption(report: Report | null) {
 
 /** A file that couldn't be opened, named (shown in a dismissible banner over the stage). */
 export function fileError(code: string | null, name: string | null) {
+  if (code === 'example') return T.sampleFailed
   const n = name ?? 'The pasted image'
-  if (code === 'decode-too-large') return `${n} is too big (over 4096 × 4096). Try a smaller copy.`
+  if (code === 'worker') return `Opening ${n} was interrupted. Try opening it again.`
+  if (code === 'decode-too-large') return `${n} is over 16.7 megapixels. Try a smaller copy.`
   if (code === 'decode-damaged') return `${n} looks damaged and couldn't be opened.`
   return `Couldn't open ${n}. Try a PNG or JPEG.`
 }
@@ -241,13 +275,13 @@ export function fileError(code: string | null, name: string | null) {
 // ---- Errors (§7.6): message + one-tap fix id ----
 const ERR: Record<string, [string, string, string]> = {
   'decode-unsupported': ["Pixilate can't open this file. Try a PNG or JPEG.", 'choose', 'Choose another'],
-  'decode-too-large': ['This image is too big (over 4096 × 4096). Try a smaller copy.', 'choose', 'Choose another'],
+  'decode-too-large': ['This image is over 16.7 megapixels. Try a smaller copy.', 'choose', 'Choose another'],
   'decode-damaged': ["This image looks damaged and couldn't be opened.", 'choose', 'Choose another'],
   'empty-visible-region': ['Nothing is left to keep: the image became fully see-through.', 'trim-off', 'Turn off Crop to subject'],
   'algorithm-budget-exceeded': ['That needs more work than this device allows. Try a smaller size or fewer colours.', 'colours-16', 'Use 16 colours'],
   'invalid-input': ["That setting isn't valid.", 'reset-size', 'Reset size'],
   'internal-invariant': ['Something went wrong inside Pixilate. Your image is safe.', 'retry', 'Try again'],
-  worker: ["Pixilate couldn't start. Reload the page.", 'reload', 'Reload'],
+  worker: ['Conversion was interrupted. Your image is still here.', 'retry', 'Try again'],
 }
 export function errorCopy(code: string | null) {
   const [message, fix, label] = ERR[code!] ?? ERR['internal-invariant']
@@ -287,9 +321,10 @@ export const derivedTooBig = (field: string, value: number | null) => `That make
 
 // ---- Status and toasts ----
 export const readyStatus = (w: number, h: number, id: string | null, best: boolean) => `Pixel art ready. ${srDims(w, h)} pixels, ${styleLabel(id)}${best ? ', best match' : ''}.`
-export const savedToast = (name: string) => `Saved ${name}.`
+export const savedToast = (name: string) => `Download started for ${name}.`
 export const copiedToast = (w: number, h: number) => `Copied ${dims(w, h)} PNG.`
-export const saveLabel = (w: number, h: number, s = 1) => `Save PNG · ${dims(w, h)}${s > 1 ? ` at ${s}×` : ''}`
+export const saveLabel = (w: number, h: number, s = 1) => `Save PNG · ${dims(w * s, h * s)}`
+export const splitValue = (n: number) => `${n}% original, ${100 - n}% pixel art`
 export const scaleLine = (w: number, h: number) => `→ ${dims(w, h)} px`
 export const coloursUsed = (used: number, allowed: number | null) => `${used} ${used === 1 ? 'colour' : 'colours'} used${allowed ? ` of ${allowed} allowed` : ''}`
 export const toolsButton = (n: number) => (n ? `Tools · ${n}` : 'Tools')
@@ -297,6 +332,7 @@ export const sizeName = (w: number | null, h: number | null, caption: string) =>
 export const zoomTip = (z: number) => `Each pixel is ${z} screen pixels`
 export const artLabel = (w: number, h: number, colors: number | null, id: string | null, z: number) => `Pixel art, ${srDims(w, h)} pixels${colors ? `, ${colors} colours` : ''}, ${styleLabel(id)}, zoom ${Math.round(z * 100) / 100} times`
 export const sourceAlt = (w: number, h: number) => `Original image, ${srDims(w, h)} pixels`
+export const detectedSize = (w: number | null, h: number | null) => `Detected ${dims(w, h)} pixel grid`
 export const topDims = (name: string, w: number, h: number) => `${name} · ${dims(w, h)}`
 export const failedStyle = (id: string, code: string) => `${styleLabel(id)} couldn't be made: ${errorCopy(code).message}`
 export const metaClaim = (family: string) => `File metadata claims: ${family} (signature not checked).`

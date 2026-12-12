@@ -1,56 +1,105 @@
 <script lang="ts">
-  interface Props { part: string; w?: number; h?: number; scale?: number; onscale?: (scale: number) => void; disabled?: string | null; onsave?: () => void; oncopy?: () => void; onshare?: () => void; canCopy?: boolean; canShare?: boolean; labels?: boolean }
-// Save PNG at 1x..16x (each side <= 4096), Copy, Share (spec §8.6). `scale` arrives already clamped by App,
-  // so the label, Save, Copy and Share always agree. Disabled states keep their label so nothing jumps.
-  //   part 'scale': the File size control and the final size line (hidden until a result exists)
-  //   part 'save': the primary button      part 'actions': Copy / Share icon buttons
-  import { ICONS } from '../lib/icons.ts'
-  import { T, saveLabel, scaleLine } from '../lib/copy.ts'
+  import icons from '../lib/icons.svg?no-inline'
+  import { T, saveLabel, moreLabel, dims } from '../lib/copy.ts'
   import { exportScales } from '../lib/geometry.ts'
 
-  let { part, w = 0, h = 0, scale = 1, onscale, disabled = null, onsave, oncopy, onshare, canCopy, canShare, labels = false }: Props = $props()
+  interface Props {
+    w?: number; h?: number; scale: number; disabled: string | null; primary: boolean
+    canCopy: boolean; canShare: boolean
+    onscale: (scale: number) => void; onsave: () => void; oncopy: () => void; onshare: () => void
+  }
+  let { w = 0, h = 0, scale, disabled, primary, canCopy, canShare, onscale, onsave, oncopy, onshare }: Props = $props()
   const off = $derived(!!disabled || !w)
-  const guard = (f: (() => void) | undefined) => () => { if (!off) f!() }
+  const label = $derived(w ? saveLabel(w, h, scale) : (disabled ?? T.savePng))
 </script>
 
-{#if part === 'scale' && w}
-  <div class="scale">
-    <span class="lab" id="scale-label">{T.enlarge}</span>
-    <div class="glass-segmented glass-segmented--full" role="group" aria-labelledby="scale-label">
-      {#each exportScales(w, h) as k}
-        <button class="glass-segmented__item num" aria-pressed={scale === k} onclick={() => onscale!(k)}>{k}×</button>
+<div class="export-bar" class:primary>
+  <button id="save" aria-disabled={off} aria-label={label} title={disabled ?? label}
+    aria-describedby={disabled ? 'save-why' : undefined} onclick={onsave}>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#download" /></svg>
+    <span class="full">{T.savePng}</span>
+    <span class="brief">{T.save}{#if w}<span class="dimensions num">{dims(w * scale, h * scale)}</span>{/if}</span>
+    {#if scale > 1}<span class="multiplier num">{scale}×</span>{/if}
+  </button>
+  <button class="options" popovertarget="export-options" aria-label={moreLabel(scale)} title={T.saveOptions} disabled={!w}>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#down" /></svg>
+  </button>
+</div>
+{#if disabled}<span class="sr-only" id="save-why">{disabled}</span>{/if}
+
+<div class="menu" id="export-options" popover="auto" aria-labelledby="export-title">
+  <div class="heading">
+    <h2 id="export-title" class="block-title">{T.saveOptions}</h2>
+    <button class="icon-btn" aria-label={T.close} popovertarget="export-options" popovertargetaction="hide">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#x" /></svg>
+    </button>
+  </div>
+  {#if w}
+    <span class="small muted" id="scale-label">{T.enlarge}</span>
+    <div class="glass-segmented" role="group" aria-labelledby="scale-label">
+      {#each exportScales(w, h) as k (k)}
+        <button class="glass-segmented__item num" aria-pressed={scale === k} onclick={() => onscale(k)}>{k}×</button>
       {/each}
     </div>
-    <span class="small muted num">{scaleLine(w * scale, h * scale)}</span>
-  </div>
-{:else if part === 'actions' && w}
-  {#if canCopy}
-    <button class={labels ? 'glass-btn glass-btn--tertiary glass-btn--sm' : 'icon-btn act'} aria-label={labels ? undefined : T.copy}
-      aria-disabled={off} title={disabled ?? T.copy} onclick={guard(oncopy)}>
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{@html ICONS.copy}</svg>{#if labels}{T.copy}{/if}
-    </button>
+    <div class="readout"><span>{T.finalSize}</span><strong class="num">{dims(w * scale, h * scale)} {T.px}</strong></div>
+    {#if canCopy || canShare}
+      <div class="row">
+        {#if canCopy}
+          <button class="pill-btn" disabled={off} onclick={oncopy}>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#copy" /></svg>{T.copy}
+          </button>
+        {/if}
+        {#if canShare}
+          <button class="pill-btn" disabled={off} onclick={onshare}>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#share" /></svg>{T.share}
+          </button>
+        {/if}
+      </div>
+    {/if}
   {/if}
-  {#if canShare}
-    <button class={labels ? 'glass-btn glass-btn--tertiary glass-btn--sm' : 'icon-btn act'} aria-label={labels ? undefined : T.share}
-      aria-disabled={off} title={disabled ?? T.share} onclick={guard(onshare)}>
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{@html ICONS.share}</svg>{#if labels}{T.share}{/if}
-    </button>
-  {/if}
-{:else if part === 'save'}
-  <button id="save" class="glass-btn glass-btn--primary save num" aria-disabled={off} title={disabled ?? ''} aria-describedby={disabled ? 'save-why' : undefined} onclick={guard(onsave)}>
-    <span class="lbl">{w ? saveLabel(w, h, scale) : (disabled ?? T.savePng)}</span>
-  </button>
-  {#if disabled}<span class="sr-only" id="save-why">{disabled}</span>{/if}
-{/if}
+</div>
 
 <style>
-  .scale { display: flex; flex-direction: column; gap: 6px; }
-  .lab { font-weight: 500; }
-  .scale .glass-segmented { flex-wrap: wrap; }
-  .scale .glass-segmented__item { padding-inline: 2px; flex: 1 0 40px; }
-  @media (pointer: coarse) { .scale .glass-segmented__item { flex-basis: 44px; } }
-  @container (max-width: 260px) { .save { font-size: 14px; padding: 0 6px; } }
-  .save { height: 52px; padding: 0 12px; min-width: 0; }
-  .lbl { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .act { width: 52px; height: 52px; }
+  .export-bar { display: flex; border-radius: 8px; background: var(--button-bg); }
+  .export-bar.primary { background: var(--gl-color-primary); color: var(--gl-color-on-primary); }
+  .export-bar button {
+    display: inline-flex; align-items: center; gap: 8px; justify-content: center; font-size: .875rem; font-weight: 600;
+    padding: 0 14px; min-height: 38px; cursor: pointer; background: transparent; border: 0; border-radius: 8px 0 0 8px;
+    transition: background-color 150ms;
+  }
+  .export-bar .options { width: 34px; padding: 0; border-radius: 0 8px 8px 0; position: relative; }
+  .options::before { content: ''; width: 1px; height: 55%; position: absolute; left: 0; background: currentColor; opacity: .25; }
+  .options .icon { width: 16px; }
+  .export-bar [aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
+  .export-bar:has([aria-disabled="true"]) { background: var(--button-bg); color: var(--gl-color-text); }
+  .brief { display: none; }
+  .multiplier { font-size: .8125rem; }
+  #export-options { padding: 12px 18px 18px; right: max(10px, env(safe-area-inset-right)); }
+  .heading, .readout { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .heading { margin: -3px -8px 6px 0; }
+  .glass-segmented { width: 100%; flex-wrap: wrap; margin-top: 6px; }
+  .glass-segmented__item { padding-inline: 3px; flex: 1 0 44px; }
+  .readout { margin-top: 16px; flex-wrap: wrap; }
+  .row { margin-top: 18px; }
+  .pill-btn { flex: 1; }
+  @media (hover: hover) {
+    .export-bar button:hover:not([aria-disabled="true"]):not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
+  }
+  @media (any-pointer: coarse) {
+    .export-bar button { min-height: 44px; }
+    .export-bar .options { width: 44px; }
+  }
+  @media (max-width: 580px), (max-width: 36rem) {
+    #save { padding: 0 5px; min-width: 72px; min-height: 44px; gap: 4px; }
+    #save .icon, .full, .multiplier { display: none; }
+    .brief { display: grid; line-height: 1.2; gap: 1px; }
+    .dimensions { font-size: .75rem; font-weight: 460; white-space: nowrap; }
+    .export-bar .options { width: 44px; }
+  }
+  @media (max-width: 360px), (max-width: 23rem) {
+    #save { min-width: 59px; padding-inline: 4px; font-size: clamp(14px, 4.5vw, 1rem); }
+  }
+  @container layout (max-width: 18rem) {
+    #save { font-size: .875rem; padding-inline: 5px; }
+  }
 </style>

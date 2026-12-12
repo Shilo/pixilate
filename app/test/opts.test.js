@@ -164,6 +164,15 @@ describe('pixel grid override (AUTO-008)', () => {
     const typedSize = { ...S, w: 64, h: 48, source: 'typed' }
     expect(sizeForGrid(typedSize, g)).toBe(typedSize)
   })
+  test('a new grid replaces an automatic crop size but preserves an explicit Match subject choice', () => {
+    const crop = { ...S, w: 12, h: 18, source: 'sprite', chip: 'sprite', auto: true }
+    const grid = { cols: 40, rows: 30 }
+    const overridden = sizeForGrid(crop, grid)
+    expect(overridden).toMatchObject({ w: 40, h: 30, source: 'grid', auto: false })
+    expect(sizeAfterReset(overridden, S)).toBe(S)
+    const chosen = { ...crop, auto: false }
+    expect(sizeForGrid(chosen, grid)).toBe(chosen)
+  })
   test('reset to detected: a grid-derived size returns to the detected one, or clears', () => {
     const fromGrid = sizeForGrid(S, { cols: 40, rows: 30 })
     expect(sizeAfterReset(fromGrid, S)).toBe(S)

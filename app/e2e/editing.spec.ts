@@ -1,0 +1,228 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Page } from '@playwright/test'
+import { analyze } from '../../prototype/src/lib/core/pipeline.ts'
+import { decodeImage, encodePng } from '../../prototype/src/lib/decode.ts'
+
+// A continuous ramp for blank size fields, or exact blocks for auto-sized replacements.
+function gradient(name: string, block = 1) {
+  const width = 64, height = 64, data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const u = x - x % block, v = y - y % block
+    data.set([u * 4, v * 4, 255 - u - v, 255], (y * width + x) * 4)
+  }
+  const image = { width, height, data }
+  const buffer = Buffer.from(encodePng(image))
+  if (block === 1) expect(analyze(image, {}, buffer).grid.class).toBe('none')
+  return { name, mimeType: 'image/png', buffer }
+}
+
+async function openRaster(page: Page) {
+  await page.goto('/')
+  await page.locator('input[type=file]').setInputFiles(gradient('ramp.png'))
+  const width = page.getByRole('spinbutton', { name: 'Width' })
+  const height = page.getByRole('spinbutton', { name: 'Height' })
+  const save = page.locator('#save')
+  await expect(width).toHaveValue('')
+  await expect(height).toHaveValue('')
+  await expect(save).toBeDisabled()
+  return { width, height, save }
+}
+
+async function savePng(page: Page, width: number, height: number) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
+  const { img } = await decodeImage(await readFile(await download.path()), 'image/png')
+  expect([img.width, img.height]).toEqual([width, height])
+  return download.suggestedFilename()
+}
+
+test('unlinked dimensions start blank and an invalid edit blocks stale PNG and recipe saves', async ({ page }) => {
+  const { width, height, save } = await openRaster(page)
+  await page.getByRole('button', { name: 'Keep shape' }).click()
+  await width.fill('37')
+  await expect(height).toHaveValue('')
+  await expect(save).toBeDisabled()
+  await height.fill('53')
+  await height.press('Enter')
+  await expect(page.getByRole('img', { name: /^Pixel art, 37 by 53 pixels/ })).toBeVisible()
+  await expect(save).toBeEnabled()
+
+  const downloads: string[] = []
+  page.on('download', file => downloads.push(file.suggestedFilename()))
+  await width.fill('1025')
+  await expect(width).toHaveAttribute('aria-invalid', 'true')
+  await expect(save).toBeDisabled()
+  // An aria-disabled button still receives clicks. Exercise its guard, bypassing Playwright's check.
+  await save.dispatchEvent('click')
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save recipe (.json)' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await width.fill('37')
+  await width.press('Enter')
+  await expect(height).toHaveValue('53')
+  const name = await savePng(page, 37, 53)
+  expect(downloads).toEqual([name])
+})
+
+test('clearing the only grid discards its result and requires a new size', async ({ page }) => {
+  const { width, height, save } = await openRaster(page)
+  await page.getByRole('button', { name: 'Adjust pixel grid' }).click()
+  const across = page.getByRole('spinbutton', { name: 'Across' })
+  const down = page.getByRole('spinbutton', { name: 'Down' })
+  await across.fill('16')
+  await down.fill('8')
+  await down.press('Enter')
+  await expect(page.getByRole('img', { name: /^Pixel art, 16 by 8 pixels/ })).toBeVisible()
+  await expect(save).toBeEnabled()
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  const [recipe] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Save recipe (.json)' }).click(),
+  ])
+  const json = await readFile(await recipe.path(), 'utf8')
+  expect(JSON.parse(json)).toMatchObject({
+    grid: { cols: 16, rows: 8, source: 'override' },
+    options: { manualPeriod: [4, 8] },
+  })
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+  await across.fill('65')
+  await expect(across).toHaveAttribute('aria-invalid', 'true')
+  await expect(save).toBeDisabled()
+  await page.getByRole('button', { name: 'Clear manual grid' }).click()
+  await expect(width).toHaveValue('')
+  await expect(height).toHaveValue('')
+  await expect(page.getByRole('img', { name: /^Pixel art,/ })).toHaveCount(0)
+  await expect(save).toBeDisabled()
+  await expect(save).toHaveAccessibleName('Choose a size first')
+})
+
+test('failed replacement keeps enlargement and the newest successful file wins at 1×', async ({ page }) => {
+  await page.goto('/')
+  const picker = page.locator('input[type=file]')
+  await picker.setInputFiles(gradient('first.png', 4))
+  await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels/ })).toBeVisible()
+  const scale = page.getByRole('group', { name: 'Enlarge' })
+  if (!await scale.isVisible()) await page.getByRole('button', { name: /^Save options,/ }).click()
+  await scale.getByRole('button', { name: '4×', exact: true }).click()
+  await picker.setInputFiles({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('invalid') })
+  await expect(page.getByRole('alert')).toContainText('broken.png')
+  expect(await savePng(page, 64, 64)).toMatch(/^first-.*-16x16@4x\.png$/)
+
+  // Hold only the older read. Awaiting its own promise on release lets openFile resume before we save.
+  const release = await page.evaluateHandle(() => {
+    const read = File.prototype.arrayBuffer
+    let resume: () => void
+    const hold = new Promise<void>(resolve => { resume = resolve })
+    let pending: Promise<ArrayBuffer> | undefined
+    File.prototype.arrayBuffer = function () {
+      if (this.name !== 'slow.png') return read.call(this)
+      pending = hold.then(() => read.call(this))
+      return pending
+    }
+    return async () => {
+      if (!pending) throw new Error('The delayed file was never read')
+      resume()
+      await pending
+    }
+  })
+  await picker.setInputFiles(gradient('slow.png'))
+  await picker.setInputFiles(gradient('latest.png', 2))
+  const latest = page.getByRole('img', { name: /^Pixel art, 32 by 32 pixels/ })
+  await expect(latest).toBeVisible()
+  await release.evaluate(finish => finish())
+  await expect(latest).toBeVisible()
+  expect(await savePng(page, 32, 32)).toMatch(/^latest-.*-32x32\.png$/)
+})
+
+test('a replacement worker failure restores the previous image and enlargement', async ({ page }) => {
+  await page.goto('/')
+  const picker = page.locator('input[type=file]')
+  await picker.setInputFiles(gradient('kept.png', 4))
+  await expect(page.locator('#save')).toBeEnabled()
+  await page.getByRole('button', { name: /^Save options,/ }).click()
+  await page.getByRole('button', { name: '2×', exact: true }).click()
+
+  // Interrupt exactly the next worker's opening job. Subsequent exports and edits use real workers.
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker) {
+      Worker.prototype.postMessage = post
+      queueMicrotask(() => this.dispatchEvent(new ErrorEvent('error', { cancelable: true })))
+    }
+  })
+  await picker.setInputFiles(gradient('interrupted.png', 2))
+  await expect(page.getByRole('alert')).toContainText('Opening interrupted.png was interrupted')
+  await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels/ })).toBeVisible()
+  expect(await savePng(page, 32, 32)).toMatch(/^kept-.*-16x16@2x\.png$/)
+  await page.getByRole('button', { name: 'Dismiss' }).click()
+  await picker.setInputFiles(gradient('retry.png', 2))
+  await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 32 × 32')
+  expect(await savePng(page, 32, 32)).toMatch(/^retry-.*-32x32\.png$/)
+})
+
+test('an enlargement that finishes after a scale change cannot download stale pixels', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('input[type=file]').setInputFiles(gradient('enlarged.png', 4))
+  await expect(page.locator('#save')).toBeEnabled()
+  await page.getByRole('button', { name: /^Save options,/ }).click()
+  await page.getByRole('button', { name: '2×', exact: true }).click()
+  const downloads: string[] = []
+  page.on('download', file => downloads.push(file.suggestedFilename()))
+  const release = await page.evaluateHandle(() => {
+    const post = Worker.prototype.postMessage
+    let send: (() => void) | undefined
+    Worker.prototype.postMessage = function (this: Worker, message: unknown) {
+      Worker.prototype.postMessage = post
+      send = () => this.postMessage(message)
+    }
+    return () => {
+      if (!send) throw new Error('Export was never requested')
+      send()
+    }
+  })
+  await page.locator('#save').click()
+  await page.getByRole('button', { name: /^Save options,/ }).click()
+  await page.getByRole('group', { name: 'Enlarge' }).getByRole('button', { name: '1×' }).click()
+  await release.evaluate(send => send())
+  await expect(page.getByRole('status')).toContainText('changed during export')
+  const name = await savePng(page, 16, 16)
+  expect(downloads).toEqual([name])
+})
+
+test('animated input uses the same still for comparison and conversion', async ({ page }) => {
+  await page.goto('/')
+  // A one-pixel GIF89a with two frames, red then blue.
+  const frame = (code: number) => [
+    0x21, 0xf9, 4, 0, 5, 0, 0, 0,
+    0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, code, 1, 0,
+  ]
+  const buffer = Buffer.from([
+    ...Buffer.from('GIF89a'), 1, 0, 1, 0, 0x80, 0, 0, 255, 0, 0, 0, 0, 255,
+    ...frame(0x44), ...frame(0x4c), 0x3b,
+  ])
+  const sources = await page.evaluateHandle(() => {
+    const create = URL.createObjectURL
+    const types = new Map<string, string>()
+    URL.createObjectURL = obj => {
+      const url = create(obj)
+      if (obj instanceof Blob) types.set(url, obj.type)
+      return url
+    }
+    return types
+  })
+  await page.locator('input[type=file]').setInputFiles({ name: 'animated.gif', mimeType: 'image/gif', buffer })
+  await expect(page.getByRole('button', { name: /Image and examples, animated.gif/ })).toBeVisible()
+  const save = page.locator('#save')
+  const size = page.getByRole('spinbutton', { name: 'Width' })
+  await size.fill('1')
+  await size.press('Enter')
+  await expect(save).toBeEnabled()
+  await page.getByRole('button', { name: 'Before', exact: true }).click()
+  const src = await page.getByRole('img', { name: /^Original image/ }).getAttribute('src')
+  expect(await sources.evaluate((types, url) => types.get(url!), src)).toBe('image/png')
+  const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
+  const { img } = await decodeImage(await readFile(await download.path()), 'image/png')
+  expect(Array.from(img.data)).toEqual([255, 0, 0, 255])
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('Only the first frame is used.')
+})

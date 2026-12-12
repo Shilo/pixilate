@@ -1,42 +1,53 @@
 # Pixilate app
 
-Every pixel is a true pixel. Turn AI-generated or handmade images into real pixel art at the exact size you choose, with a clean palette and no generative AI needed. Live at <https://shilo.github.io/pixilate/>.
+Turn AI-generated or handmade images into real pixel art at the exact size you choose. [Open Pixilate](https://shilo.github.io/pixilate/) · [Product brief](PRODUCT.md) · [Design system](DESIGN.md) · [Workflow research](../docs/reviews/converter-ux-research.md) · [Verification notes](../docs/reviews/editor-overhaul-2026-12-12.md)
 
-The Pixilate web app (owner decisions OWN-007, OWN-009 and OWN-010): one screen that turns an image into true pixel art at the size you choose. It only downscales and converts; the colour count is its single colour control. Everything runs on your device: decoding and conversion happen in a Web Worker that calls the prototype engine in place (`../prototype/src/lib`, imported through the `$engine` alias), so the saved PNG is byte-for-byte the engine's output for the shown settings. There are no runtime network requests beyond the app's own files, and only system fonts are used. The production build enforces this with a Content Security Policy `<meta>` (FR-021) added by a small plugin in `vite.config.ts`: same-origin scripts, styles, fetches and workers only, `blob:`/`data:` images, and the inline theme script allowed by a sha256 computed at build time. The dev server has no policy, because Vite injects `<style>` elements and an HMR socket there. Component markup must not use static `style="..."` attributes (the policy blocks them); dynamic `style:` directives are fine.
+## From image to PNG
 
-Svelte 5.57.2 + Vite 8.3.4 (not SvelteKit), strict TypeScript 6.0.3, styled with GlassKit.
+1. **Start in the editor.** Lighthouse is a working example. Open a file, drop it onto the editor or paste an image to replace it in place. Select the image name in the top bar to try another example. The three sprites demonstrate grid recovery. Mountain lake demonstrates choosing a size when the grid is uncertain.
+2. **Set the output size.** Accept the detected size, choose a preset or enter dimensions from 1 to 1024 pixels. Keep shape links the two fields. Unlink them to enter an independent width and height. When the aspect ratios differ, choose Fit, Fill or Stretch.
+3. **Inspect the result.** Compare distinct styles and read the reason for the recommended one. Hold the preview to peek at the original. Split aligns the original on the left and the output on the right. Drag or tap the divider track, or focus it and use the arrow keys. Click the zoom readout for actual size. Fit resets the view. Neither control changes the PNG.
+4. **Choose corrections if needed.** Background removal, subject cropping, colour limits and manual grid adjustment are optional. The colour strip shows the result. Details includes the palette, warnings, keyboard shortcuts and a downloadable settings recipe.
+5. **Save PNG.** At 1× the file matches the artwork dimensions. The arrow beside Save opens enlargement options, final dimensions and any supported Copy and Share actions. Nearest-neighbour enlargement goes up to 16× with a limit of 4096 pixels per side. A successful replacement starts at 1×. If opening fails, the previous image and enlargement remain available.
 
-**Pixel grid override (PRD AUTO-008).** Inside Size, a quiet link "Grid looks wrong? Set the pixel grid" reveals columns × rows of the original's pixel blocks, prefilled with the detected lattice (empty when none was found) and shown open from the start only when detection is faint, absent or ambiguous. It maps to the engine's `manualPeriod = [width / columns, height / rows]` (the engine locks `round(width / period)` blocks, so the counts come back exactly), is recorded in the recipe as `grid` next to `options.manualPeriod`, and draws its cut lines in Before. A detected output size follows the grid counts; a size the user chose stays. "Reset to detected" removes the override.
+On a desktop the inspector sits beside the artwork. On a phone, tap **Size**, **Style**, **Colours** or **Tools** below the canvas. Done closes the controls while keeping the result visible. The PNG dimensions appear below Save on narrow screens and at the foot of the side inspector on wide screens. Reset edits restores the initial settings for the current image. To release an image, switch to an example or close the tab.
+
+**Adjust pixel grid** in Size describes the original image in blocks across and down. Detected counts appear when available. The engine receives `manualPeriod = [width / columns, height / rows]`. The recipe includes both the counts and the engine option. Before can display the cut lines. Grid changes update automatically chosen dimensions and leave user-set dimensions intact. Reset removes the override. If no grid was detected and the override supplied the only size, clearing it returns to size selection.
+
+## Local processing
+
+Svelte 5.57.2, Vite 8.3.4, strict TypeScript 6.0.3 and GlassKit 1.22.2 power the interface. A Web Worker imports the engine directly from `../prototype/src/lib` via the `$engine` alias. At 1×, Save and Share use the engine PNG byte for byte. The system clipboard may re-encode a copied image.
+
+Inputs stay on the device. The app only fetches its own files and uses system fonts. It starts with a dark canvas. The theme switch in the header or image menu saves only the selected theme in `localStorage` when available. No account, analytics or generative processing is involved.
+
+The production build injects a Content Security Policy through `vite.config.ts`. It allows same-origin scripts, styles, fetches and workers, local blob and data images, and the initial theme script by its build-time SHA-256 hash. Use Svelte's dynamic `style:` directives for runtime values. The policy blocks inline style attributes. Vite's development server uses injected styles and a hot-reload socket, so browser coverage runs against production builds.
 
 ## Commands
 
-Use Node.js **24.22.1** with npm **11.19.1**. Install the prototype first: the engine's codecs (`fast-png`, `jpeg-js`) resolve from `prototype/node_modules`.
+Use Node.js **24.22.1** and npm **11.19.1**. Install the prototype first so its codecs resolve.
 
 ```sh
 cd prototype && npm ci
 cd ../app && npm ci
 npm run dev       # http://localhost:5210
-npm run check     # strict TypeScript, Svelte components, build config and browser tests
-npm test          # vitest: size logic, copy coverage, Before geometry, hash parity with the engine
-npx playwright install chromium # once: managed test browser
-npm run e2e:smoke # production-build import/convert/export and failed-upload recovery
+npm run check     # Svelte, TypeScript, build and test configuration
+npm test          # settings, copy, geometry, job handling, sample previews and engine parity
+npx playwright install chromium
+npm run e2e:smoke # production desktop and touch flows, including decoded downloads
 npm run build     # dist/
 npm run preview   # http://localhost:5211
-npm run example   # regenerate public/example.png (procedural, seeded)
+npm run example   # regenerate seeded PNG sources and native-size thumbnails
 ```
 
-The browser suite runs the production build at desktop and phone sizes, uses only generated procedural art, and checks actual downloaded PNG bytes against the engine. It needs no image files, API keys or external services. `npm run e2e` runs the same bounded suite; `PLAYWRIGHT_CHANNEL=msedge` optionally selects an installed Edge for an additional local check.
+`npm run e2e` and `npm run e2e:smoke` run the same suite. The tests use generated fixtures and bundled samples. Set `PLAYWRIGHT_CHANNEL=msedge` to exercise an installed Edge. Use HTTPS or localhost on phones for clipboard support and SHA-256 fingerprints. Plain HTTP over a LAN can still convert images.
 
-Testing on a phone: open the app over `https://` or on `localhost` (for example through a USB port forward). A plain-HTTP LAN address is not a secure context, so the browser hides `crypto.subtle` (Details then shows the fingerprint as unavailable) and the clipboard; conversion itself still works.
+## Layout and assets
 
-Save and Share hand over the engine's exact PNG. Copy goes through the system clipboard, which can re-encode the image, so it is not guaranteed byte-exact.
-
-## Layout
-
-- `src/App.svelte`: state machine (empty, analysing, needs size, converting, result, failed), shortcuts, layout shell.
-- `src/components/`: Stage, ViewBar, StylePicker, SizePicker, GridOverride, Tools, Export, Details, Dialog.
-- `src/lib/`: `copy.ts` (every UI string), `opts.ts` (size logic, engine options, recipe), `geometry.ts` (Before mapping, zoom, export scales), `jobs.ts` (worker handler), `client.ts` (job control), `icons.ts`.
-- `public/example.png`: a procedural sprite degraded by the seeded generator in `prototype/test` (no third-party pixels), noisy enough that the clean-up is visible.
+- `src/App.svelte` handles file lifetime, worker replies, editing state, keyboard shortcuts and export.
+- `src/components/` contains the persistent header, preview, inspector controls and dialogs. User-facing copy lives in `src/lib/copy.ts`.
+- `src/lib/opts.ts` translates controls to engine options and recipes. `geometry.ts` maps views, colours and enlargement. `client.ts` and `jobs.ts` handle worker lifecycles and jobs.
+- `scripts/make-example.mjs` contains the original cat, island and potion drawings. It applies seeded distortions, checks grid detection and writes `public/samples/`. The previews are the recommended engine outputs. The script also preserves the original `public/example.png`.
+- The pixel mark is a custom SVG. Lighthouse and Mountain lake are static examples created with OpenAI ImageGen for this project. The lighthouse illustration was converted to a 144 × 96 Smooth result and enlarged 4× using the seeded bilinear fixture generator. The bundled thumbnail matches the recommended conversion of this 576 × 384 source byte for byte. The app runs the real conversion on load. The two illustrations are separate from the sprite generation script.
 
 ## Licence and third-party notices
 
@@ -44,19 +55,12 @@ Pixilate is licensed under the [MIT License](../LICENSE).
 
 GlassKit 1.22.2 (`@jungherz-de/glasskit`, pinned exactly), MIT License, Copyright (c) 2026 Jungherz GmbH, <https://github.com/JUNGHERZ/GlassKit>. Only `glasskit.css` is used; the package has no install scripts and the stylesheet has no `@import` or remote `url()`. GlassKit is not affiliated with Pixilate.
 
-Icons are path data from Lucide (ISC). The worker bundles fast-png, iobuffer, fflate (MIT) and jpeg-js (BSD-3-Clause) through the engine. The full licence texts ship as `public/THIRD-PARTY-NOTICES.txt` (copied to `dist/`).
+The SVG sprite in `src/lib/icons.svg` combines Lucide paths (ISC) with original glyphs. The worker bundles fast-png, iobuffer, fflate (MIT) and jpeg-js (BSD-3-Clause) through the engine. The full licence texts ship as `public/THIRD-PARTY-NOTICES.txt` (copied to `dist/`).
 
-## Known gaps
+## Limits and remaining checks
 
-- Recipe import and replay (FR-013): Save recipe (.json) only.
-- Visible bounds and a colour estimate before processing (FR-002, part).
-- Offline install and service worker (NFR-PRIV-004); the app works offline once loaded.
-- Before/after split slider, side by side, diff overlay and extra backgrounds (PRD §15.1): Before/After toggle and hold to peek only.
-- Alpha policy is the engine's Binary(128); no PreserveCoverage.
-- Not yet checked on real devices: iPhone Safari (safe areas, keyboard, Share, Copy), Android Chrome, Windows at DPR 1.25, VoiceOver and NVDA, reduced transparency, contrast and forced colours. Performance budgets (spec §12) are not measured on a phone.
-- Section expand and refit are instant (no 200 ms animation); `data-density="compact"` is not used.
-- Stack sections open inside the dock, not as a draggable sheet with a grabber (kept simple).
-- At 320 × 568 with Size open the stage gets small.
-- Only Save and Share are byte-exact; Copy re-encodes through the clipboard. A plain-HTTP LAN address has no `crypto.subtle` or clipboard, so Details shows no fingerprint (see Commands).
-- Quality at small targets (32 px and below) is an engine limit, not an app one.
-- On ultra-wide windows the top bar and view bar span the full width (no max content width); nothing overlaps.
+- The engine caps input area at 16,777,216 pixels. PNG and JPEG use the pinned JavaScript decoders. Browser-decoded formats can vary across browsers. Animated inputs use a single still.
+- Recipe export is available. Recipe import, offline installation, pre-conversion visible bounds, side-by-side view and difference overlays remain open.
+- The engine uses binary transparency. Very small targets can lose details. Uncertain source grids may require manual sizing.
+- Small portrait screens give the preview less space while a section is open. At short landscape sizes the inspector scrolls independently of the canvas.
+- Physical-device keyboard, safe-area, clipboard, sharing, screen-reader and performance checks remain open. Browser emulation covers a subset of those interactions.
