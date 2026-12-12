@@ -93,6 +93,41 @@ test('the local example opens as exportable pixel art and Open image keeps the s
   expect(await savePng(page)).toEqual([16, 16])
 })
 
+test('Fit uses the full canvas under the controls without blending the example palette', async ({ page }) => {
+  await page.goto('/')
+  const canvas = preview(page).locator('.art canvas')
+  await expect(canvas).toBeVisible({ timeout: 15_000 })
+  const { img: reference } = await decodeImage(await readFile(new URL('../public/samples/lighthouse-thumb.png', import.meta.url)), 'image/png')
+  const colour = (data: Uint8ClampedArray, i: number) => (data[i] << 16) | (data[i + 1] << 8) | data[i + 2]
+  const palette = new Set<number>()
+  for (let i = 0; i < reference.data.length; i += 4) palette.add(colour(reference.data, i))
+  const { img } = await decodeImage(await canvas.screenshot(), 'image/png')
+  const extra = new Set<number>()
+  // Rounding a fractional CSS bounding box to the screenshot can include one edge pixel.
+  for (let y = 1; y < img.height - 1; y++) for (let x = 1; x < img.width - 1; x++) {
+    const rgb = colour(img.data, (y * img.width + x) * 4)
+    if (!palette.has(rgb)) extra.add(rgb)
+  }
+  expect(extra.size).toBe(0)
+
+  for (const [width, height] of [[1440, 900], [1280, 720], [390, 844], [375, 812], [320, 568], [568, 320]]) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => canvas.evaluate(el => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+      const stage = box('.stage'), view = box('.bar .glass-segmented'), zoom = box('.zoom')
+      const image = el.getBoundingClientRect()
+      const gap = Math.min((stage.width - image.width) / 2, (stage.height - image.height) / 2)
+      return {
+        top: Math.max(zoom.bottom, view.bottom) <= stage.top,
+        aligned: stage.width < 374 || (view.right < zoom.left && Math.abs(view.top - zoom.top) < 5),
+        centred: Math.abs(image.left + image.right - stage.left - stage.right) < 2 &&
+          Math.abs(image.top + image.bottom - stage.top - stage.bottom) < 2,
+        fitted: gap >= 7.9 && gap <= 12.1 && Math.abs(image.width - 1.5 * image.height) < 1,
+      }
+    }), { message: `Fit at ${width} × ${height}` }).toEqual({ top: true, aligned: true, centred: true, fitted: true })
+  }
+})
+
 test('a late startup example cannot replace an image opened while it was loading', async ({ page }) => {
   let release!: () => void
   const hold = new Promise<void>(resolve => { release = resolve })

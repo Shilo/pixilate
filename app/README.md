@@ -4,9 +4,9 @@ Turn AI-generated or handmade images into real pixel art at the exact size you c
 
 ## From image to PNG
 
-1. **Start in the editor.** Lighthouse is a working example. Open a file, drop it onto the editor or paste an image to replace it in place. Select the image name in the top bar to try another example. The three sprites demonstrate grid recovery. Mountain lake demonstrates choosing a size when the grid is uncertain.
+1. **Start in the editor.** Lighthouse is a working example. Open a file or paste or drop a copied image, file or direct Discord image link anywhere in the app. Choose the image name in the top bar to try another example. The three sprites demonstrate grid recovery. Mountain lake demonstrates choosing a size when the grid is uncertain.
 2. **Set the output size.** Accept the detected size, choose a preset or enter dimensions from 1 to 1024 pixels. Keep shape links the two fields. Unlink them to enter an independent width and height. When the aspect ratios differ, choose Fit, Fill or Stretch.
-3. **Inspect the result.** Compare distinct styles and read the reason for the recommended one. Hold the preview to peek at the original. Split aligns the original on the left and the output on the right. Drag or tap the divider track, or focus it and use the arrow keys. Click the zoom readout for actual size. Fit resets the view. Neither control changes the PNG.
+3. **Inspect the result.** Hold the preview to peek at the original. Split shows the original on the left and the output on the right. Drag or tap the divider track, or focus it and use the arrow keys. Fit uses all available space on the limiting axis while preserving the aspect ratio. For equal-width pixels, use the whole-number zoom steps or click the readout for 1×. Zoom never changes the PNG.
 4. **Choose corrections if needed.** Background removal, subject cropping, colour limits and manual grid adjustment are optional. The colour strip shows the result. Details includes the palette, warnings, keyboard shortcuts and a downloadable settings recipe.
 5. **Save PNG.** At 1× the file matches the artwork dimensions. The arrow beside Save opens enlargement options, final dimensions and any supported Copy and Share actions. Nearest-neighbour enlargement goes up to 16× with a limit of 4096 pixels per side. A successful replacement starts at 1×. If opening fails, the previous image and enlargement remain available.
 
@@ -18,9 +18,11 @@ On a desktop the inspector sits beside the artwork. On a phone, tap **Size**, **
 
 Svelte 5.57.2, Vite 8.3.4, strict TypeScript 6.0.3 and GlassKit 1.22.2 power the interface. A Web Worker imports the engine directly from `../prototype/src/lib` via the `$engine` alias. At 1×, Save and Share use the engine PNG byte for byte. The system clipboard may re-encode a copied image.
 
-Inputs stay on the device. The app only fetches its own files and uses system fonts. It starts with a dark canvas. The theme switch in the header or image menu saves only the selected theme in `localStorage` when available. No account, analytics or generative processing is involved.
+Local images and generated PNGs stay on the device. The app uses system fonts and starts with a dark canvas. The theme switch in the header or image menu saves only the selected theme in `localStorage` when available. No account, analytics or generative processing is involved.
 
-The production build injects a Content Security Policy through `vite.config.ts`. It allows same-origin scripts, styles, fetches and workers, local blob and data images, and the initial theme script by its build-time SHA-256 hash. Use Svelte's dynamic `style:` directives for runtime values. The policy blocks inline style attributes. Vite's development server uses injected styles and a hot-reload socket, so browser coverage runs against production builds.
+Pasting or dropping a direct Discord image link requests that image from `cdn.discordapp.com` or `media.discordapp.net` over HTTPS. The request omits credentials and referrer, rejects redirects and preserves signed parameters. Discord message links require access to the message and are ignored. If a [signed attachment link](https://docs.discord.com/developers/reference#signed-attachment-cdn-urls) has expired, copy a fresh image link or paste the pixels directly. When the browser provides both pixels and a link, the pixels take priority. Ordinary text paste stays available in the size and grid fields.
+
+The production build injects a Content Security Policy through `vite.config.ts`. Scripts, styles and workers are same-origin. The connection policy adds only the two Discord origins above. Local blob and data images are permitted, along with the initial theme script by its build-time SHA-256 hash. Use Svelte's dynamic `style:` directives for runtime values. The policy blocks inline style attributes. Vite's development server uses injected styles and a hot-reload socket, so browser coverage runs against production builds.
 
 ## Commands
 

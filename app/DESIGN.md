@@ -152,7 +152,7 @@ components:
 
 Pixilate opens directly on Lighthouse, an editable example. Choose another example from the document menu, or open, drop or paste an image into the same workspace. Conversion runs on the device.
 
-- Keep the image centred between the comparison and zoom controls.
+- Fit the image below the toolbar, with comparison on the left and zoom on the right.
 - Keep Open image on the left and Save PNG on the right.
 - Use the same four settings sections beside or below the canvas.
 
@@ -188,7 +188,7 @@ Keep artwork corners square. Repeat stage dots every 20px and the transparency c
 GlassKit supplies the fields, badges, segments, switches, dock and dialogs. Use solid surfaces and enlarge touch targets (44px) for coarse pointers.
 
 - **File actions.** Emphasise Open image on examples. Move the accent to Save PNG when a user image is ready. Keep Save unavailable until the result matches the settings. Save at 1× by default. The arrow opens enlargement options, final dimensions and Copy or Share when supported.
-- **Preview.** Show the Lighthouse thumbnail while the example loads. Before, Split and After share one frame. Hold to peek at the source. Drag the divider or use the arrow keys. The zoom readout returns to 1×. Fit and the grid overlay have separate buttons.
+- **Preview.** Show the Lighthouse thumbnail while the example loads. Before, Split and After share one frame. Hold to peek at the source. Drag the divider or use the arrow keys. Keep status text with the top controls and allow two rows on very narrow screens. Fit centres the entire image with an 8px inset in compact spaces and 12px on larger canvases. It may use a fractional scale. Manual zoom uses whole steps and the zoom readout returns to 1×.
 - **Output size.** Link Width and Height by default. Show presets in three columns when space permits and errors below the fields. Reveal Fit, Fill and Stretch for a shape mismatch. Expand the pixel grid row to correct the source grid manually.
 - **Style.** Show each distinct result once. Label pixelated radio thumbnails Faithful, Clean or Smooth. Original identifies unchanged artwork. Mark the selection with a ring and check, explain the recommendation and offer Use recommended after a change.
 - **Colours.** Start on Auto. Offer limits of 4, 8, 16, 32 or 64. Pair the actual count with a read-only strip of up to 16 swatches when available.

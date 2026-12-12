@@ -16,11 +16,22 @@ export function beforeRect(report: Report, W: number, H: number) {
   return { src: c ? [b[0] + c[0], b[1] + c[1], b[0] + c[2], b[1] + c[3]] : [...b], dst }
 }
 
-/** Device pixels per art pixel that fit the stage: an integer 1..64, or the fractional shrink below 1. */
+/** Fit the limiting axis without cropping. Manual zoom still uses whole device pixels. */
 export function fitZoom(stage: {width: number; height: number}, w: number, h: number, dpr = 1) {
   const s = Math.min((stage.width * dpr) / w, (stage.height * dpr) / h)
-  if (!(s > 0)) return 1
-  return s < 1 ? s : Math.min(64, Math.floor(s))
+  return Number.isFinite(s) && s > 0 ? s : 1
+}
+
+/** Even a very small sprite can fill the viewport and be inspected above Fit. */
+export const zoomLimit = (fit: number) => Math.max(64, Math.ceil(fit * 2))
+
+/** Keep the first pinch step on the intended side of a fractional Fit. */
+export function pinchZoom(start: number, ratio: number, fit: number, initial: number | null) {
+  if (Math.abs(ratio - 1) < 0.035) return initial
+  const target = start * ratio
+  if (target < 1 && fit < 1) return null
+  const step = ratio < 1 ? Math.min(Math.floor(start), Math.round(target)) : Math.max(Math.ceil(start), Math.round(target))
+  return Math.max(1, Math.min(Math.max(zoomLimit(fit), start), step))
 }
 
 /** Visible interval along one axis of the art, in CSS pixels from its edge.

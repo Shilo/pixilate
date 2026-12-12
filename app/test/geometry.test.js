@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { convertCandidates } from '$engine/core/pipeline.ts'
-import { beforeRect, countColours, paletteSwatches, exportScales, fitZoom, upscale, visibleSpan } from '../src/lib/geometry.ts'
+import { beforeRect, countColours, paletteSwatches, exportScales, fitZoom, pinchZoom, upscale, visibleSpan, zoomLimit } from '../src/lib/geometry.ts'
 
 // 16 x 16 cells at 8 px (128 x 128): a 2-colour cell checker in cells 4..11, transparent around it.
 function sprite() {
@@ -64,10 +64,23 @@ describe('beforeRect', () => {
 
 describe('fitZoom counts device pixels', () => {
   const stage = { width: 400, height: 300 }
-  test.each([[1, 9], [1.25, 11], [2, 18]])('dpr %s', (dpr, z) => expect(fitZoom(stage, 32, 32, dpr)).toBe(z))
-  test('shrinks below 1 and caps at 64', () => {
+  test.each([1, 1.25, 2, 3])('fills the limiting axis at dpr %s', (dpr) => {
+    expect(32 * fitZoom(stage, 32, 32, dpr) / dpr).toBeCloseTo(300)
+    expect(144 * fitZoom(stage, 144, 96, dpr) / dpr).toBeCloseTo(400)
+  })
+  test('fits both oversized artwork and small sprites', () => {
     expect(fitZoom({ width: 100, height: 100 }, 1024, 1024, 1)).toBeCloseTo(100 / 1024)
-    expect(fitZoom({ width: 4000, height: 4000 }, 4, 4, 2)).toBe(64)
+    const fit = fitZoom({ width: 390, height: 640 }, 8, 8, 3)
+    expect(fit).toBe(146.25)
+    expect(zoomLimit(fit)).toBeGreaterThan(fit)
+    expect(fitZoom({ width: 0, height: 0 }, 8, 8)).toBe(1)
+  })
+  test('pinching from Fit steps in the intended direction and allows small movements', () => {
+    expect(pinchZoom(2.6, 0.99, 2.6, null)).toBeNull()
+    expect(pinchZoom(2.6, 0.95, 2.6, null)).toBe(2)
+    expect(pinchZoom(2.2, 1.05, 2.2, null)).toBe(3)
+    expect(pinchZoom(8, 1.01, 2.2, 8)).toBe(8)
+    expect(pinchZoom(1, 0.8, 0.75, 1)).toBeNull()
   })
 })
 

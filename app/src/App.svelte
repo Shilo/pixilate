@@ -15,6 +15,7 @@
   import Details from './components/Details.svelte'
   import GridOverride from './components/GridOverride.svelte'
   import { createClient } from './lib/client.ts'
+  import { canDrop, fetchDiscordImage, transferredImage } from './lib/transfer.ts'
   import icons from './lib/icons.svg?no-inline'
   import {
     T, dims, reason, styleLabel, styleDesc, detectedSize, warningLine, errorCopy, fileError, derivation, needsHeading,
@@ -24,7 +25,7 @@
     DEFAULT_TOOLS, chips, prefill, needsCase, isValid, showsFit, toEngineOpts, baseName, fileName, recipe, deriveH, deriveW,
     clampScale, recoverJob, styleIdOf, detectedGrid, manualPeriodOf, sizeForGrid, sizeAfterReset,
   } from './lib/opts.ts'
-  import { countColours, paletteSwatches } from './lib/geometry.ts'
+  import { countColours, paletteSwatches, zoomLimit } from './lib/geometry.ts'
 
   const sideLayout = new MediaQuery('(min-width: 860px) and (min-height: 560px), (min-width: 560px) and (max-height: 559px) and (min-aspect-ratio: 3/2)')
   const touchPointer = new MediaQuery('(pointer: coarse)')
@@ -63,6 +64,7 @@
   let toast = $state(''), live = $state('')
   let picker: HTMLInputElement
   let loadingStarter = $state(true)
+  let linkRequest = $state.raw<AbortController | null>(null)
   let readId = 0, announceTimer: ReturnType<typeof setTimeout>
   let sourceGrid = $state(false)
   const btns: Record<string, HTMLButtonElement | undefined> = {}, heads: Record<string, HTMLElement | undefined> = {}
@@ -88,7 +90,7 @@
   const hasResult = $derived(!!cand)
   const gridVisible = $derived(gridOk && (viewMode === 'before' ? sourceGrid : showGrid))
   const dirty = $derived(sizeDraft || gridDraft)
-  const ready = $derived(status === 'result' && !!cand && !dirty)
+  const ready = $derived(status === 'result' && !!cand && !dirty && !linkRequest)
   const scale = $derived(clampScale(exportScale, cand?.width, cand?.height)) // the one scale every export path uses
   const toolCount = $derived([tools.background, tools.trim, tools.colors !== 'auto'].filter(Boolean).length)
   const trimBox = $derived(tools.trim && report?.trim?.box ? report.trim.box : null)
@@ -102,7 +104,8 @@
     const m = report.route === 'grid' ? report.fit.basis : bw >= bh ? [L, deriveH(L, bw, bh)] : [deriveW(L, bw, bh), L]
     return m[0] <= 1024 && m[1] <= 1024 && (m[0] !== size.w || m[1] !== size.h) ? m : null
   })
-  const caption = $derived(report?.trim?.enabled && status !== 'failed' ? trimCaption(report) : null)
+  const caption = $derived((status === 'failed' || dirty) && cand ? T.previous : trimBox
+    ? `${T.subject} · ${dims(trimBox[2] - trimBox[0], trimBox[3] - trimBox[1])} ${T.px}` : null)
   const saveWhy = $derived(ready ? null : dirty ? T.fixDraft : status === 'failed' ? T.failedSave : status === 'needs' ? T.chooseFirst : T.wait)
   const errInfo = $derived(error ? errorCopy(error.code) : null)
   // panel warning line: the "Also fits" hint only when such a chip exists; the colour-metadata note lives in Details
@@ -111,7 +114,7 @@
   const colours = $derived(report ? report.output.colors ?? countColours(cand!.rgba) : null) // Original: counted here
   const swatches = $derived(cand && report?.output.colors != null ? paletteSwatches(cand.rgba) : [])
   const stagingSample = $derived((loadingStarter && !fileErr) || (file?.sample === starter && !cand && (status === 'analysing' || status === 'converting')))
-  const zoomText = $derived(!hasResult && !stagingSample ? T.fitImage : zoom == null && fitz < 1 ? T.fitShrunk : `${Math.round(z)}×`)
+  const zoomText = $derived(!hasResult && !stagingSample ? T.fitImage : zoom == null && fitz < 1 ? T.fitShrunk : `${Math.round(z * 10) / 10}×`)
   const sizeCaption = $derived(size.source === 'detected' ? T.detected : size.source === 'sprite' ? T.subject : isValid(size) ? T.yourSize : T.chooseSize)
 
   const filename = $derived(file ? file.name ?? T.pasted : '')
@@ -130,7 +133,7 @@
   onMount(() => {
     void example(starter).finally(() => { loadingStarter = false })
     return () => {
-      ++readId
+      beginRead()
       client.clear()
       stopBusy()
       clearTimeout(announceTimer)
@@ -364,8 +367,12 @@
   }
 
   // ---- open ----
-  async function openFile(f: (Blob & { name?: string }) | null | undefined, name: string | null = f?.name ?? null, id = ++readId, sample: string | null = null) {
-    if (!f) return
+  function beginRead() {
+    linkRequest?.abort()
+    linkRequest = null
+    return ++readId
+  }
+  async function openFile(f: Blob & { name?: string }, name: string | null = f.name ?? null, id = beginRead(), sample: string | null = null) {
     let bytes
     try { bytes = await f.arrayBuffer() } catch {
       if (id === readId) fileErr = { code: 'decode-damaged', name }
@@ -390,11 +397,12 @@
     client.open(bytes, file.mime)
   }
   function onPick(e: Event & { currentTarget: HTMLInputElement }) {
-    openFile(e.currentTarget.files?.[0])
+    const picked = e.currentTarget.files?.[0]
+    if (picked) void openFile(picked)
     e.currentTarget.value = ''
   }
   async function example(path: string) {
-    const id = ++readId
+    const id = beginRead()
     try {
       const response = await fetch(import.meta.env.BASE_URL + path)
       if (!response.ok) throw new Error()
@@ -402,6 +410,22 @@
       if (id === readId) await openFile(blob, path.split('/').pop(), id, path)
     } catch {
       if (id === readId) fileErr = { code: 'example', name: null }
+    }
+  }
+
+  async function openLink(url: URL) {
+    const id = beginRead()
+    const request = new AbortController()
+    linkRequest = request
+    fileErr = null
+    announce(T.fetching)
+    try {
+      const image = await fetchDiscordImage(url, request.signal)
+      if (id === readId) await openFile(image, image.name, id)
+    } catch {
+      if (id === readId) fileErr = { code: 'link', name: null }
+    } finally {
+      if (id === readId) linkRequest = null
     }
   }
 
@@ -499,7 +523,7 @@
   function zoomBy(dir: number, value?: number | null) {
     if (value !== undefined) { zoom = value; return }
     const cur = zoom ?? fitz
-    if (dir > 0) zoom = cur < 1 ? 1 : Math.min(64, Math.max(Math.floor(cur) + 1, Math.ceil(cur * 1.25)))
+    if (dir > 0) zoom = cur < 1 ? 1 : Math.min(Math.max(zoomLimit(fitz), cur), Math.max(Math.floor(cur) + 1, Math.ceil(cur * 1.25)))
     else zoom = cur <= 1 ? (fitz < 1 ? null : 1) : Math.max(1, Math.min(Math.ceil(cur) - 1, Math.floor(cur / 1.25)))
   }
   async function toggleSection(name: string) {
@@ -523,24 +547,33 @@
     else if (mod && e.shiftKey && k === 'c' && file && canCopy) { e.preventDefault(); if (ready) copyPng(); else say(saveWhy!) }
     else if (e.key === 'Escape' && openSection && !side && !document.querySelector(':popover-open')) toggleSection(openSection!)
   }
-  function onPaste(e: ClipboardEvent) {
-    if (document.querySelector('dialog[open]')) return
-    if ((e.target as Element | null)?.closest?.('input, textarea, [contenteditable]')) return
-    const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/'))
-    if (f) { e.preventDefault(); openFile(f, null) }
-  }
-  const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files')
-  function onDragOver(e: DragEvent) { if (hasFiles(e)) { e.preventDefault(); dragging = !document.querySelector('dialog[open]') } }
-  function onDragLeave(e: DragEvent) { if (!e.relatedTarget) dragging = false }
-  function onDrop(e: DragEvent) {
-    if (!hasFiles(e)) return
+  function onTransfer(e: ClipboardEvent | DragEvent) {
+    clearDrag()
+    const data = 'clipboardData' in e ? e.clipboardData : e.dataTransfer
+    const source = transferredImage(data) ?? (e.type === 'drop' ? data?.files[0] : null)
+    // A regular paste, including a number in a focused size field, stays native.
+    if (!source) {
+      if (e.type === 'drop' && canDrop(data)) e.preventDefault()
+      return
+    }
     e.preventDefault()
-    dragging = false
-    if (!document.querySelector('dialog[open]')) openFile(e.dataTransfer!.files[0])
+    document.querySelector<HTMLDialogElement>('dialog[open]')?.close()
+    document.querySelector<HTMLElement>(':popover-open')?.hidePopover()
+    if (source instanceof URL) void openLink(source)
+    else void openFile(source, e.type === 'paste' ? null : source.name)
   }
+  function onDragOver(e: DragEvent) {
+    if (!canDrop(e.dataTransfer)) return
+    e.preventDefault()
+    e.dataTransfer!.dropEffect = 'copy'
+    dragging = true
+  }
+  function clearDrag() { dragging = false }
+  function onDragLeave(e: DragEvent) { if (!e.relatedTarget) clearDrag() }
 </script>
 
-<svelte:window onkeydown={onKey} onpaste={onPaste} ondragover={onDragOver} ondragenter={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} />
+<svelte:window onkeydown={onKey} onpaste={onTransfer} ondragover={onDragOver} ondragenter={onDragOver}
+  ondragleave={onDragLeave} ondrop={onTransfer} ondragend={clearDrag} onblur={clearDrag} />
 
 <input bind:this={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onchange={onPick} />
 <div class="sr-only" role="status" aria-live="polite">{live}</div>
@@ -552,9 +585,9 @@
     onscale={(s) => (exportScale = s)} onsave={save} oncopy={copyPng} onshare={share} {canCopy} {canShare} />
 </Header>
 
-<main class="stage-area" class:working={busy.pill}>
+<main class={['stage-area', { working: busy.pill }]}>
   <ViewBar enabled={hasResult} mode={viewMode} onmode={(m) => (mode = m)} showGrid={gridVisible} ongrid={toggleGrid}
-    {gridOk} gridWhy={viewMode === 'before' ? T.noGrid : T.gridZoom} {caption} example={!!file?.sample}
+    {gridOk} gridWhy={viewMode === 'before' ? T.noGrid : T.gridZoom} {caption} example={!!file?.sample && !linkRequest}
     {zoomText} zoomTitle={zoomTip(Math.round(z * 100) / 100)} onzoom={zoomBy}>
     <Stage
       candidate={cand}
@@ -566,21 +599,24 @@
       onpeek={(v) => (peek = v)} onzoom={zoomBy} onfit={() => (zoom = null)} onstyle={styleN}
       ontoggle={() => (mode = mode === 'before' ? 'after' : 'before')} ongrid={toggleGrid}
     />
-    {#if (status === 'failed' || dirty) && cand}<div class="tag right">{T.previous}</div>{/if}
     {#if !stagingSample && status === 'empty'}
       <div class="placeholder"><button class="pill-btn" onclick={() => example(starter)}>{T.retryExample}</button></div>
     {/if}
-  </ViewBar>
-  {#if (looking && status === 'analysing') || busy.pill}
-    <div class="progress" role="presentation">
-      <div class="pill">
-        <span class="spinner" aria-hidden="true"></span><span class="static-working">{T.working}</span>
-        <span>{status === 'analysing' ? T.looking : T.making}</span>
-        {#if busy.stop && status === 'converting'}<button class="stopbtn" onclick={stop}>{T.stop}</button>{/if}
+    {#if linkRequest || (looking && status === 'analysing') || busy.pill}
+      <div class="progress" role="presentation">
+        <div class="pill">
+          <span class="spinner" aria-hidden="true"></span><span class="static-working">{T.working}</span>
+          <span>{linkRequest ? T.fetching : status === 'analysing' ? T.looking : T.making}</span>
+          {#if linkRequest}
+            <button class="stopbtn" onclick={() => { beginRead(); announce(T.stopped) }}>{T.stop}</button>
+          {:else if busy.stop && status === 'converting'}
+            <button class="stopbtn" onclick={stop}>{T.stop}</button>
+          {/if}
+        </div>
+        {#if busy.slow}<p class="small slow">{T.slow}</p>{/if}
       </div>
-      {#if busy.slow}<p class="small slow">{T.slow}</p>{/if}
-    </div>
-  {/if}
+    {/if}
+  </ViewBar>
   {#if error && status === 'failed'}
     <div class="file-banner" role="alert">
       <p>{errInfo!.message}</p>
@@ -716,13 +752,8 @@
 {#if dragging}<div class="drop" aria-hidden="true"><p>{T.dropHere}</p></div>{/if}
 
 <style>
-  .tag {
-    position: absolute; top: 8px; left: 8px; padding: 4px 10px; border-radius: 7px; font-size: .8125rem; font-weight: 600;
-    background: var(--surface-solid); border: 1px solid var(--gl-border-subtle); pointer-events: none;
-  }
-  .tag.right { left: auto; right: 8px; }
   .progress {
-    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    position: absolute; inset: 8px 0 auto; display: flex; flex-direction: column; align-items: center; gap: 8px;
     pointer-events: none;
   }
   .pill {

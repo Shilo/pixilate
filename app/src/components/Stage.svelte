@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Candidate, Report, Zoom } from '../lib/types.ts'
-  import { beforeRect, fitZoom, visibleSpan } from '../lib/geometry.ts'
+  import { beforeRect, fitZoom, pinchZoom, visibleSpan } from '../lib/geometry.ts'
   import { T, sourceAlt, splitValue } from '../lib/copy.ts'
 
   interface Point { x: number; y: number }
@@ -15,7 +15,7 @@
   let el = $state<HTMLDivElement>(undefined!)
   let art = $state<HTMLDivElement>(undefined!)
   let width = $state(0), height = $state(0)
-  const padding = $derived(Math.max(10, Math.min(48, Math.floor(Math.min(width, height) * .034))))
+  const padding = $derived(width >= 650 && height >= 420 ? 12 : 8)
   let scrollX = $state(0), scrollY = $state(0)
   function readScroll() {
     scrollX = el.scrollLeft
@@ -120,7 +120,7 @@
   // Pointer gestures: one-pointer pan, two-pointer pinch, double tap = Fit, press and hold = peek.
   const pts = new Map<number, Point>()
   let hold: ReturnType<typeof setTimeout> | number = 0, peeking = false
-  let pinch: { d: number; z: number } | null = null, start: Point | null = null
+  let pinch: { d: number; z: number; initial: number | null } | null = null, start: Point | null = null
   let lastTap: (Point & { time: number }) | null = null
   let dividing: number | null = null
   const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) }
@@ -160,7 +160,7 @@
       hold = setTimeout(() => { start = null; peeking = true; onpeek(true) }, 450)
     } else if (pts.size === 2) {
       start = dividing = null
-      pinch = { d: Math.max(1, dist()), z }
+      pinch = { d: Math.max(1, dist()), z, initial: zoom }
     }
   }
   function move(e: PointerEvent) {
@@ -176,8 +176,7 @@
       return
     }
     if (pts.size === 2 && pinch) {
-      const s = pinch.z * (dist() / pinch.d)
-      const next = s < 1 && fitz < 1 ? null : Math.max(1, Math.min(64, Math.round(s)))
+      const next = pinchZoom(pinch.z, dist() / pinch.d, fitz, pinch.initial)
       const [a, b] = [...pts.values()]
       if (next !== zoom) zoomAt(0, (a.x + b.x) / 2, (a.y + b.y) / 2, next)
       return
@@ -314,7 +313,8 @@
       <img class="sample" alt="" src={thumbnail} bind:naturalWidth={thumbnailW} bind:naturalHeight={thumbnailH}
         style:width={px(w)} style:height={px(h)} draggable="false" />
     {:else if source.url}
-      <img class={['whole', { faded }]} src={source.url} alt={sourceAlt(source.width, source.height)} draggable="false" />
+      <img class={['whole', { faded }]} src={source.url} style:--aspect={source.width / source.height}
+        alt={sourceAlt(source.width, source.height)} draggable="false" />
     {/if}
   </div>
 </div>
@@ -332,7 +332,7 @@
   .frame { position: relative; }
   .frame.dim { opacity: 0.4; }
   .art, .crop, .original, .comparison { position: absolute; }
-  .sample { display: block; image-rendering: pixelated; }
+  .sample, .art canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
   .art, .whole, .sample { box-shadow: var(--art-shadow); }
   .pic, .source, .cuts { position: absolute; inset: 0; }
   .pic.hidden { visibility: hidden; }
@@ -340,7 +340,7 @@
   .source { pointer-events: none; }
   .source.split { clip-path: inset(0 calc(100% - var(--seam)) 0 0); }
   .split .crop { overflow: clip; }
-  .art canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .art canvas { width: 100%; height: 100%; }
   .checker {
     background-color: var(--checker-a);
     background-image: conic-gradient(var(--checker-b) 25%, transparent 0 50%, var(--checker-b) 0 75%, transparent 0);
@@ -357,7 +357,7 @@
   .cuts line { stroke: color-mix(in srgb, CanvasText 35%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .outline::after { content: ''; position: absolute; inset: 0; outline: 2px dashed #fff; box-shadow: 0 0 0 2px #000; }
   .whole {
-    display: block; max-width: calc(100cqw - 2 * var(--padding)); max-height: calc(100cqh - 2 * var(--padding)); object-fit: contain;
+    display: block; width: min(100cqw - 2 * var(--padding), (100cqh - 2 * var(--padding)) * var(--aspect)); height: auto;
   }
   .whole.faded { opacity: 0.6; }
 

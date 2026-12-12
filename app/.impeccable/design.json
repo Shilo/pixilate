@@ -382,7 +382,7 @@
     "northStar": "One editor, one canvas",
     "overview": "Pixilate opens directly on Lighthouse, an editable example. Choose another example from the document menu, or open, drop or paste an image into the same workspace. Conversion runs on the device.",
     "keyCharacteristics": [
-      "Keep the image centred between the comparison and zoom controls.",
+      "Fit the image below the toolbar, with comparison on the left and zoom on the right.",
       "Keep Open image on the left and Save PNG on the right.",
       "Use the same four settings sections beside or below the canvas."
     ],

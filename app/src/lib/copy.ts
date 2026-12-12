@@ -32,11 +32,13 @@ export const T = {
   dismiss: 'Dismiss',
   samples: { lighthouse: 'Lighthouse', cat: 'Calico cat', island: 'Floating island', potion: 'Magic potion', lake: 'Mountain lake' },
   sampleFailed: 'Couldn’t load the example. Try again or choose an image.',
+  fetching: 'Opening Discord image…',
+  linkFailed: 'Couldn’t open the Discord image. Copy a fresh image link or paste the image itself.',
   private: 'Your images stay on your device.',
   formats: 'PNG, JPEG, WebP or GIF',
   inputLimit: 'Up to 16.7 megapixels',
   guide: [
-    ['Open an image', 'Open a PNG, JPEG, WebP or GIF, drop it anywhere or paste it. The example is editable. Your own image replaces it and stays on your device.'],
+    ['Open an image', 'Open, drop or paste a PNG, JPEG, WebP or GIF anywhere in the editor. You can also paste or drop a direct Discord image link. Pixilate fetches linked images from Discord and processes everything on your device.'],
     ['Set the output size', 'Pixilate looks for a pixel grid. Use the size it finds or enter your own width and height. Unlink the dimensions to set them independently.'],
     ['Compare the results', 'Try the available styles. Identical results appear only once. Hold the preview to see the original, or select Split to compare both.'],
     ['Save your PNG', 'Save PNG keeps the exact artwork size. Use the arrow beside Save to enlarge the file, copy or share it. Details includes the settings and keyboard shortcuts.'],
@@ -265,6 +267,7 @@ export function trimCaption(report: Report | null) {
 /** A file that couldn't be opened, named (shown in a dismissible banner over the stage). */
 export function fileError(code: string | null, name: string | null) {
   if (code === 'example') return T.sampleFailed
+  if (code === 'link') return T.linkFailed
   const n = name ?? 'The pasted image'
   if (code === 'worker') return `Opening ${n} was interrupted. Try opening it again.`
   if (code === 'decode-too-large') return `${n} is over 16.7 megapixels. Try a smaller copy.`

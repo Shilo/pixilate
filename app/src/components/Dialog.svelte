@@ -30,6 +30,7 @@
   class="glass-modal-overlay dlg {variant}"
   class:is-active={active}
   aria-labelledby={labelledby}
+  onclose={() => { if (open && !el.open) onclose() }}
   oncancel={(e) => { e.preventDefault(); onclose() }}
   onclick={(e) => { if (e.target === el) onclose() }}
 >

@@ -3,8 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineConfig } from 'vitest/config'
 import type { Plugin } from 'vite'
+import { discordOrigins } from './src/lib/transfer.ts'
 
-// FR-021 zero-network promise as a Content Security Policy, build only: the dev server injects
+// Only an explicit Discord import needs an external connection. The dev server injects
 // <style> elements and an HMR socket that a strict policy would block. Inline scripts are allowed
 // by their sha256, computed from the final HTML so the hash cannot go stale.
 const csp: Plugin = {
@@ -21,7 +22,7 @@ const csp: Plugin = {
         `script-src 'self' ${hashes.join(' ')}`,
         "style-src 'self'",
         "img-src 'self' blob: data:",
-        "connect-src 'self'",
+        `connect-src 'self' ${discordOrigins.join(' ')}`,
         "worker-src 'self'",
         "object-src 'none'",
         "base-uri 'none'",
