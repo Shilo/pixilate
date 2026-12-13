@@ -72,7 +72,7 @@ it('weights visible samples without mixing transparent padding into the subject'
     if (i % cutout.width < cutout.width / 5) cutout.data[i * 4 + 3] = 0
   }
   const targetW = 16, targetH = Math.round(targetW * cutout.height / cutout.width)
-  const cells = resampleToTarget(cutout, targetW, targetH, 0.75)
+  const cells = resampleToTarget(cutout, targetW, targetH, 'sprite')
   const result = convert(cutout, { targetW, targetH, fit: 'stretch' })
   expect(result.image).toEqual(indexedToImage(cleanup(buildPalette(cells), cells, { continuous: 'shading' })))
   const solid = { ...cutout, data: cutout.data.slice() }
@@ -82,7 +82,7 @@ it('weights visible samples without mixing transparent padding into the subject'
   expect(rim.lab[9]).toBeCloseTo(1, 5)
 })
 
-it('expands Auto for a broad color ramp without exceeding explicit limits', () => {
+it('uses a sixteen-color cutout palette for a broad color ramp without exceeding explicit limits', () => {
   const ramp = createImage(251, 247)
   for (let y = 0; y < ramp.height; y++) for (let x = 0; x < ramp.width; x++) {
     ramp.data.set([x, y, 255 - x, x < 51 ? 0 : 255], 4 * (y * ramp.width + x))
@@ -93,4 +93,45 @@ it('expands Auto for a broad color ramp without exceeding explicit limits', () =
   expect(auto.report.output.colors).toBeGreaterThan(8)
   expect(auto.report.output.colors).toBeLessThanOrEqual(16)
   expect(convert(ramp, { ...settings, colors: 8 }).report.output.colors).toBeLessThanOrEqual(8)
+})
+
+it('keeps a narrow dark rim against white without averaging it into gray', () => {
+  const image = createImage(84, 84)
+  for (let y = 12; y < 72; y++) for (let x = 12; x < 72; x++) {
+    const ink = Math.min(x, y, 83 - x, 83 - y) < 15
+    const v = ink ? 12 : 252
+    image.data.set([v, v, v, 255], 4 * (y * 84 + x))
+  }
+  for (const mode of ['sprite', 'flat']) {
+    const cells = resampleToTarget(image, 7, 7, mode)
+    for (let p = 0; p < 49; p++) {
+      const x = p % 7, y = Math.floor(p / 7)
+      const depth = Math.min(x, y, 6 - x, 6 - y)
+      expect(cells.alpha[p]).toBe(depth ? 255 : 0)
+      if (depth === 1) expect(cells.lab[p * 3]).toBeLessThan(0.2)
+      if (depth > 1) expect(cells.lab[p * 3]).toBeGreaterThan(0.95)
+    }
+  }
+})
+
+it('keeps a bright isolated material accent when its neighbors are dark', () => {
+  const source = {
+    w: 3, h: 1, index: Int16Array.of(0, 1, 0),
+    palette: Float32Array.of(0.2,0,0, 0.9,0,0),
+    rgb: Uint8Array.of(36,36,36, 230,230,230),
+  }
+  const { index } = cleanup(source, { dominance: new Float32Array(3) }, { continuous: 'sprite' })
+  expect([...index]).toEqual([0,1,0])
+})
+
+it('avoids a second opaque average once each subcell covers more than 4 by 4 pixels', () => {
+  const image = noGrid('texture', 3)
+  const targetW = Math.floor(image.width / 18), targetH = Math.floor(image.height / 18)
+  const settings = { targetW, targetH, fit: 'stretch' }
+  const cells = resampleToTarget(image, targetW, targetH)
+  const palette = buildPalette(cells)
+  const smooth = convert(image, settings)
+  expect(smooth.report.grid.class).toBe('none')
+  expect(smooth.image).toEqual(indexedToImage(palette))
+  expect(convert(image, { ...settings, cleanup: true }).image).toEqual(indexedToImage(cleanup(palette, cells)))
 })

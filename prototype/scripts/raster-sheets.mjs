@@ -8,11 +8,12 @@ import { readPng, writePng, showcaseSprites, repoPath } from '../test/fixtures.j
 import { createImage } from '../src/lib/core/color.ts'
 
 const compare = process.argv[2] === 'compare'
-const folder = repoPath('.local/raster-sheets/')
+const review = process.argv[2] === 'review'
+const folder = repoPath(review ? '.local/raster-v4/' : '.local/raster-sheets/')
 mkdirSync(folder, { recursive: true })
 const files = dir => readdirSync(dir).sort().filter(f => f.endsWith('.png') && !f.endsWith('-thumb.png')).map(f => readPng(dir + f))
 const blind = process.argv[2] === 'blind'
-const tile = compare ? 96 : blind ? 112 : 160, rows = 5
+let tile = compare ? 96 : blind ? 112 : 160, rows = 5
 function draw(page, col, row, img) {
   const scale = (tile - 4) / Math.max(img.width, img.height)
   const w = Math.round(img.width * scale), h = Math.round(img.height * scale)
@@ -24,7 +25,54 @@ function draw(page, col, row, img) {
     page.data[p+3] = 255
   }
 }
-if (compare) {
+if (review) {
+  const old = await historical('719a31f'), third = await historical('7727ef5')
+  const strips = []
+  for (const [id, file] of process.argv.slice(3).entries()) {
+    const img = readPng(file)
+    tile = 192
+    const page = createImage(tile * 5, tile * 3)
+    for (const [row, targetW] of [64,47,32].entries()) {
+      const targetH = Math.max(1, Math.round(targetW * img.height / img.width))
+      const outputs = [old, third, current].map(engine => {
+        const { candidates } = engine.editorCandidates(img, { targetW, targetH, fit: 'stretch' })
+        return ['smooth','clean'].map(style => candidates.find(c => c.id === style).image)
+      })
+      tile = 192
+      for (const [col, im] of [img,...outputs[0],...outputs[2]].entries()) draw(page,col,row,im)
+      tile = 112
+      for (const [s, style] of ['smooth','clean'].entries()) {
+        const variants = []
+        for (const [i, pair] of outputs.entries()) {
+          const same = variants.find(v => Buffer.from(v.im.data).equals(Buffer.from(pair[s].data)))
+          if (same) same.ids.push(i)
+          else variants.push({im:pair[s], ids:[i]})
+        }
+        for (let i = variants.length - 1; i > 0; i--) {
+          const j = randomInt(i+1)
+          ;[variants[i], variants[j]] = [variants[j], variants[i]]
+        }
+        const strip = createImage(tile * 4, tile)
+        for (const [col, im] of [img,...variants.map(v=>v.im)].entries()) draw(strip,col,0,im)
+        strips.splice(randomInt(strips.length+1),0,{strip,key:{id,targetW,style,order:variants.map(v=>v.ids)}})
+      }
+    }
+    writePng(folder+'case-'+id+'.png',page)
+    console.log(id)
+  }
+  for (let i=0; i<strips.length; i+=30) {
+    const page = createImage(tile*12,tile*10)
+    for (const [j,{strip}] of strips.slice(i,i+30).entries()) {
+      const stride = strip.width * 4
+      for (let y=0; y<tile; y++) {
+        const row = Math.floor(j/3)*tile+y
+        page.data.set(strip.data.subarray(y*stride,(y+1)*stride),row*page.width*4+j%3*stride)
+      }
+    }
+    writePng(folder+'blind-'+i/30+'.png',page)
+  }
+  writeFileSync(folder+'key.json',JSON.stringify(strips.map(s=>s.key)))
+} else if (compare) {
   // Compare three revisions blind. Show identical pairs only once per input and
   // target so the same visual judgment applies to all revisions sharing them.
   const engines = [await historical('719a31f'), await historical('9168055'), current]

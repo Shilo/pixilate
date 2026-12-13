@@ -1,5 +1,103 @@
 # Raster style evaluation, December 13, 2026
 
+## Iteration 4
+
+**CODE-DERIVED.** On large cutouts the previous coverage-weighted mean mixed outline, fill and highlights. It reduced error against an area average even when the subject looked faded. Both styles now take one covered sample for a supported outline. Smooth lifts extreme interior shadows. Clean flattens the interior while protecting highlights, uses up to sixteen automatic colors and limits how far an isolated color may move. Opaque reductions above 16× on both axes skip extra averaging because each working sample already covers more than 4×4 source pixels. See the [algorithm reference](../algorithm-reference.md) for thresholds and eligibility.
+
+### Measurement
+
+**CODE-DERIVED.** The [metrics script](../../prototype/scripts/raster-metrics.mjs) compares the same editor slots at 719a31f, 9168055, 7727ef5 and the working version, with background removal and trim off. The editor can choose a grid. Widths are 64, 47 and 32 with proportional heights and stretch fit. The repeated gallery uses 16, 24, 32, 48 and 64. Each trial has equal weight.
+
+* Outline survival projects the centers of visible source pixels with toe-OKLab L ≤ .30 beside transparency onto target cells. It measures the fraction landing on a visible cell at or below .30. A missed alpha cell counts as a miss. Neighbors are orthogonal and visibility starts at alpha 128. A thin line straddling two cells can score poorly even when visually continuous.
+* Halo counts output boundary cells whose source footprint contains both outline ink and lighter pixels (L ≥ .45). The output must lie 20–80% of the way between their mean lightnesses and within .05 in the a,b plane of that interpolation. This is a proxy. Real intermediate shades can count. The two boundary statistics omit trials without source ink.
+* Range is visible p95 minus p5 of L, using .001 bins. Contrast averages absolute lightness steps between opaque horizontal and vertical neighbors. Noise can increase contrast. The area reference, Q4 orphan and noise counts, G8, IoU and distinctness use the iteration 1 method below. Edge recall uses the iteration 2 definition.
+* For review, run the [sheet script](../../prototype/scripts/raster-sheets.mjs) with the argument `review` followed by the input PNG paths, and the metrics script with `batch` followed by the same paths. The private key gives zero-based source indices. Each strip shows the input and up to three unique outputs of a single style. Byte-identical outputs share a slot and a judgment. Both slot order and strip order are shuffled. Record ranks and loss flags before decoding the key. Prior exposure to some images and the visual signatures of each style limit blinding.
+
+### Blind review
+
+**OBSERVED, local-only, not rights-cleared.** One reviewer (the implementing agent) answered “Which would you keep as finished pixel art?” and separately flagged loss of the defining subject, material or legibility. No human panel was involved. Each row below gives wins/ties/losses for iteration 4. Counts include unchanged editor slots. Of 198 trials per style, 165 were byte-identical to 719a31f and 135 to iteration 3. Across changed outputs alone, the preference for iteration 4 over 719a31f was 17/8/8 for Smooth and 20/1/12 for Clean.
+
+| Set | Style | vs 719a31f | vs iteration 3 | Subject lost, 719a31f / 3 / 4 |
+| --- | --- | ---: | ---: | ---: |
+| 24 sources | Smooth | 9/61/2 | 14/54/4 | 9/7/8 |
+| 24 sources | Clean | 8/60/4 | 14/54/4 | 15/12/12 |
+| Two sources | Smooth | 0/5/1 | 3/3/0 | 0/0/0 |
+| Two sources | Clean | 1/3/2 | 3/3/0 | 0/0/0 |
+| 40 sources | Smooth | 8/107/5 | 41/78/1 | 17/17/17 |
+| 40 sources | Clean | 11/103/6 | 42/78/0 | 26/28/26 |
+| All | Smooth | 17/173/8 | 58/135/5 | 26/24/25 |
+| All | Clean | 20/166/12 | 59/135/4 | 41/40/38 |
+
+**OBSERVED, local-only, not rights-cleared.** The first blind pass kept iteration 3 on opaque inputs. Against 719a31f the first pass scored 20/143/35 Smooth and 23/136/39 Clean. The 40-source subset had 28 Clean losses versus 26. Small controls, lettering and complex interiors often looked too soft. The opaque guard returned 60 style outputs to the earlier pixels. All 396 final output tiles matched a previously rated tile at the same source, size and style. The table reuses those judgments without rescoring. The 40-source subset was held out for the cutout change. It informed the opaque guard and iteration 3 had already used it. These are repeated observations, with no independent confirmation of the final preference counts.
+
+**OBSERVED, local-only, not rights-cleared.** The two reported examples retained light armor and dark outlines at all three sizes. On the first example Clean mean outline survival rose from 33.9% in iteration 3 to 55.8%, halo fell from 59.0 to 1.67 cells, and range rose from .522 to .823 (source .749). Small accents and pale patches remain uneven. For the six additional sheets, rank the remaining sources by their worst style and width, taking the drop from 719a31f to iteration 3 in outline survival, range and contrast, plus the increase in halo divided by four times target width. These sheets show better outlines but also some lost interior marks, particularly at 32 px.
+
+### Metric tables
+
+**OBSERVED, local-only, not rights-cleared.** 69 trials with dark source outlines.
+
+| Style | Revision | Survival | Halo | Source range | Range | Contrast | Area error | Edge recall | Orphans |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Clean | 719a31f | 48.42% | 0.52 | 0.6954 | 0.6984 | 0.1863 | 0.1950 | 0.7325 | 18.46 |
+| Clean | 2 | 48.42% | 0.52 | 0.6954 | 0.6984 | 0.1863 | 0.1950 | 0.7325 | 18.46 |
+| Clean | 3 | 37.46% | 18.46 | 0.6954 | 0.5977 | 0.1368 | 0.1456 | 0.7749 | 9.49 |
+| Clean | 4 | 50.85% | 1.00 | 0.6954 | 0.6961 | 0.1759 | 0.1740 | 0.7731 | 18.96 |
+| Smooth | 719a31f | 52.32% | 1.35 | 0.6954 | 0.7232 | 0.2188 | 0.1517 | 0.8426 | 67.29 |
+| Smooth | 2 | 52.32% | 1.35 | 0.6954 | 0.7232 | 0.2188 | 0.1517 | 0.8426 | 67.29 |
+| Smooth | 3 | 42.67% | 18.99 | 0.6954 | 0.6456 | 0.1689 | 0.1103 | 0.8716 | 60.30 |
+| Smooth | 4 | 53.59% | 1.81 | 0.6954 | 0.7223 | 0.2085 | 0.1487 | 0.8436 | 53.86 |
+
+**OBSERVED, local-only, not rights-cleared.** 198 trials across all three sets.
+
+| Style | Revision | Source range | Range | Contrast | Area error | Orphans | Noise | Colors | Edge recall | G8 proxy | IoU | Distinctness |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Clean | 719a31f | 0.6568 | 0.6497 | 0.1365 | 0.1339 | 26.87 | 7.36 | 22.14 | 0.6462 | 0.3162 | 0.9807 | 18.44% |
+| Clean | 2 | 0.6568 | 0.6333 | 0.1343 | 0.1303 | 20.06 | 4.39 | 18.74 | 0.6604 | 0.3102 | 0.9807 | 22.19% |
+| Clean | 3 | 0.6568 | 0.5861 | 0.1064 | 0.1058 | 15.20 | 2.97 | 17.57 | 0.6797 | 0.3511 | 0.9810 | 24.27% |
+| Clean | 4 | 0.6568 | 0.6489 | 0.1328 | 0.1265 | 27.04 | 7.69 | 21.22 | 0.6604 | 0.3256 | 0.9810 | 19.11% |
+| Smooth | 719a31f | 0.6568 | 0.6795 | 0.1736 | 0.1118 | 182.85 | 98.58 | 27.65 | 0.8056 | 0.3112 | 0.9908 | 18.44% |
+| Smooth | 2 | 0.6568 | 0.6620 | 0.1644 | 0.1046 | 157.05 | 79.51 | 27.25 | 0.8146 | 0.3251 | 0.9908 | 22.19% |
+| Smooth | 3 | 0.6568 | 0.6349 | 0.1470 | 0.0901 | 154.62 | 79.15 | 27.94 | 0.8248 | 0.3636 | 0.9908 | 24.27% |
+| Smooth | 4 | 0.6568 | 0.6792 | 0.1700 | 0.1108 | 178.17 | 95.01 | 27.82 | 0.8060 | 0.3113 | 0.9908 | 19.11% |
+
+**OBSERVED, local-only, not rights-cleared.** 120 trials on the 40-source split.
+
+| Style | Revision | Source range | Range | Contrast | Area error | Orphans | Noise | Colors | Edge recall | G8 proxy | IoU | Distinctness |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Clean | 719a31f | 0.6608 | 0.6486 | 0.1365 | 0.1355 | 28.11 | 7.75 | 23.47 | 0.6366 | 0.3029 | 0.9827 | 18.96% |
+| Clean | 2 | 0.6608 | 0.6291 | 0.1333 | 0.1315 | 21.57 | 4.92 | 19.70 | 0.6515 | 0.2978 | 0.9827 | 23.76% |
+| Clean | 3 | 0.6608 | 0.5826 | 0.1027 | 0.1053 | 16.65 | 3.73 | 18.75 | 0.6704 | 0.3362 | 0.9830 | 25.88% |
+| Clean | 4 | 0.6608 | 0.6470 | 0.1336 | 0.1289 | 28.39 | 8.07 | 22.44 | 0.6505 | 0.3075 | 0.9830 | 19.43% |
+| Smooth | 719a31f | 0.6608 | 0.6798 | 0.1770 | 0.1155 | 201.82 | 111.41 | 28.93 | 0.8027 | 0.2980 | 0.9910 | 18.96% |
+| Smooth | 2 | 0.6608 | 0.6577 | 0.1658 | 0.1067 | 178.71 | 94.32 | 28.48 | 0.8159 | 0.3169 | 0.9910 | 23.76% |
+| Smooth | 3 | 0.6608 | 0.6336 | 0.1480 | 0.0920 | 177.04 | 95.06 | 29.37 | 0.8240 | 0.3502 | 0.9910 | 25.88% |
+| Smooth | 4 | 0.6608 | 0.6794 | 0.1731 | 0.1145 | 196.84 | 107.43 | 29.18 | 0.8027 | 0.2982 | 0.9910 | 19.43% |
+
+**OBSERVED, local-only, not rights-cleared.** 100 repeated gallery trials.
+
+| Style | Revision | Source range | Range | Contrast | Area error | Orphans | Noise | Colors | Edge recall | G8 proxy | IoU | Distinctness |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Clean | 719a31f | 0.4949 | 0.5008 | 0.0858 | 0.0635 | 45.17 | 11.35 | 18.39 | 0.6803 | 0.4630 | 1.0000 | 6.60% |
+| Clean | 2 | 0.4949 | 0.4596 | 0.0794 | 0.0576 | 35.99 | 7.36 | 10.60 | 0.7474 | 0.4428 | 1.0000 | 18.07% |
+| Clean | 3 | 0.4949 | 0.4210 | 0.0566 | 0.0390 | 31.06 | 6.77 | 11.94 | 0.7417 | 0.5776 | 1.0000 | 19.54% |
+| Clean | 4 | 0.4949 | 0.4329 | 0.0616 | 0.0436 | 31.76 | 7.03 | 12.36 | 0.7338 | 0.5541 | 1.0000 | 17.78% |
+| Smooth | 719a31f | 0.4949 | 0.5133 | 0.0972 | 0.0622 | 158.78 | 73.38 | 20.40 | 0.7917 | 0.4615 | 1.0000 | 6.60% |
+| Smooth | 2 | 0.4949 | 0.4542 | 0.0759 | 0.0455 | 122.75 | 52.80 | 18.15 | 0.8109 | 0.5371 | 1.0000 | 18.07% |
+| Smooth | 3 | 0.4949 | 0.4542 | 0.0759 | 0.0455 | 122.75 | 52.80 | 18.15 | 0.8109 | 0.5371 | 1.0000 | 19.54% |
+| Smooth | 4 | 0.4949 | 0.4631 | 0.0796 | 0.0484 | 124.53 | 54.05 | 18.50 | 0.8092 | 0.5251 | 1.0000 | 17.78% |
+
+**OBSERVED, local-only, not rights-cleared.** Distinctness in iteration 4 was 18.93%, 15.02% and 19.43% respectively on the 24-, two- and 40-source sets. Within the 69 dark-outline trials alone it was 9.69%. Clean averaged 14.57 colors versus 22.32 in Smooth there. Relative to 719a31f, outline survival improved in both styles, with a modest increase in intermediate boundary shades and Clean orphans. Relative to iteration 3 the lightness range recovered at the cost of higher area error. Gallery contrast and range are below 719a31f, but edge recall increased in both styles and isolated pixels fell.
+
+### Verification
+
+**VERIFIED.** Node 24.22.1, npm 11.19.1. Type checking passed. The serial suite passed all 20 files with 428 passes, two expected failures and 22 skips. Both ratchets held without baseline changes.
+
+**VERIFIED** on 89 committed cases and **OBSERVED, local-only, not rights-cleared** on 86 showcase cases. All tied 719a31f on snapped match, mean error and G8. No D40 losses.
+
+**OBSERVED.** The fresh and large commands run four degradation presets at cell sizes 8 (seeds 4701–4702) and 16 (4801–4802) with transparency retained. On 48 sprite trials per size and style, snapped match tied 719a31f except for one Clean gain at 16. Both styles had one extra orphan in one 16× trial. Only a few trials reached the cutout branch. On the eight scenes at the first seed pair, mean area error fell from .07098 to .04220 for Smooth and .07321 to .03060 for Clean. At the second pair it fell from .06314 to .03949 and .06650 to .03340. Clean had three individual area losses across the two pairs. Scenes have no ground truth and are outside D40.
+
+**OBSERVED, local-only, not rights-cleared.** The seed-one benchmark completed 906 cases with zero conversion or candidate errors. Median recoverable snapped match was .9874 on 420 primary synthetic cases. The benchmark began before the cutout change. **CODE-DERIVED.** Its sprite cases use background processing and its no-grid controls stay below 6×. Neither exercises the revised path.
+
 ## Iteration 3
 
 **CODE-DERIVED.** A transparent cutout could lose its midtones before the palette stage. Both earlier versions excluded it from the continuous-tone branch. In a large reduction the selector could pick alternating highlights and outline ink, then Clean could spread the ink into isolated highlights. Increasing the six-color limit alone would leave this failure unchanged. Engine 0.14.15 weights the unfiltered samples by coverage and keeps the selector’s mask. It extends the isolated-shade passes to rich cutouts at 12× and above. Clean uses 90% mean and starts with eight colors. It retries with sixteen when over 5% of visible cells exceed .10 OKLab quantization error. This is a global threshold before cleanup. A small face can still lose detail. See the [algorithm reference](../algorithm-reference.md) for route exclusions.
@@ -62,7 +160,7 @@
 
 **OBSERVED, local-only, not rights-cleared.** The first benchmark stopped without a diagnostic. The full rerun completed all 906 cases with zero conversion or candidate errors. Median recoverable snapped match was .9874 on 420 primary synthetic cases. The comparison used five low-priority shards and a fresh cache. All 390 records parsed with zero engine or reference errors and the merge completed.
 
-**OBSERVED, local-only, not rights-cleared.** The [style judge](style-judge.md) compared 5bdea66 against 719a31f on seeds 101–112. All comparable outputs tied. **CODE-DERIVED.** Both judge suites use CANVAS_OPTS with automatic background removal, which excludes D79 and D83. The judge checks preservation on this path. The gallery and fresh batch above exercise background-off conversion. Original has fewer comparable outputs because 719a31f only offers it at source size.
+**OBSERVED, local-only, not rights-cleared.** The [style judge](style-judge.md) compared 5bdea66 against 719a31f on seeds 101–112. All comparable outputs tied. **CODE-DERIVED.** Both judge suites use CANVAS_OPTS with automatic background removal, which excludes D80 and D84. The judge checks preservation on this path. The gallery and fresh batch above exercise background-off conversion. Original has fewer comparable outputs because 719a31f only offers it at source size.
 
 | Style | Ground truth W/T/L | Raster W/T/L |
 | --- | ---: | ---: |
@@ -190,7 +288,7 @@ The remaining results refer to 2a3e7da before merging the separate direct color-
 
 ## Reproduction
 
-Use Node 24.22.1 and npm 11.19.1 from prototype with history for 887e3e3, 719a31f and 9168055. The fresh command uses seeds 3701 and 3702. Use the script at 9168055 to reproduce the earlier seed pair. Set PIXILATE_LOCAL to the private .local directory for the optional showcase crops, baseline and gallery. Run the benchmarks at low priority with no more than eight processes. Reference comparisons cache cases, so start with an empty comparison cache.
+Use Node 24.22.1 and npm 11.19.1 from prototype with history for 887e3e3, 719a31f, 9168055 and 7727ef5. The fresh command uses seeds 4701 and 4702. Use the scripts at 7727ef5 and 9168055 to reproduce the two earlier seed pairs. Set PIXILATE_LOCAL to the private .local directory for the optional showcase crops, baseline and gallery. Run the benchmarks at low priority with no more than eight processes. Reference comparisons cache cases, so start with an empty comparison cache.
 
 ~~~sh
 npm run check
@@ -201,6 +299,7 @@ node scripts/compare.mjs --seeds 1 --merge
 node scripts/raster-metrics.mjs
 node scripts/raster-metrics.mjs gallery
 node scripts/raster-metrics.mjs fresh
+node scripts/raster-metrics.mjs large
 node scripts/raster-metrics.mjs gates
 node scripts/raster-sheets.mjs
 ~~~

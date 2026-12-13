@@ -244,7 +244,7 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
  *    of 8-adjacent candidates only the lowest raster.
  */
 export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pure?: Uint8Array },
-  { pixelPerfect = true, native, continuous }: { pixelPerfect?: boolean; native?: Indexed; continuous?: 'poster' | 'shading' } = {}) {
+  { pixelPerfect = true, native, continuous }: { pixelPerfect?: boolean; native?: Indexed; continuous?: 'poster' | 'shading' | 'sprite' } = {}) {
   const { w, h, palette } = indexed, n = w * h, dom = cells.dominance!, P = toe(palette)
   const prot = ditherMask(indexed.index, w, h)
   if (cells.pure) for (let p = 0; p < n; p++) prot[p] |= cells.pure[p] // exact cells are content, not noise
@@ -300,7 +300,8 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
       if (m === 0) continue // island: alpha step
       if (m === 8 && accent(old, x, y, v)) continue
       const md = shade(v, m)
-      const close = d2(P, v * 3, P, md * 3) < 0.08 * 0.08
+      const limit = continuous === 'sprite' ? 0.18 : 0.08
+      const close = d2(P, v * 3, P, md * 3) < limit * limit
       if (close || (continuous ? continuous === 'poster' : dom[p] < 0.6)) cur[p] = md
     }
   }

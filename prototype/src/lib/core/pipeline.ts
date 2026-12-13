@@ -27,8 +27,8 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.15', constants: 45 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/6' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.16', constants: 46 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/7' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -448,18 +448,19 @@ function run(A: Analysis, o: NormalizedOptions) {
   const changed: Record<string, number> = {}
   let reduce = null // D62: core reduction steps (reduceToTarget `steps`), never cleanup counts
   const add = (ch: Record<string, number>, prefix = "") => { for (const k in ch) { const key = prefix ? prefix + k[0].toUpperCase() + k.slice(1) : k; changed[key] = (changed[key] || 0) + ch[k] } }
-  const clean = (cells: Cells, continuous = false) => {
+  const clean = (cells: Cells, continuous?: 'opaque' | 'cutout') => {
+    const cutout = continuous === 'cutout'
     // D48: deconvolved smooth-upscale cells pass the kernel residual (the palette may keep close colours apart)
     const kernelRms = grid.profile === 'd2' && route === 'grid' && A.kernel?.a != null ? A.kernel.rms : null
     // A smaller Auto palette joins nearby shades before Clean removes isolated pixels.
     // Keep it out of the shared cache so Smooth always sees its full palette.
     let ix: Indexed = continuous && o.cleanup && o.colors === 'auto' && !o.palette
-      ? posterPalette(cells)
+      ? cutout ? buildPalette(cells, { colors: 16 }) : posterPalette(cells)
       : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms }))
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
     if ((continuous || o.cleanup) && !exact) {
-      const mode = o.cleanup ? 'poster' : 'shading'
+      const mode = !o.cleanup ? 'shading' : cutout ? 'sprite' : 'poster'
       ix = cleanup(ix, cells, { continuous: continuous ? mode : undefined })
       add(ix.changed!)
       lap('cleanup')
@@ -630,8 +631,11 @@ function run(A: Analysis, o: NormalizedOptions) {
     const large = src.width >= 12 * fw && src.height >= 12 * fh
     const kind = !hasGrid && !B && !o.trim && src.width >= 6 * fw && src.height >= 6 * fh &&
       memo('continuous', () => !limitedPalette(src) && rasterKind(src))
-    const continuous = kind === 'opaque' || (large && kind === 'cutout')
-    const blend = continuous ? (o.cleanup ? 0.9 : kind === 'cutout' ? 0.75 : 0.5) : 0
+    // Beyond 4x4 source pixels per working sample the area pass already
+    // suppresses detail. A second average can erase small opaque features.
+    const opaque = kind === 'opaque' && !(src.width > 16 * fw && src.height > 16 * fh)
+    const continuous = opaque || (large && kind === 'cutout') ? kind : undefined
+    const blend = continuous === 'cutout' ? (o.cleanup ? 'flat' : 'sprite') : continuous ? (o.cleanup ? 0.9 : 0.5) : 0
     const cells = noteBg(memo(`raster ${box} ${fw}x${fh} ${blend}`, () => dropBg(resampleToTarget(src, fw, fh, blend), boxUV(box, fw, fh))))
     lap('sample')
     out = clean(cells, continuous)
@@ -840,7 +844,7 @@ function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center), route = 'auto' | 'grid' | 'raster', cleanup = false (true = the
- *       Clean profile `ai-sprite-crisp/6`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       Clean profile `ai-sprite-crisp/7`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).
