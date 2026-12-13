@@ -18,7 +18,7 @@ Both layouts have transparent backgrounds. The previews follow your GitHub theme
 | --- | --- | --- |
 | <img src="../app/public/brand/icon.svg" width="80" alt="Pixelwing on charcoal"> | Avatars, app shortcuts and links on busy backgrounds | [SVG](https://shilo.github.io/pixilate/brand/icon.svg) · [1024 px PNG](https://shilo.github.io/pixilate/brand/icon.png) · [512 px](https://shilo.github.io/pixilate/icons/icon-512.png) · [192 px](https://shilo.github.io/pixilate/icons/icon-192.png) |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/mark.svg"><img src="../app/public/brand/mark-light.svg" width="64" alt="Pixelwing"></picture> | Compact headers on a solid background | [Dark background](https://shilo.github.io/pixilate/brand/mark.svg) · [Light background](https://shilo.github.io/pixilate/brand/mark-light.svg) · [Monochrome](https://shilo.github.io/pixilate/brand/monochrome.svg) |
-| <img src="../app/public/icons/favicon-32.png" width="32" alt="Small Pixelwing"> | Browser tabs and bookmarks | [Adaptive SVG](https://shilo.github.io/pixilate/brand/favicon.svg) · [ICO](https://shilo.github.io/pixilate/favicon.ico) · [16 px PNG](https://shilo.github.io/pixilate/icons/favicon-16.png) · [32 px](https://shilo.github.io/pixilate/icons/favicon-32.png) · [48 px](https://shilo.github.io/pixilate/icons/favicon-48.png) |
+| <img src="../app/public/icons/favicon-32.png" width="32" alt="Small Pixelwing"> | Browser tabs and bookmarks | [SVG](https://shilo.github.io/pixilate/brand/favicon.svg) · [ICO](https://shilo.github.io/pixilate/favicon.ico) · [16 px PNG](https://shilo.github.io/pixilate/icons/favicon-16.png) · [32 px](https://shilo.github.io/pixilate/icons/favicon-32.png) · [48 px](https://shilo.github.io/pixilate/icons/favicon-48.png) |
 | <img src="../app/public/icons/maskable-192.png" width="64" alt="Pixelwing with extra room for cropping"> | Home screens and launchers that crop the tile | [Apple touch, 180 px](https://shilo.github.io/pixilate/apple-touch-icon.png) · [Maskable, 192 px](https://shilo.github.io/pixilate/icons/maskable-192.png) · [512 px](https://shilo.github.io/pixilate/icons/maskable-512.png) |
 
 ## Social preview
@@ -77,7 +77,7 @@ The artwork ships under the project's [MIT License](../LICENSE). For questions a
 
 ## Maintaining the brand artwork
 
-Pixelwing shows the conversion in one shape. A smooth left wing faces a stepped right wing across a narrow gap. The favicon widens that gap so the two wings stay distinct at 16 px.
+Pixelwing shows the conversion in one shape. A smooth left wing faces a stepped right wing across a narrow gap. The favicon uses the same rounded charcoal tile with ivory and amber wings in both browser themes. It widens that gap so the two wings stay distinct at 16 px.
 
 The [SVG masters](../app/public/brand/) contain the outlined lettering and wing shapes. Edit both background variants together. Keep the full square canvas on the maskable exports so launchers can crop them without cutting into the wings.
 

@@ -21,7 +21,7 @@ for (const [size, width, file] of [
     .composite([{ input }]).removeAlpha().png(png).toFile('public/' + file)
 }
 
-// The small drawing opens the gap between the wings. Give static icons a fixed background.
+// The small drawing opens the gap between the wings. Keep the rounded tile transparent at the corners.
 await copyFile(brand + '/favicon.svg', '../prototype/public/favicon.svg')
 const sizes = [16, 32, 48]
 const directory = Buffer.alloc(6 + 16 * sizes.length)
@@ -30,8 +30,7 @@ directory.writeUInt16LE(sizes.length, 4)
 const frames = []
 let offset = directory.length
 for (const [i, size] of sizes.entries()) {
-  const input = await render('favicon', size).toBuffer()
-  const frame = await sharp(input).flatten({ background: '#fff9ed' }).ensureAlpha().png(png).toBuffer()
+  const frame = await render('favicon', size).toBuffer()
   await writeFile(`public/icons/favicon-${size}.png`, frame)
   const pos = 6 + i * 16
   directory[pos] = directory[pos + 1] = size
