@@ -84,6 +84,8 @@ export interface Grid {
   suggestedSize?: Pair | null
   alternatives?: Record<'x' | 'y', { period: number; count: number; score: number }[]>
   warp?: { x: WarpAxis; y: WarpAxis } | null
+  /** D-drift: the spectral reading a drift lattice replaced or corroborated */
+  base?: Grid | null
 }
 
 export interface Surface { coef: Float64Array }

@@ -3,7 +3,7 @@ type EdgeProfile = ReturnType<typeof edgeProfiles>
 type Spectrum = ReturnType<typeof spectrum>
 type AxisSetup = ReturnType<typeof setupAxis>
 export interface EdgeState { pr: EdgeProfile; axes: AxisSetup[] }
-export interface GridOptions { targetW?: number; targetH?: number; mask?: Uint8Array | null; preset?: { jpegStrict?: boolean }; profile?: string; noRefine?: boolean; edges?: Map<string, EdgeState> | null; drift?: boolean; noDrift?: boolean }
+export interface GridOptions { targetW?: number; targetH?: number; mask?: Uint8Array | null; preset?: { jpegStrict?: boolean }; profile?: string; noRefine?: boolean; edges?: Map<string, EdgeState> | null; noDrift?: boolean }
 // Grid detection (contract Step 3): recover the fake-pixel lattice per axis — period, phase and
 // (optionally drifting) cut positions — plus a gridded/illustration verdict with evidence.
 // Deterministic: + - * / sqrt floor round abs only; twiddles come from color.js sinDet/cosDet;
@@ -823,6 +823,7 @@ export function detectGrid(img: Image, opts: GridOptions = {}): Grid {
   // D-drift: a drift lattice (accepted after the spectral gates failed) does not override the 1:1 heuristic
   if (!native || (g.class === 'grid' && !g.evidence.some((e) => e.startsWith('drift: accepted')))) {
     if (native) g.evidence.unshift(`not 1:1: ${native}, but a pure grid was found`)
+    if (g.base) done(g.base, g.base.class === 'none' ? null : [g.base.x.count, g.base.y.count])
     return done(g, g.class === 'none' ? null : [g.x.count, g.y.count])
   }
   // <= 256 colours + binary alpha, no pure grid: the trivial candidate, reported as a heuristic.
@@ -907,16 +908,23 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
   const { cls, confidence } = classify(pr, X, Y, jpeg, ev, forced)
   if (cls !== 'grid' && profile === 'd1' && !noDrift) { // D-drift: a drifting AI lattice the spectral gates miss
     const dev: string[] = [], D = driftGrid(img, pr, axes, mask, dev, [X.period, Y.period])
-    const ok = D && driftAccepted(pr, D, dev)
+    let ok = D && driftAccepted(pr, D, dev)
+    // a requested size is the user's count: the drift lattice serves only a request that takes its count 1:1
+    if (D && ok && targetW && targetH && (D.X.count !== targetW || D.Y.count !== targetH)) {
+      dev.push(`drift: the requested ${targetW}x${targetH} is not the drift lattice ${D.X.count}x${D.Y.count}; the spectral reading stays`)
+      ok = null
+    }
     ev.push(...dev)
     if (D && ok) {
+      // the spectral reading, for a Trim whose request does not take the drift count 1:1 (pipeline)
+      const base: Grid = { x: X, y: Y, class: cls, confidence, evidence: ev.slice(), alternatives, profile }
       // a weak spectral lattice within one cell of the drift counts on both axes is corroborated, not replaced:
       // it keeps its own cuts (and no band cuts) and only takes the class
-      if (cls === 'weak' && Math.abs(D.X.count - X.count) <= 1 && Math.abs(D.Y.count - Y.count) <= 1) {
-        ev.push(`drift: corroborates the weak ${X.count}x${Y.count} lattice, which keeps its cuts`)
-        return { x: X, y: Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile }
+      if ((cls === 'weak' && Math.abs(D.X.count - X.count) <= 1 && Math.abs(D.Y.count - Y.count) <= 1) || (D.X.period === X.period && D.Y.period === Y.period)) {
+        ev.push(`drift: corroborates the ${cls} ${X.count}x${Y.count} lattice, which keeps its cuts`)
+        return { x: X, y: Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, base }
       }
-      return { x: D.X, y: D.Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, warp: D.warp }
+      return { x: D.X, y: D.Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, warp: D.warp, base }
     }
   }
   return { x: X, y: Y, class: cls, confidence, evidence: ev, alternatives, profile }
@@ -926,7 +934,7 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
  * lockGrid(img, countX, countY, { mask?, preset?, profile?, edges? }) -> Grid with period len/count; phase and
  * elastic cuts re-solved (on the given edge profile, see detectGrid).
  */
-export function lockGrid(img: Image, countX: number, countY: number, { mask, preset, profile = 'd1', edges = null, drift = false }: GridOptions = {}): Grid {
+export function lockGrid(img: Image, countX: number, countY: number, { mask, preset, profile = 'd1', edges = null }: GridOptions = {}): Grid {
   const ev = [`locked to ${countX}x${countY} cells`]
   const { pr, axes } = edgeSetup(img, mask, profile, edges)
   const [b7, b8, b9] = pr.blockiness
@@ -949,18 +957,16 @@ export function lockGrid(img: Image, countX: number, countY: number, { mask, pre
     return { ...ax, agreement: agreement(A.bands, A.len, p) }
   })
   const { cls, confidence } = classify(pr, X, Y, jpeg, ev, null)
-  // D-drift: a drifting source keeps band-local cuts at the locked count
-  const wx = drift && profile === 'd1' ? bandCuts(pr.fx, img.width, img.height, X.cuts, X.period, Y.period) : null
-  const wy = wx ? bandCuts(pr.fy, img.height, img.width, Y.cuts, Y.period, X.period) : null
-  if (wx && wy) ev.push(`band-local cuts: ${wx.at.length} x ${wy.at.length} bands (D-drift)`)
-  return { x: X, y: Y, class: cls, confidence, evidence: ev, profile, warp: wx && wy ? { x: wx, y: wy } : null }
+  return { x: X, y: Y, class: cls, confidence, evidence: ev, profile }
 }
 
 // ---------------------------------------------------------------- drifting AI lattices (D-drift)
 
 // DRIFT_AGREE: an axis whose spectral period is within 3 % of the autocorrelation period takes the spectral one
 // (a whole-profile DFT fit, more precise than the autocorrelation centroids when its lines exist)
-const DRIFT_T = 24, DRIFT_CLAMP = 200, DRIFT_QMIN = 3, DRIFT_K = 6, DRIFT_LINES = 512, DRIFT_AGREE = 0.03
+const soft = (a: number) => a >= 32 && a < 224
+const DRIFT_OCTAVE = 0.09
+const DRIFT_T = 24, DRIFT_CLAMP = 200, DRIFT_QMIN = 3, DRIFT_K = 6, DRIFT_LINES = 256, DRIFT_AGREE = 0.03
 
 /**
  * Summed autocorrelation of per-line edge terms (rows for x, columns for y; <= DRIFT_LINES evenly
@@ -974,11 +980,15 @@ function lineAcf(pr: EdgeProfile, mask: Uint8Array | null | undefined, axis: num
   let N = 1
   while (N < len + maxLag + 1) N <<= 1
   const nl = Math.min(other, DRIFT_LINES), pw = new Float64Array(N), re = new Float64Array(N), im = new Float64Array(N)
-  let events = 0
+  let events = 0, anySoft = false
+  for (let i = 3; i < pm.length && !anySoft; i += 4) anySoft = soft(pm[i])
+  const al = (l: number, i: number) => i < 0 || i >= len ? 0 : pm[4 * (axis ? i * W + l : l * W + i) + 3]
+  const ramp = (l: number, i: number) => soft(al(l, i)) && (soft(al(l, i - 1)) || soft(al(l, i + 1))) // in a run of >= 2 soft pixels
   const term = (l: number, i: number) => { // step before pixel i on line l
     const p = axis ? i * W + l : l * W + i, q = axis ? p - W : p - 1
     if (mask && (mask[p] || mask[q])) return 0
     const o = 4 * p, r = 4 * q
+    if (anySoft && (ramp(l, i) || ramp(l, i - 1))) return 0 // a soft matte ramp sits where the matte is, not on the lattice
     const v = Math.abs(pm[o] - pm[r]) + Math.abs(pm[o + 1] - pm[r + 1]) + Math.abs(pm[o + 2] - pm[r + 2]) + Math.abs(pm[o + 3] - pm[r + 3]) - DRIFT_T
     return v <= 0 ? 0 : v < DRIFT_CLAMP ? v : DRIFT_CLAMP
   }
@@ -1010,10 +1020,10 @@ function acfContrast(a: Float64Array, q: number) {
  * refines by centroid regression (acfRefine).
  */
 function driftPeriod(ax: Float64Array, ay: Float64Array, qmaxX: number, qmaxY: number) {
-  const qmax = Math.min(qmaxX, qmaxY)
-  if (qmax < DRIFT_QMIN) return null
+  const qmin = DRIFT_QMIN, qmax = Math.min(qmaxX, qmaxY)
+  if (qmax < qmin) return null
   const qs = [], sx = [], sy = []
-  for (let q = DRIFT_QMIN; q <= qmax; q *= 1.004) { qs.push(q); sx.push(acfContrast(ax, q).s); sy.push(acfContrast(ay, q).s) }
+  for (let q = qmin; q <= qmax; q *= 1.004) { qs.push(q); sx.push(acfContrast(ax, q).s); sy.push(acfContrast(ay, q).s) }
   let mx = 0, my = 0
   for (let i = 0; i < qs.length; i++) { if (sx[i] > mx) mx = sx[i]; if (sy[i] > my) my = sy[i] }
   if (!(mx > 0 && my > 0)) return null
@@ -1030,7 +1040,7 @@ function driftPeriod(ax: Float64Array, ay: Float64Array, qmaxX: number, qmaxY: n
   // per axis (AI cells can be a few % anisotropic); a refinement that leaves +-10 % or loses > 25 % of the axis's
   // contrast share at q (a weak axis drawn to a trough) keeps q
   const refined = (a: Float64Array) => { const r = acfRefine([a], q); return Math.abs(r / q - 1) <= 0.1 && acfContrast(a, r).share >= 0.75 * acfContrast(a, q).share ? r : q }
-  return { q, score: J(q) / 2, x: refined(ax), y: refined(ay) }
+  return { q, qmin, score: J(q) / 2, x: refined(ax), y: refined(ay) }
 }
 
 /**
@@ -1064,17 +1074,17 @@ function acfRefine(acfs: Float64Array[], q0: number) {
  * sum of -w e(c) + 1.2 ((c - anchor) / p)^2 plus 3.5 ((width - anchor width) / p)^2 per cell (so
  * partial edge cells stay partial); widths >= half the anchor width. The anchors when no path exists.
  */
-function anchoredCuts(e: Float64Array, len: number, anc: Numbers, p: number, w: number) {
-  const n = anc.length - 1, R = 0.5 * p
+function anchoredCuts(e: Float64Array, len: number, anc: Numbers, p: number, w: number, R = 0.5 * p, S = 4) {
+  const n = anc.length - 1
   if (n < 2) return Float64Array.from(anc)
   let prevPos = [0], prevCost = [0]
   const levels = []
   for (let k = 1; k < n; k++) {
     const a = anc[k], wa = anc[k] - anc[k - 1], gmin = Math.max(0.25, 0.5 * wa)
-    const lo = Math.max(1, Math.ceil((a - R) * 4)), hi = Math.min(len * 4 - 1, Math.floor((a + R) * 4))
+    const lo = Math.max(1, Math.ceil((a - R) * S)), hi = Math.min(len * S - 1, Math.floor((a + R) * S))
     const pos = [], cost = [], from = []
     for (let j = lo; j <= hi; j++) {
-      const c = j / 4
+      const c = j / S
       let bv = Infinity, bi = -1
       for (let i = 0; i < prevPos.length; i++) {
         const g = c - prevPos[i]
@@ -1110,8 +1120,11 @@ const median3 = (a: number, b: number, c: number) => Math.max(Math.min(a, b), Ma
  * Band-local cuts of one axis (D-drift): the FINE band profiles grouped into bands about 5 cells deep
  * along the other axis (2..FINE); each band's cuts by anchoredCuts (the middle band on the axis's global
  * cuts, the others outward on their solved neighbour), its edge term weighted by min(1, band energy / mean
- * band energy) so empty bands keep their anchors; then a 3-tap median per cut across bands. Null below 2 bands.
+ * band energy) so empty bands keep their anchors; then a 3-tap median per cut across bands. A band keeps its own
+ * cuts only when its edge capture there beats the global cuts by BAND_MARGIN (else quantization noise moves cells
+ * a lattice without drift does not have). Null below 2 bands.
  */
+const BAND_MARGIN = 0.05
 function bandCuts(fine: Float64Array[], len: number, otherLen: number, cuts: Numbers, p: number, pOther: number) {
   const nb = Math.min(FINE, Math.round(otherLen / (5 * pOther)))
   if (nb < 2) return null
@@ -1128,7 +1141,8 @@ function bandCuts(fine: Float64Array[], len: number, otherLen: number, cuts: Num
   // the middle band is anchored on the global cuts, then each band outward on its solved neighbour, so a slow
   // drift can accumulate past half a cell; a near-empty band copies its neighbour
   const raw: Float64Array[] = new Array(nb), mid = nb >> 1
-  const solve = (b: number, anc: Numbers) => { const w = Et > 0 ? Math.min(1, (E[b] * nb) / Et) : 0; raw[b] = w > 0.05 ? anchoredCuts(edgeSignal(prof[b]), len, anc, p, w) : Float64Array.from(anc) }
+  // a band anchored on its solved neighbour moves at most a quarter cell from it (half-pixel steps)
+  const solve = (b: number, anc: Numbers) => { const w = Et > 0 ? Math.min(1, (E[b] * nb) / Et) : 0; raw[b] = w > 0.05 ? (b === mid ? anchoredCuts(edgeSignal(prof[b]), len, anc, p, w) : anchoredCuts(edgeSignal(prof[b]), len, anc, p, w, 0.25 * p, 2)) : Float64Array.from(anc) }
   solve(mid, cuts)
   for (let b = mid - 1; b >= 0; b--) solve(b, raw[b + 1])
   for (let b = mid + 1; b < nb; b++) solve(b, raw[b - 1])
@@ -1138,7 +1152,38 @@ function bandCuts(fine: Float64Array[], len: number, otherLen: number, cuts: Num
     for (let k = 0; k < c.length; k++) m[k] = median3(raw[b - 1][k], c[k], raw[b + 1][k])
     return m
   })
-  return { at, cuts: out }
+  // a band leaves the global cuts only when its edges sit on its cuts by a margin (else it is noise)
+  let moved = 0
+  for (let b = 0; b < nb; b++) {
+    const e = edgeSignal(prof[b])
+    if (capture(e, out[b]) > (1 + BAND_MARGIN) * capture(e, cuts)) moved++
+    else out[b] = Float64Array.from(cuts)
+  }
+  return { at, cuts: out, moved }
+}
+
+/**
+ * Anti-octave evidence (D-drift): edge mass at the midpoints of interior cells over the mass at their cuts,
+ * on the fine band profiles at each band's own (warped) cuts; peaks within +-max(1, 0.1 p), noise-corrected by the
+ * mean peak at the quarter points: max(0, M - Q) / (C - Q). Near 0 when the cells are real (flat inside),
+ * comparable to 1 when the lattice is twice the cell.
+ */
+function midRatio(fine: Float64Array[], otherLen: number, cuts: Numbers, warp: WarpAxis | null, p: number) {
+  const r = Math.max(1, 0.1 * p), n = cuts.length - 1
+  let C = 0, M = 0, Q = 0
+  const peak = (F: Float64Array, c: number) => {
+    let m = 0
+    for (let i = Math.max(1, Math.ceil(c - r)); i <= Math.min(F.length - 2, Math.floor(c + r)); i++) if (F[i] > m) m = F[i]
+    return m
+  }
+  for (let f = 0; f < FINE; f++) {
+    const F = fine[f], t = ((f + 0.5) * otherLen) / FINE
+    for (let k = 1; k < n - 1; k++) {
+      const a = warp ? warpCut(warp, k, t) : cuts[k], b = warp ? warpCut(warp, k + 1, t) : cuts[k + 1]
+      C += peak(F, a); M += peak(F, (a + b) / 2); Q += (peak(F, 0.75 * a + 0.25 * b) + peak(F, 0.25 * a + 0.75 * b)) / 2
+    }
+  }
+  return C > Q ? Math.max(0, M - Q) / (C - Q) : 0
 }
 
 /** Cut k of a warped axis at other-axis coordinate t: linear between band centres, clamped at the ends. */
@@ -1150,6 +1195,12 @@ export function warpCut(wa: WarpAxis, k: number, t: number) {
   while (b < n - 2 && t > at[b + 1]) b++
   const u = (t - at[b]) / (at[b + 1] - at[b])
   return wa.cuts[b][k] + (wa.cuts[b + 1][k] - wa.cuts[b][k]) * u
+}
+
+/** A drift axis: anchoredCuts on the given anchors (their count is kept) and the evidence classify() reads. */
+function driftAxis(A: AxisSetup, p: number, anchors: Numbers) {
+  const cuts = anchoredCuts(A.e, A.len, anchors, p, 1)
+  return { period: p, phase: cuts.length > 2 ? cuts[1] % p : 0, cuts: Float64Array.from(cuts), count: cuts.length - 1, elastic: true, prominence: linePeak(A.sp, 1 / p) / Math.max(1e-12, A.med), coherence: coherence(A.x, cuts), support: edgeSupport(A, cuts, p), agreement: agreement(A.bands, A.len, p) }
 }
 
 /**
@@ -1164,14 +1215,27 @@ function driftGrid(img: Image, pr: EdgeProfile, axes: AxisSetup[], mask: Uint8Ar
   const LX = lineAcf(pr, mask, 0, Math.min(W - 1, 768)), LY = lineAcf(pr, mask, 1, Math.min(H - 1, 768)), ax = LX.a, ay = LY.a
   const per = driftPeriod(ax, ay, Math.min(W / 4, 128), Math.min(H / 4, 128))
   if (!per) { ev.push('drift: no periodic edge autocorrelation'); return null }
-  const [X, Y] = axes.map((A, a) => {
-    const q = a ? per.y : per.x, p = Math.abs(spectral[a] / q - 1) <= DRIFT_AGREE ? spectral[a] : q, cuts = anchoredCuts(A.e, A.len, regularCuts(A.len, p, phaseOf(A.e, A.len, p)), p, 1)
-    return { period: p, phase: cuts.length > 2 ? cuts[1] % p : 0, cuts: Float64Array.from(cuts), count: cuts.length - 1, elastic: true, prominence: linePeak(A.sp, 1 / p) / Math.max(1e-12, A.med), coherence: coherence(A.x, cuts), support: edgeSupport(A, cuts, p), agreement: agreement(A.bands, A.len, p) }
-  })
-  const share = [acfContrast(ax, per.x).share, acfContrast(ay, per.y).share]
-  const wx = bandCuts(pr.fx, W, H, X.cuts, X.period, Y.period), wy = bandCuts(pr.fy, H, W, Y.cuts, Y.period, X.period)
-  ev.push(`drift: autocorrelation cell ${f2(per.q)} (joint score ${f2(per.score)}) -> x ${f2(per.x)} y ${f2(per.y)}, cuts at x ${f2(X.period)} y ${f2(Y.period)}, contrast share x ${f2(share[0])} y ${f2(share[1])}, edges per line x ${f2(LX.events)} y ${f2(LY.events)}, ${X.count}x${Y.count} cells, bands x ${wx ? wx.at.length : 0} y ${wy ? wy.at.length : 0}`)
-  return { X, Y, share, events: [LX.events, LY.events], score: per.score, warp: wx && wy ? { x: wx, y: wy } : null }
+  const build = (qx: number, qy: number) => {
+    const [X, Y] = axes.map((A, a) => {
+      const q = a ? qy : qx, p = Math.abs(spectral[a] / q - 1) <= DRIFT_AGREE ? spectral[a] : q
+      return driftAxis(A, p, regularCuts(A.len, p, phaseOf(A.e, A.len, p)))
+    })
+    const wx = bandCuts(pr.fx, W, H, X.cuts, X.period, Y.period), wy = bandCuts(pr.fy, H, W, Y.cuts, Y.period, X.period)
+    return { X, Y, wx, wy, mid: (midRatio(pr.fx, H, X.cuts, wx, X.period) + midRatio(pr.fy, W, Y.cuts, wy, Y.period)) / 2 }
+  }
+  let qx = per.x, qy = per.y, L = build(qx, qy)
+  // anti-octave: edge mass at the cells' midpoints above the quarter-point floor means the lattice is twice the cell
+  const mid0 = L.mid
+  if (L.mid >= DRIFT_OCTAVE) {
+    // with no room for the half cell the lattice contradicts itself
+    if (Math.min(qx, qy) / 2 < per.qmin) { ev.push(`drift: midpoint excess ${f2(L.mid)} >= ${DRIFT_OCTAVE} at cell ${f2(per.q)}, and the half cell is below ${f2(per.qmin)}: no lattice`); return null }
+    qx /= 2; qy /= 2; L = build(qx, qy)
+  }
+  const { X, Y, wx, wy } = L
+  const share = [acfContrast(ax, qx).share, acfContrast(ay, qy).share]
+  const strength = [acfContrast(ax, qx).s / Math.max(1e-12, ax[0]), acfContrast(ay, qy).s / Math.max(1e-12, ay[0])]
+  ev.push(`drift: autocorrelation cell ${f2(per.q)} (joint score ${f2(per.score)}), -> x ${f2(per.x)} y ${f2(per.y)}, midpoint excess ${f2(mid0)}${qx !== per.x ? ` >= ${DRIFT_OCTAVE}: halved` : ''}, cuts at x ${f2(X.period)} y ${f2(Y.period)}, contrast share x ${f2(share[0])} y ${f2(share[1])}, strength x ${strength[0].toFixed(3)} y ${strength[1].toFixed(3)}, edge support x ${X.support == null ? '-' : f2(X.support)} y ${Y.support == null ? '-' : f2(Y.support)}, edges per line x ${f2(LX.events)} y ${f2(LY.events)}, ${X.count}x${Y.count} cells, bands x ${wx ? wx.at.length : 0} y ${wy ? wy.at.length : 0} (off the global cuts x ${wx ? wx.moved : 0} y ${wy ? wy.moved : 0})`)
+  return { X, Y, share, strength, events: [LX.events, LY.events], score: per.score, warp: wx && wy ? { x: wx, y: wy } : null }
 }
 
 /**
@@ -1182,12 +1246,12 @@ function driftGrid(img: Image, pr: EdgeProfile, axes: AxisSetup[], mask: Uint8Ar
  * axes (real images >= 7.8; a few sparks on a masked checker 0.3-1.0, too little evidence for a lattice).
  * Confidence = min share x (1 - purity).
  */
-const DRIFT_SHARE = 0.15, DRIFT_PURITY = 0.3, DRIFT_STEP = 0.5, DRIFT_EVENTS = 2
+const DRIFT_SHARE = 0.15, DRIFT_PURITY = 0.3, DRIFT_STEP = 0.5, DRIFT_EVENTS = 2, DRIFT_STRENGTH = 0.008
 function driftAccepted(pr: EdgeProfile, D: NonNullable<ReturnType<typeof driftGrid>>, ev: string[]) {
   const { ratio, step } = purity(pr, D.X.cuts, D.Y.cuts), share = Math.min(D.share[0], D.share[1])
   const events = Math.min(D.events[0], D.events[1])
-  const ok = share >= DRIFT_SHARE && ratio < DRIFT_PURITY && step < DRIFT_STEP && Math.min(D.X.count, D.Y.count) >= 8 && events >= DRIFT_EVENTS
-  ev.push(`drift: ${ok ? 'accepted' : 'rejected'} (min contrast share ${f2(share)} >= ${DRIFT_SHARE}, purity ${f2(ratio)} < ${DRIFT_PURITY}, step ${f2(step)} < ${DRIFT_STEP}, ${D.X.count}x${D.Y.count} >= 8 cells, ${f2(events)} >= ${DRIFT_EVENTS} edges per line)`)
+  const ok = share >= DRIFT_SHARE && ratio < DRIFT_PURITY && step < DRIFT_STEP && Math.min(D.X.count, D.Y.count) >= 8 && events >= DRIFT_EVENTS && Math.min(D.strength[0], D.strength[1]) >= DRIFT_STRENGTH
+  ev.push(`drift: ${ok ? 'accepted' : 'rejected'} (min contrast share ${f2(share)} >= ${DRIFT_SHARE}, purity ${f2(ratio)} < ${DRIFT_PURITY}, step ${f2(step)} < ${DRIFT_STEP}, ${D.X.count}x${D.Y.count} >= 8 cells, ${f2(events)} >= ${DRIFT_EVENTS} edges per line, strength ${Math.min(D.strength[0], D.strength[1]).toFixed(3)} >= ${DRIFT_STRENGTH})`)
   return ok ? { confidence: Math.round(share * Math.max(0, 1 - ratio) * 1000) / 1000 } : null
 }
 

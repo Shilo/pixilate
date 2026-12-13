@@ -523,6 +523,11 @@ function run(A: Analysis, o: NormalizedOptions) {
     }
     basis = [box[2] - box[0], box[3] - box[1]]
     geo = fitBox(basis[0], basis[1], Tx, Ty, o.fit)
+    // D-drift: under Trim the request sizes the trimmed basis; a drift lattice serves it only 1:1, else the spectral reading
+    if (grid.base && (geo.fw !== basis[0] || geo.fh !== basis[1])) {
+      const ev = [...grid.base.evidence, `drift: the requested trimmed ${geo.fw}x${geo.fh} is not the drift lattice's ${basis[0]}x${basis[1]}; the spectral reading stays`]
+      return run({ ...A, grid: { ...grid.base, evidence: ev }, memo: new Map() }, o)
+    }
     if (geo.crop) box = [box[0] + geo.crop[0], box[1] + geo.crop[1], box[0] + geo.crop[2], box[1] + geo.crop[3]]
     let src = img, cells: Cells | null = null, m = wm, gmask = mask // cells: the crop's or a relock's; else native()
     if (box[0] || box[1] || box[2] < N0 || box[3] < M0) {
@@ -536,8 +541,9 @@ function run(A: Analysis, o: NormalizedOptions) {
     // nx x ny lattice on src (keyed by the cell box src was cropped to) and its sample
     const at = (nx: number, ny: number) => `${box} ${nx}x${ny}`
     const lock = (nx: number, ny: number) => {
-      const L = memo('lock ' + at(nx, ny), () => src === img && grid.profile === 'aligned' && nx === N0 && ny === M0
-        ? grid : lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null, drift: !!grid.warp }))
+      // D-drift: a drifting lattice (or its crop) at its own count is not solved again
+      const L = memo('lock ' + at(nx, ny), () => src === img && grid.profile === 'aligned' && nx === N0 && ny === M0 ? grid
+        : g.warp && nx === g.x.count && ny === g.y.count ? g : lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null }))
       lap('grid')
       return L
     }
