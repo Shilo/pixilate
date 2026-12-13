@@ -1,0 +1,112 @@
+import { it, expect } from 'vitest'
+import { detectGrid, lockGrid } from '../src/lib/core/grid.ts'
+import { sampleCells, cellRanges } from '../src/lib/core/sample.ts'
+import { convert } from '../src/lib/core/pipeline.ts'
+import { srgbToOklab } from '../src/lib/core/color.ts'
+
+// D78: a drifting AI-style lattice. N x M logical cells of size c whose cut phase slides across the other
+// axis (x cuts shift by +-slip c from top to bottom, y cuts from left to right: a shear no single set of
+// global cuts follows), 3 x 3 box-blurred edges and small deterministic noise. Truth: the logical cells.
+function prng(seed) {
+  let a = seed | 0
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+const PALETTE = [[24, 20, 37], [190, 38, 51], [235, 137, 49], [247, 226, 107], [68, 137, 26], [49, 162, 242], [178, 220, 239], [255, 255, 255]]
+function drifting(seed, { N = 40, M = 40, c = 11.3, slip = 0.45, margin = 0 } = {}) {
+  const r = prng(seed), logical = new Int32Array(N * M).fill(-1)
+  for (let j = margin; j < M - margin; j++) for (let i = margin; i < N - margin; i++) logical[j * N + i] = 0
+  for (let k = 0; k < 60; k++) { // random palette rectangles of 1-6 cells
+    const w = 1 + Math.floor(r() * 6), h = 1 + Math.floor(r() * 6), x0 = margin + Math.floor(r() * (N - 2 * margin - w)), y0 = margin + Math.floor(r() * (M - 2 * margin - h)), col = 1 + Math.floor(r() * (PALETTE.length - 1))
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) logical[y * N + x] = col
+  }
+  const W = Math.round(N * c), H = Math.round(M * c), raw = new Float64Array(W * H * 4)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sx = slip * c * ((2 * (y + 0.5)) / H - 1), sy = slip * c * ((2 * (x + 0.5)) / W - 1)
+    const i = Math.min(N - 1, Math.max(0, Math.floor((x + 0.5 - sx) / c))), j = Math.min(M - 1, Math.max(0, Math.floor((y + 0.5 - sy) / c)))
+    const k = logical[j * N + i], o = (y * W + x) * 4
+    if (k >= 0) { raw[o] = PALETTE[k][0]; raw[o + 1] = PALETTE[k][1]; raw[o + 2] = PALETTE[k][2]; raw[o + 3] = 255 }
+  }
+  const data = new Uint8ClampedArray(W * H * 4)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const o = (y * W + x) * 4, acc = [0, 0, 0, 0]
+    let n = 0
+    for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) {
+      const yy = Math.min(H - 1, Math.max(0, y + v)), xx = Math.min(W - 1, Math.max(0, x + u)), q = (yy * W + xx) * 4, a = raw[q + 3]
+      for (let ch = 0; ch < 3; ch++) acc[ch] += raw[q + ch] * a
+      acc[3] += a; n++
+    }
+    const a = acc[3] / n, noise = Math.floor(r() * 7) - 3
+    data[o + 3] = a < 128 ? 0 : 255
+    for (let ch = 0; ch < 3; ch++) data[o + ch] = acc[3] > 0 ? acc[ch] / acc[3] + noise : 0
+  }
+  return { img: { width: W, height: H, data }, logical, N, M }
+}
+
+/** Share of logical cells whose sampled colour is within 0.08 OKLab of the truth colour (opaque cells only). */
+function match(cells, logical) {
+  const t = new Float64Array(3)
+  let ok = 0, n = 0
+  for (let p = 0; p < logical.length; p++) {
+    if (logical[p] < 0) continue
+    n++
+    if (!cells.alpha[p]) continue
+    srgbToOklab(...PALETTE[logical[p]], t, 0)
+    const dl = cells.lab[3 * p] - t[0], da = cells.lab[3 * p + 1] - t[1], db = cells.lab[3 * p + 2] - t[2]
+    if (dl * dl + da * da + db * db < 0.08 * 0.08) ok++
+  }
+  return ok / n
+}
+
+it('D78: recovers a sheared AI lattice the global spectral gates miss, with band-local cuts', () => {
+  for (const seed of [1, 2, 3]) {
+    const { img, logical, N, M } = drifting(seed)
+    const g = detectGrid(img)
+    expect(g.class).toBe('grid')
+    expect(g.evidence.some((e) => e.startsWith('drift: accepted'))).toBe(true)
+    expect(Math.abs(g.x.count - N)).toBeLessThanOrEqual(1)
+    expect(Math.abs(g.y.count - M)).toBeLessThanOrEqual(1)
+    expect(g.warp).toBeTruthy()
+    // on the true count, band-local cuts sample the logical cells better than the same lattice without them
+    const L = lockGrid(img, N, M, { drift: true })
+    expect(L.warp).toBeTruthy()
+    const warped = match(sampleCells(img, L), logical), flat = match(sampleCells(img, { ...L, warp: null }), logical)
+    expect(warped).toBeGreaterThanOrEqual(0.99)
+    expect(warped).toBeGreaterThan(flat)
+  }
+})
+
+it('D78: drift detection is deterministic (identical cuts and band cuts on a repeat run)', () => {
+  const { img } = drifting(4)
+  const pack = (g) => JSON.stringify({ x: Array.from(g.x.cuts), y: Array.from(g.y.cuts), wx: g.warp.x.cuts.map((c) => Array.from(c)), wy: g.warp.y.cuts.map((c) => Array.from(c)), at: Array.from(g.warp.x.at) })
+  expect(pack(detectGrid(img))).toBe(pack(detectGrid(img)))
+})
+
+it('D78: a warp whose bands all equal the global cuts samples exactly like the separable lattice', () => {
+  const { img } = drifting(5)
+  const g = detectGrid(img)
+  const flat = { ...g, warp: { x: { at: g.warp.x.at, cuts: g.warp.x.cuts.map(() => g.x.cuts) }, y: { at: g.warp.y.at, cuts: g.warp.y.cuts.map(() => g.y.cuts) } } }
+  expect(Array.from(cellRanges(flat, img.width, img.height))).toEqual(Array.from(cellRanges({ ...g, warp: null }, img.width, img.height)))
+})
+
+it('D78: Trim crops the band-local cuts with the lattice (exact size, deterministic)', () => {
+  const { img, N, M } = drifting(6, { margin: 6, slip: 0.8 })
+  const a = convert(img, { targetW: N - 12, targetH: M - 12, trim: true }), b = convert(img, { targetW: N - 12, targetH: M - 12, trim: true })
+  expect(a.report.route).toBe("grid")
+  expect(a.report.grid.warp).toBeTruthy()
+  expect([a.image.width, a.image.height]).toEqual([N - 12, M - 12])
+  expect(Buffer.from(a.image.data).equals(Buffer.from(b.image.data))).toBe(true)
+})
+
+it('D78: few edges on a flat field are no lattice evidence (rejected below 2 edges per line)', () => {
+  const W = 400, H = 400, data = new Uint8ClampedArray(W * H * 4)
+  for (let p = 0; p < W * H; p++) data.set([200, 190, 180, 255], p * 4)
+  for (const [x0, y0] of [[60, 80], [260, 300], [150, 200]]) for (let y = y0; y < y0 + 11; y++) for (let x = x0; x < x0 + 11; x++) data.set([30, 30, 60, 255], (y * W + x) * 4)
+  const g = detectGrid({ width: W, height: H, data })
+  expect(g.class).not.toBe('grid')
+  expect(g.warp ?? null).toBe(null)
+})

@@ -1,5 +1,5 @@
 import { repair } from './stroke.ts'
-import type { Image, Options, Grid, Axis, Cells, Indexed, Kernel, Pair, Box, Numbers } from './types.ts'
+import type { Image, Options, Grid, Axis, Cells, Indexed, Kernel, Pair, Box, Numbers, WarpAxis } from './types.ts'
 import type { EdgeState } from './grid.ts'
 interface NormalizedBackground { mode: 'auto' | 'key'; key?: [number, number, number]; tolerance?: number; connectivity: 4 | 8 }
 interface NormalizedOptions extends Omit<Options, 'trim' | 'palette' | 'background' | 'targetW' | 'targetH'> {
@@ -26,7 +26,7 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.12', constants: 42 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.0', constants: 43 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/3' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -276,6 +276,12 @@ function cropTo(img: Image, grid: Grid, cells: Cells, wm: Uint8Array | null, gma
     cuts[0] = 0; cuts[cuts.length - 1] = len
     return { ...a, cuts, count: i1 - i0 }
   }
+  // D78: band-local cuts follow the crop (cut indices sliced, both coordinates shifted)
+  const subWarp = (w: WarpAxis, i0: number, i1: number, off: number, len: number, offAt: number) => ({
+    at: Float64Array.from(w.at, (t) => t - offAt),
+    cuts: w.cuts.map((c) => { const s = Float64Array.from(c.subarray(i0, i1 + 1), (v) => Math.min(len, Math.max(0, v - off))); s[0] = 0; s[s.length - 1] = len; return s }),
+  })
+  const warp = grid.warp ? { x: subWarp(grid.warp.x, box.x0, box.x1, px0, cw, py0), y: subWarp(grid.warp.y, box.y0, box.y1, py0, ch, px0) } : null
   const bw = box.x1 - box.x0, bh = box.y1 - box.y0, n = bw * bh
   const c: Cells = { w: bw, h: bh, lab: new Float32Array(n * 3), alpha: new Uint8Array(n), dominance: new Float32Array(n) }
   for (const k of ['masked', 'pure'] as const) if (cells[k]) c[k] = new Uint8Array(n)
@@ -288,7 +294,7 @@ function cropTo(img: Image, grid: Grid, cells: Cells, wm: Uint8Array | null, gma
   }
   return {
     src, cells: c, wm: cropMask(wm), gmask: cropMask(gmask), off: [px0, py0],
-    g: { ...grid, x: sub(grid.x, box.x0, box.x1, px0, cw), y: sub(grid.y, box.y0, box.y1, py0, ch) },
+    g: { ...grid, x: sub(grid.x, box.x0, box.x1, px0, cw), y: sub(grid.y, box.y0, box.y1, py0, ch), warp },
   }
 }
 
@@ -312,6 +318,9 @@ function gridReport(grid: Grid, g: Grid, off: number[]) {
     class: grid.class, confidence: grid.confidence, native: [g.x.count, g.y.count], nativeFull: [grid.x.count, grid.y.count],
     period: [r2(g.x.period), r2(g.y.period)], phase: [r2(g.x.phase), r2(g.y.phase)], elastic: [g.x.elastic, g.y.elastic], countDP: [!!g.x.countDP, !!g.y.countDP],
     cuts: { x: Array.from(g.x.cuts, (c) => r2(c + off[0])), y: Array.from(g.y.cuts, (c) => r2(c + off[1])) }, // original source px
+    // D78: band-local cuts of a drifting lattice (x cuts per row band centred at `at`, and y per column band), source px
+    warp: g.warp ? { x: { at: Array.from(g.warp.x.at, (t) => r2(t + off[1])), cuts: g.warp.x.cuts.map((c) => Array.from(c, (v) => r2(v + off[0]))) },
+      y: { at: Array.from(g.warp.y.at, (t) => r2(t + off[0])), cuts: g.warp.y.cuts.map((c) => Array.from(c, (v) => r2(v + off[1]))) } } : null,
     evidence: g.evidence === grid.evidence ? grid.evidence : [...grid.evidence, ...g.evidence],
     candidates: grid.candidates ?? null, ambiguous: grid.ambiguous ?? null, alternatives: grid.alternatives ?? null, suggestedSize: suggestedSizeOf(grid),
   }
@@ -485,7 +494,7 @@ function run(A: Analysis, o: NormalizedOptions) {
     // nx x ny lattice on src (keyed by the cell box src was cropped to) and its sample
     const at = (nx: number, ny: number) => `${box} ${nx}x${ny}`
     const lock = (nx: number, ny: number) => {
-      const L = memo('lock ' + at(nx, ny), () => lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null }))
+      const L = memo('lock ' + at(nx, ny), () => lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null, drift: !!grid.warp }))
       lap('grid')
       return L
     }
