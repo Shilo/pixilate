@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.14.12 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
+Engine 0.14.13 · Clean profile `ai-sprite-crisp/4` · December 13, 2026
 
 ## Which style should I use?
 
@@ -60,6 +60,8 @@ The pipeline can use native cells, lock a nearby grid to the target, enlarge by 
 
 Clean applies [indexed cleanup](../prototype/src/lib/core/cleanup.ts) to grid recovery or, without a grid, to raster conversion. It evaluates isolated colors, pinholes, small islands and staircase corners. Strong source evidence and texture checks protect some intentional details. An isolated eye or highlight can still resemble noise.
 
+**Large continuous-tone reductions.** For the opaque images described under Smooth, Clean limits its automatic palette to 24 colors. A supplied palette or color count takes precedence. When replacing an isolated shade, Clean minimizes squared toe-OKLab distance divided by the number of neighbors of that color. The orphan pass reads earlier replacements in row order so neighbors can pair up. This can favor the top or left side of a texture. The grid route keeps its existing cleanup.
+
 **Letter corners.** Clean can remove a corner that looks like an extra pixel on a staircase. It now leaves the corner in place if the neighboring diagonal space has ink on all four sides, the inside matches the background just outside both arms, and one straight stroke extends beyond that space. This protects the stem of a tiny B without needing to recognize text. It cannot reconstruct letters already lost during resizing.
 
 **Transparent openings.** Clean normally fills an isolated transparent cell surrounded by one color. When both dimensions shrink at least 2× from an exact grid with the intact automatic palette and background removal off, it checks the source first. Every native cell touched by the opening must be transparent and the complete one-cell rim must match the surrounding color. This protects a [handle opening](../prototype/test/opening.test.js) while still cleaning a partly covered pinhole. Irregular openings and multicolored rims can still be lost.
@@ -78,6 +80,8 @@ This conservative rule can leave a missing bar inside a closed frame. Even one n
 ### 5. Smooth
 
 `resampleToTarget` in [resample.ts](../prototype/src/lib/core/resample.ts) area-samples premultiplied linear-light colors at four times the fitted width and height. An alpha-weighted Kuwahara filter favors low-variance regions. For each output cell, a [PixelOE](https://github.com/KohakuBlueleaf/PixelOE) contrast rule can favor a light or dark extreme. Otherwise the selector chooses the sample closest to the center-weighted perceptual mean. On thin light or dark ridges it uses an extreme from the unfiltered samples to keep contrast. Palette selection and binary alpha produce the final pixels.
+
+**Large continuous-tone reductions.** With no detected grid, trim or background removal, a reduction of at least 6× on both axes can temper extreme highlights and shadows. The fitted source must be fully opaque and contain more than 256 RGB colors spanning more than 64 groups when keeping the top four bits of each channel. Smooth averages the selected color equally with the OKLab mean of the sixteen unfiltered area samples. Paired detail recovery still runs afterward. This also affects Faithful’s raster fallback and Clean’s starting colors. It can soften outlines and reduce sparkle. See the [raster evaluation](reviews/raster-styles.md).
 
 **Paired dark details.** At reductions of 4× or greater on both axes, the raster path checks for a pair of small dark marks the ordinary selection missed. Each needs a consistent dark center inside an almost opaque, lighter ring. The two centers must have similar colors and lie on the same row, two to six output pixels apart. A nearby third mark can veto the pair even if it is too faint to restore. Each restored cell takes the lightest center sample from its own source region before palette selection. This rule also applies when other styles use the raster path. It recognizes geometry, so it can preserve paired decorations as well as eyes. Tilted or off-center marks can still disappear. See the [paired detail tests](../prototype/test/raster-detail.test.js).
 
