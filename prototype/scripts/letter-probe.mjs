@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import os from 'node:os'
 import { convert, convertCandidates, ENGINE } from '../src/lib/core/pipeline.ts'
 
-try { os.setPriority(0, os.constants.priority.PRIORITY_BELOW_NORMAL) } catch {}
+if (import.meta.main) try { os.setPriority(0, os.constants.priority.PRIORITY_BELOW_NORMAL) } catch {}
 const started = performance.now()
 
 const INK = [34, 32, 44] // one dark lettering colour; alpha carries the shape
@@ -210,72 +210,78 @@ function score(truth, out, w, h) {
   }
 }
 
-const fmt = (v) => Math.round(v * 1000) / 1000
-const totals = {}, rows = [], hashes = [], gridClasses = {}
-let determinism = true
-for (const variant of variants) {
-  const t = totals[variant.name] = { cases: 0, passed: 0, strokes: 0, gaps: 0, holes: 0, exact: 0, recall: 0, strictRecall: 0, strictPrecision: 0, grids: {} }
-  for (const c of cases) {
-    const img = render(c, variant)
-    const r = smooth(img, c.w, c.h)
-    const s = score(c, r.mask, c.w, c.h)
-    const pass = s.recall >= 0.75 && s.precision >= 0.75 && s.present === s.comps &&
-      s.mergedPairs === 0 && s.holesOpen === s.holes
-    t.cases++; t.passed += pass; t.strokes += s.present === s.comps
-    t.gaps += s.mergedPairs === 0; t.holes += s.holesOpen === s.holes
-    t.exact += s.exact; t.recall += s.recall; t.strictRecall += s.strictRecall; t.strictPrecision += s.strictPrecision
-    t.grids[r.grid] = (t.grids[r.grid] ?? 0) + 1
-    gridClasses[r.grid] = (gridClasses[r.grid] ?? 0) + 1
-    hashes.push(createHash('sha256').update(r.image.data).digest('hex'))
-    if (variant.name === 'soft 4x' && c === cases[0]) {
-      const again = smooth(render(c, variant), c.w, c.h)
-      determinism &&= Buffer.from(again.image.data).equals(Buffer.from(r.image.data))
+export { cases, variants, render, smooth, score, labels, ink }
+
+if (import.meta.main) run()
+
+function run() {
+  const fmt = (v) => Math.round(v * 1000) / 1000
+  const totals = {}, rows = [], hashes = [], gridClasses = {}
+  let determinism = true
+  for (const variant of variants) {
+    const t = totals[variant.name] = { cases: 0, passed: 0, strokes: 0, gaps: 0, holes: 0, exact: 0, recall: 0, strictRecall: 0, strictPrecision: 0, grids: {} }
+    for (const c of cases) {
+      const img = render(c, variant)
+      const r = smooth(img, c.w, c.h)
+      const s = score(c, r.mask, c.w, c.h)
+      const pass = s.recall >= 0.75 && s.precision >= 0.75 && s.present === s.comps &&
+        s.mergedPairs === 0 && s.holesOpen === s.holes
+      t.cases++; t.passed += pass; t.strokes += s.present === s.comps
+      t.gaps += s.mergedPairs === 0; t.holes += s.holesOpen === s.holes
+      t.exact += s.exact; t.recall += s.recall; t.strictRecall += s.strictRecall; t.strictPrecision += s.strictPrecision
+      t.grids[r.grid] = (t.grids[r.grid] ?? 0) + 1
+      gridClasses[r.grid] = (gridClasses[r.grid] ?? 0) + 1
+      hashes.push(createHash('sha256').update(r.image.data).digest('hex'))
+      if (variant.name === 'soft 4x' && c === cases[0]) {
+        const again = smooth(render(c, variant), c.w, c.h)
+        determinism &&= Buffer.from(again.image.data).equals(Buffer.from(r.image.data))
+      }
+      if (!pass) rows.push({ variant: variant.name, case: c.name, kind: c.kind, recall: fmt(s.recall), strict: fmt(s.strictRecall), precision: fmt(s.strictPrecision), comps: `${s.present}/${s.comps}`, merges: s.mergedPairs, holes: `${s.holesOpen}/${s.holes}`, exact: s.exact ? 'yes' : 'no' })
     }
-    if (!pass) rows.push({ variant: variant.name, case: c.name, kind: c.kind, recall: fmt(s.recall), strict: fmt(s.strictRecall), precision: fmt(s.strictPrecision), comps: `${s.present}/${s.comps}`, merges: s.mergedPairs, holes: `${s.holesOpen}/${s.holes}`, exact: s.exact ? 'yes' : 'no' })
   }
-}
 
-// Exact controls are harness self-checks: an output equal to the truth scores perfectly,
-// and the exact source renderings must survive Smooth pixel for pixel.
-{
-  const c = cases[0], truthMask = new Uint8Array(c.w * c.h)
-  for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) truthMask[y * c.w + x] = ink(c.rows, x, y) ? 1 : 0
-  const s = score(c, truthMask, c.w, c.h)
-  assert.equal(s.recall, 1); assert.equal(s.precision, 1); assert.equal(s.mergedPairs, 0)
-  assert.equal(s.present, s.comps); assert.equal(s.holesOpen, s.holes); assert(s.exact)
-}
-// The explicit raster call above must match the app's Smooth candidate pixels.
-{
-  const c = cases[0], variant = variants.find((v) => v.name === 'soft 4x'), img = render(c, variant)
-  const direct = smooth(img, c.w, c.h).image
-  const result = convertCandidates(img, { targetW: c.w, targetH: c.h, fit: 'stretch' })
-  const styled = result.candidates.find((x) => x.id === result.alias.smooth)
-  assert(styled && Buffer.from(styled.image.data).equals(Buffer.from(direct.data)), 'Smooth style pixels differ from the raster call')
-}
-assert(determinism, 'Smooth output changed between identical runs')
+  // Exact controls are harness self-checks: an output equal to the truth scores perfectly,
+  // and the exact source renderings must survive Smooth pixel for pixel.
+  {
+    const c = cases[0], truthMask = new Uint8Array(c.w * c.h)
+    for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) truthMask[y * c.w + x] = ink(c.rows, x, y) ? 1 : 0
+    const s = score(c, truthMask, c.w, c.h)
+    assert.equal(s.recall, 1); assert.equal(s.precision, 1); assert.equal(s.mergedPairs, 0)
+    assert.equal(s.present, s.comps); assert.equal(s.holesOpen, s.holes); assert(s.exact)
+  }
+  // The explicit raster call above must match the app's Smooth candidate pixels.
+  {
+    const c = cases[0], variant = variants.find((v) => v.name === 'soft 4x'), img = render(c, variant)
+    const direct = smooth(img, c.w, c.h).image
+    const result = convertCandidates(img, { targetW: c.w, targetH: c.h, fit: 'stretch' })
+    const styled = result.candidates.find((x) => x.id === result.alias.smooth)
+    assert(styled && Buffer.from(styled.image.data).equals(Buffer.from(direct.data)), 'Smooth style pixels differ from the raster call')
+  }
+  assert(determinism, 'Smooth output changed between identical runs')
 
-const table = Object.fromEntries(Object.entries(totals).map(([name, t]) => [name, {
-  cases: t.cases,
-  passed: t.passed,
-  strokes: t.strokes,
-  gaps: t.gaps,
-  holes: t.holes,
-  exact: t.exact,
-  'recall avg': fmt(t.recall / t.cases),
-  'strict recall': fmt(t.strictRecall / t.cases),
-  'strict precision': fmt(t.strictPrecision / t.cases),
-  grids: Object.entries(t.grids).map(([k, v]) => `${k}:${v}`).join(' '),
-}]))
-const kinds = {}
-for (const c of cases) kinds[c.kind] = (kinds[c.kind] ?? 0) + 1
-console.log(`letter-probe node ${process.version}; engine ${ENGINE.version}/${ENGINE.constants}; ${cases.length} held-out glyph cases x ${variants.length} variants; Smooth = raster route, cleanup off`)
-console.log('cases by kind:', kinds)
-console.table(table)
-console.log('failed cases:', rows.length)
-for (const r of rows) console.log(`${r.variant.padEnd(11)} ${r.case.padEnd(15)} ${r.kind.padEnd(9)} recall ${r.recall} strict ${r.strict} precision ${r.precision} comps ${r.comps} merges ${r.merges} holes ${r.holes} exact ${r.exact}`)
-console.log('grid classes (all cases):', gridClasses)
-console.log('output sha256 (all runs):', createHash('sha256').update(hashes.join('')).digest('hex'))
-console.log(`elapsed ${Math.round(performance.now() - started)} ms`)
-// Printed first so a regression still leaves the comparison table; then fail the controls.
-for (const variant of variants.filter((v) => v.control))
-  assert.equal(totals[variant.name].exact, cases.length, `${variant.name} must reproduce every control exactly`)
+  const table = Object.fromEntries(Object.entries(totals).map(([name, t]) => [name, {
+    cases: t.cases,
+    passed: t.passed,
+    strokes: t.strokes,
+    gaps: t.gaps,
+    holes: t.holes,
+    exact: t.exact,
+    'recall avg': fmt(t.recall / t.cases),
+    'strict recall': fmt(t.strictRecall / t.cases),
+    'strict precision': fmt(t.strictPrecision / t.cases),
+    grids: Object.entries(t.grids).map(([k, v]) => `${k}:${v}`).join(' '),
+  }]))
+  const kinds = {}
+  for (const c of cases) kinds[c.kind] = (kinds[c.kind] ?? 0) + 1
+  console.log(`letter-probe node ${process.version}; engine ${ENGINE.version}/${ENGINE.constants}; ${cases.length} held-out glyph cases x ${variants.length} variants; Smooth = raster route, cleanup off`)
+  console.log('cases by kind:', kinds)
+  console.table(table)
+  console.log('failed cases:', rows.length)
+  for (const r of rows) console.log(`${r.variant.padEnd(11)} ${r.case.padEnd(15)} ${r.kind.padEnd(9)} recall ${r.recall} strict ${r.strict} precision ${r.precision} comps ${r.comps} merges ${r.merges} holes ${r.holes} exact ${r.exact}`)
+  console.log('grid classes (all cases):', gridClasses)
+  console.log('output sha256 (all runs):', createHash('sha256').update(hashes.join('')).digest('hex'))
+  console.log(`elapsed ${Math.round(performance.now() - started)} ms`)
+  // Printed first so a regression still leaves the comparison table; then fail the controls.
+  for (const variant of variants.filter((v) => v.control))
+    assert.equal(totals[variant.name].exact, cases.length, `${variant.name} must reproduce every control exactly`)
+}

@@ -198,6 +198,7 @@
   "desc_grid": "Mantém os pixels como foram desenhados.",
   "desc_clean": "Remove pixels soltos e ajuda a manter as linhas finas conectadas ao reduzir a pixel art.",
   "desc_smooth": "Redesenha a imagem inteira no tamanho escolhido.",
+  "reasonLost": "Este estilo preserva detalhes que desapareceriam se a imagem ficasse de uma só cor.",
   "reasonFallback": "É o estilo que o Pixilate recomenda para esta imagem.",
   "reasonIdentity": "O original já tem o tamanho que você escolheu.",
   "reasonExact": "O estilo Fiel usa a grade exata de pixels detectada nesta imagem.",

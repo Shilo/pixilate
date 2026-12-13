@@ -198,6 +198,7 @@
   "desc_grid": "Görselin piksellerini çizildikleri gibi korur.",
   "desc_clean": "Dağınık pikselleri temizler ve piksel resmini küçültürken ince çizgilerin kopmasını önlemeye yardımcı olur.",
   "desc_smooth": "Görselin tamamını seçtiğiniz boyutta yeniden çizer.",
+  "reasonLost": "Bu stil, görüntü tek renge indiğinde kaybolacak ayrıntıları korur.",
   "reasonFallback": "Pixilate bu görsel için en uygun stil olarak bunu seçti.",
   "reasonIdentity": "Orijinal görsel zaten seçtiğiniz boyutta.",
   "reasonExact": "“Aslına sadık” stili görselde bulunan piksel ızgarasını aynen kullanır.",

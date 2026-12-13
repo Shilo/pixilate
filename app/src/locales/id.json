@@ -198,6 +198,7 @@
   "desc_grid": "Mempertahankan piksel asli seperti saat digambar.",
   "desc_clean": "Menghapus piksel yang tercecer dan membantu menjaga garis tipis tetap tersambung saat gambar piksel diperkecil.",
   "desc_smooth": "Menggambar ulang seluruh karya sesuai ukuran yang Anda pilih.",
+  "reasonLost": "Gaya ini mempertahankan detail yang akan hilang jika gambar menjadi satu warna.",
   "reasonFallback": "Menurut Pixilate, gaya ini paling cocok untuk gambar Anda.",
   "reasonIdentity": "Ukuran gambar asli sudah sesuai dengan pilihan Anda.",
   "reasonExact": "Gaya Akurat mengikuti persis kisi piksel yang ditemukan pada gambar ini.",

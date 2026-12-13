@@ -198,6 +198,7 @@
   "desc_grid": "Behält die Pixel genau so bei, wie sie gezeichnet wurden.",
   "desc_clean": "Entfernt störende Einzelpixel und hilft, feine Linien beim Verkleinern von Pixelgrafiken zu erhalten.",
   "desc_smooth": "Zeichnet das ganze Bild in deiner Größe neu.",
+  "reasonLost": "Mit diesem Stil bleiben Details erhalten, die sonst in einer einzigen Farbe verschwinden würden.",
   "reasonFallback": "Dieser Stil passt laut Pixilate am besten zu deinem Bild.",
   "reasonIdentity": "Das Original hat schon die gewünschte Größe.",
   "reasonExact": "„Getreu“ übernimmt genau das Pixelraster, das im Bild erkannt wurde.",

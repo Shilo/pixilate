@@ -48,6 +48,7 @@ export function reason(rec: Pick<Recommendation, 'rule' | 'evidence'> | null, gr
     case 'exact-blocks': return t('reasonBlocks')
     case 'identity': return t('reasonIdentity')
     case 'exact': return t('reasonExact')
+    case 'lost-foreground': return t('reasonLost')
     case 'no-grid': return gridClass === 'weak' ? t('reasonWeak') : t('reasonNoGrid')
     case 'manual-grid': return t('reasonManual')
     case 'grid-failed': return t('reasonFailed')

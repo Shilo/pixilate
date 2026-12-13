@@ -198,6 +198,7 @@
   "desc_grid": "保留原作中的像素。",
   "desc_clean": "清除零散的杂点，并在缩小像素画时尽量保持细线连贯。",
   "desc_smooth": "按所选尺寸重绘整张图片。",
+  "reasonLost": "这种风格能保留图像变为单一颜色时会丢失的细节。",
   "reasonFallback": "这是 Pixilate 为这张图片推荐的最佳风格。",
   "reasonIdentity": "原图尺寸已符合要求。",
   "reasonExact": "“保真”会使用从这张图片中精确检测到的像素网格。",

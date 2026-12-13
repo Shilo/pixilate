@@ -26,7 +26,7 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.9', constants: 39 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.10', constants: 40 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/3' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -889,6 +889,17 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
     // With no detected grid, Faithful uses the engine's uncleaned raster fallback.
     const smooth = styles.find(c => c.id === 'smooth')
     if (cls === 'none' && smooth) styles.push({ ...smooth, id: 'grid' })
+    // Editor only, plain reductions. A single ink on transparency can still be a complete silhouette.
+    if (resize && o.targetW! < img.width && o.targetH! < img.height && (rule.id === 'grid' || rule.id === 'clean')) {
+      const chosen = styles.find(c => c.id === rule.id)
+      const flat = chosen?.report.output, raster = smooth?.report.output
+      if (chosen && flat?.colors === 1 && !flat.transparent && smooth && raster && !raster.transparent && (raster.colors ?? 0) > 1) {
+        // Ignore near-uniform compression noise and isolated one-pixel outliers.
+        const { n, same } = outputAgreement(chosen.image, smooth.image)
+        if (n - same >= 2)
+          rule = { id: 'smooth', rule: 'lost-foreground', evidence: `recommended smooth: ${rule.id} reduced to one solid color while smooth retained ${raster.colors} colors` }
+      }
+    }
   }
   const id = styles && alias[rule.id] ? rule.id : alias[rule.id] ?? candidates[0].id
   const rec = id === rule.id ? rule : { ...rule, id, evidence: `${rule.evidence} (identical output: ${id})` }

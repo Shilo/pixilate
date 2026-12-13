@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.14.9 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
+Engine 0.14.10 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
 
 ## Which style should I use?
 
@@ -80,11 +80,15 @@ This conservative rule can leave a missing bar inside a closed frame. Even one n
 
 Smooth can discard fine texture or simplify an intentional outline. Compare it with Faithful when a source grid seems plausible. [Content-Adaptive Image Downscaling](https://johanneskopf.de/publications/downscaling/) studies feature-aligned sampling using optimized kernels. Pixilate uses a different, deterministic sequence. See [resampling tests](../prototype/test/resample.test.js).
 
+**Related experiment.** The [adaptive downscaling review](reviews/content-adaptive-downscaling.md) compares feature-aligned sampling with the current editor on thin lines, text and color sprites. The numerical reference runs only in the research scripts.
+
 ### Shared color processing
 
 [Palette construction](../prototype/src/lib/core/palette.ts) can retain up to 256 distinct colors on qualifying exact art with Auto. Otherwise it uses variance-based box splits, weighted cluster refinement, merging and representative colors. A supplied palette constrains output colors. See [Oklab by Björn Ottosson](https://bottosson.github.io/posts/oklab/), [color math](../prototype/src/lib/core/color.ts) and the [algorithm research survey](research-spikes/algorithms/state-of-the-art.md).
 
 ## Why a style is recommended
+
+**Editor safeguard in 0.14.10.** If a plain reduction to a smaller width and height would recommend a solid, opaque image, Pixilate checks whether Smooth retains visible detail. It requires multiple opaque colors and at least two pixels outside the usual color agreement threshold. This can rescue thin lines. It can also preserve high-contrast noise. The [style study](reviews/style-validation.md) covers this tradeoff and compares all five outputs with the earlier engine.
 
 **CODE-DERIVED.** Read `buildCandidates` and `recommend` in [pipeline.ts](../prototype/src/lib/core/pipeline.ts) in that order. A manual selection stays separate from the automatic choice.
 

@@ -198,6 +198,7 @@
   "desc_grid": "Conserve les pixels de l’image tels qu’ils ont été dessinés.",
   "desc_clean": "Élimine les pixels parasites et aide à préserver la continuité des traits fins à la réduction.",
   "desc_smooth": "Redessine toute l’image à la taille choisie.",
+  "reasonLost": "Ce style préserve les détails qui disparaîtraient dans un aplat de couleur.",
   "reasonFallback": "C’est le style que Pixilate juge le plus adapté à cette image.",
   "reasonIdentity": "L’original a déjà la taille souhaitée.",
   "reasonExact": "Le style « Fidèle » utilise la grille de pixels exacte détectée dans cette image.",

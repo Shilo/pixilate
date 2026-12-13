@@ -198,6 +198,7 @@
   "desc_grid": "Keeps the picture's own pixels, as drawn.",
   "desc_clean": "Removes stray pixels and helps keep thin lines connected when shrinking pixel art.",
   "desc_smooth": "Redraws the whole picture at your size.",
+  "reasonLost": "Smooth keeps details that would otherwise disappear into a single color.",
   "reasonFallback": "Pixilate's best match for this image.",
   "reasonIdentity": "The original already matches your size.",
   "reasonExact": "Faithful uses the exact pixel grid found in this image.",
