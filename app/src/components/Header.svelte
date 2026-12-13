@@ -193,6 +193,42 @@
   .language { position: relative; }
   .language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
   .language:has(:focus-visible) { outline: 3px solid var(--ring); outline-offset: 2px; }
+  .icon-btn.language:has(select:open) { background: var(--accent-bg); color: var(--ring); }
+  .language option { color: var(--gl-color-text); background: var(--floating); }
+  /* Keep native keyboard navigation, typeahead and the system picker on older browsers. */
+  @supports (appearance: base-select) and selector(::picker(select)) {
+    .language select, .language select::picker(select) { appearance: base-select; }
+    .language select {
+      opacity: 1; border: 0; padding: 0; outline: none; background: transparent;
+      color: transparent; font-size: 0; min-inline-size: 0;
+    }
+    .language select::picker-icon { display: none; }
+    .language select::picker(select) {
+      position: fixed; position-area: none; position-try-fallbacks: none;
+      inset: calc(var(--head-h) - 3px) 12px auto auto;
+      right: max(12px, anchor(right)); margin: 0; padding: 7px;
+      width: min(320px, 100vw - 24px); max-height: calc(100dvh - var(--head-h) - 14px);
+      overflow: auto; overscroll-behavior: contain; scroll-padding: 7px;
+      background: var(--floating); color: var(--gl-color-text); box-shadow: var(--menu-shadow);
+      border: 1px solid var(--gl-border-medium); border-radius: 14px;
+      font: 400 .875rem/1.35 var(--gl-font-family);
+    }
+    .language option {
+      display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 38px;
+      white-space: normal; overflow-wrap: anywhere; cursor: pointer; border-radius: 8px;
+      font: inherit; background: transparent;
+    }
+    .language option::checkmark { order: 1; margin-inline-start: auto; font-weight: 700; }
+    @media (hover: hover) { .language option:hover { background: var(--hover); } }
+    .language option:checked { background: var(--accent-bg); color: var(--ring); font-weight: 600; }
+    .language option:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+    .language option:first-child { margin-bottom: 6px; }
+    .compact-utils select::picker(select) {
+      inset: 0; margin: auto; max-height: calc(100dvh - 32px); height: fit-content;
+      box-shadow: var(--menu-shadow), 0 0 0 100vmax #0005;
+    }
+    @media (any-pointer: coarse) { .language option { min-height: 44px; } }
+  }
   .utils .language-error {
     position: fixed; top: var(--head-h); right: 16px; z-index: 2; max-width: min(320px, 100vw - 32px);
     border: 1px solid var(--gl-border-medium); border-radius: 12px; padding: 12px;
