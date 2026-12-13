@@ -1018,6 +1018,33 @@ function positionedAxis(energy: Float64Array, count: number, detected: Axis) {
   return axis
 }
 
+/** Pixels at least half opaque whose centres lie in [from, to) along one axis. */
+function inkBetween(img: Image, vertical: boolean, from: number, to: number) {
+  const { width, height, data } = img
+  const len = vertical ? height : width, across = vertical ? width : height
+  const a = Math.max(0, Math.floor(from - 0.5) + 1), b = Math.min(len, Math.ceil(to - 0.5))
+  let ink = 0
+  for (let line = 0; line < across; line++) {
+    for (let i = a; i < b; i++) if (data[(vertical ? i * width + line : line * width + i) * 4 + 3] >= 128) ink++
+  }
+  return ink
+}
+
+/**
+ * Whole-cell registration guard for transparent art. Offsets f and f - 1 or f + 1 share every
+ * seam. The nearest offset implies that the art ends |f| cells before the canvas edge: before the
+ * first seam for f > 0, after the last seam for f < 0. Ink in that strip means the art may sit one
+ * cell further along, which would move every output pixel by one cell, so the fallback declines.
+ * Choosing the farther offset instead is unsafe: elastic drift can also push ink into the strip.
+ * Opaque art carries no such cue.
+ */
+function strayInk(img: Image, vertical: boolean, axis: Axis, count: number) {
+  const len = vertical ? img.height : img.width, p = len / count, f = axis.cuts[1] / p - 1
+  if (!f) return false
+  const ink = f > 0 ? inkBetween(img, vertical, 0, f * p) : inkBetween(img, vertical, len + f * p, len)
+  return ink >= Math.max(2, p)
+}
+
 /** Recover a requested lattice only when both axes have independent phase evidence. */
 export function alignRequestedGrid(img: Image, grid: Grid, w: number, h: number): Grid | null {
   const px = img.width / w, py = img.height / h
@@ -1027,6 +1054,9 @@ export function alignRequestedGrid(img: Image, grid: Grid, w: number, h: number)
   const x = positionedAxis(phaseEnergy(img, false), w, grid.x)
   const y = positionedAxis(phaseEnergy(img, true), h, grid.y)
   if (!x || !y || (!x.phase && !y.phase)) return null
+  let transparent = false
+  for (let i = 3; i < img.data.length && !transparent; i += 4) transparent = img.data[i] < 128
+  if (transparent && (strayInk(img, false, x, w) || strayInk(img, true, y, h))) return null
   const suggestedSize = grid.suggestedSize === undefined && grid.class === 'weak'
     ? [grid.x.count, grid.y.count] as Pair : grid.suggestedSize ?? null
   return { ...grid, x, y, class: 'weak', profile: 'aligned', suggestedSize,

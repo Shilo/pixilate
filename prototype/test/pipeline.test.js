@@ -30,6 +30,15 @@ it.each([false, true])('Faithful and Clean preserve a displaced letter (opaque %
   }
 })
 
+it.each([[[0.62, 0]], [[0, -0.64]], [[0.65, 0.63]]])('declines when transparent art sits beyond half a cell (%j)', (phase) => {
+  // Offset 0.62 shares its seams with -0.38. Ink where the nearer reading needs empty canvas
+  // means the whole-cell registration is uncertain, so the detector's original choice stays.
+  const glyph = letterCases.find((c) => c.name === 'HELLO')
+  const img = render(glyph, { scale: 4, sigma: 0, phase })
+  const { analysis } = editorCandidates(img, { targetW: glyph.w, targetH: glyph.h })
+  expect(analysis.grid.evidence).not.toContain('requested grid: phase aligned by alpha and OKLab edges')
+})
+
 it('keeps the original grid choice for a displacement near half a cell', () => {
   const glyph = letterCases.find((c) => c.name === 'H stroke')
   const img = render(glyph, { scale: 3, sigma: 0.48, phase: [0.58, 0.25] })
