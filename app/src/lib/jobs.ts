@@ -59,7 +59,17 @@ export function createJobs() {
           candidates.push(c)
           transfer.push(c.rgba.buffer, c.png.buffer)
         }
-        return post({ type: 'result', jobId, candidates, recommended: res.recommended, recommendation: res.recommendation, alias: res.alias, analysis: res.analysis, failed: res.failed }, transfer)
+        // D76/D78: with a limit, also send the source-size limited Original, shown if the size is later cleared.
+        const colors = msg.opts.colors ?? 'auto'
+        let limitedOriginal: Candidate | undefined
+        if (colors !== 'auto') {
+          limitedOriginal = candidates.find(c => c.id === 'original' && c.width === img.width && c.height === img.height)
+          if (!limitedOriginal) {
+            limitedOriginal = await pack(originalStyle(img, { ...meta, colors }))
+            transfer.push(limitedOriginal.rgba.buffer, limitedOriginal.png.buffer)
+          }
+        }
+        return post({ type: 'result', jobId, candidates, limitedOriginal, recommended: res.recommended, recommendation: res.recommendation, alias: res.alias, analysis: res.analysis, failed: res.failed }, transfer)
       }
       if (type === 'export') {
         const { rgba, width, height, scale } = msg

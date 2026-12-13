@@ -251,7 +251,7 @@
   function onResult(m: ResultReply) {
     stopBusy()
     const previous = cand
-    const limitedOriginal = m.candidates.find(c => c.id === 'original' && c.report.output.colorsAllowed != null && c.width === info!.width && c.height === info!.height)
+    const { limitedOriginal } = m
     if (limitedOriginal || info!.limitedOriginal) info = { ...info!, limitedOriginal }
     result = { ...m, settings: pending! }
     error = null

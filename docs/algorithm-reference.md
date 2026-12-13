@@ -18,11 +18,11 @@ The [picker and keyboard shortcuts](../app/src/lib/copy.ts) follow a fixed compa
 
 ## What the engine does
 
-**CODE-DERIVED** from the [conversion pipeline](../prototype/src/lib/core/pipeline.ts). All work runs locally. [Decoding](../prototype/src/lib/decode.ts) produces RGBA pixels. [Canonicalization](../prototype/src/lib/core/canonical.ts) zeros hidden RGB where alpha is zero. The editor caches the source-size Original when an image opens and requests every style, Original included, at the chosen size and color limit from [the worker](../app/src/lib/jobs.ts).
+**CODE-DERIVED** from the [conversion pipeline](../prototype/src/lib/core/pipeline.ts). All work runs locally. [Decoding](../prototype/src/lib/decode.ts) produces RGBA pixels. [Canonicalization](../prototype/src/lib/core/canonical.ts) zeros hidden RGB where alpha is zero. The editor caches the source-size Original when an image opens and requests every style, Original included, at the chosen size and color limit from [the worker](../app/src/lib/jobs.ts). With a color limit, the worker also returns the source-size Original with that limit. The editor shows it if the size is later cleared, for example by clearing the only manual grid.
 
 | Setting | Original | Nearest | Faithful, Clean and Smooth |
 | --- | --- | --- | --- |
-| Target dimensions and fit | Applied (source size until one is chosen) | Applied | Applied |
+| Target dimensions and fit | Applied (source size until one is chosen, limited when a color limit is set) | Applied | Applied |
 | Manual grid | Ignored | Ignored | Guides grid recovery in Faithful and Clean. Smooth samples the raster. |
 | Color limit | Applied | Applied | Applied |
 | Background removal and subject crop | Ignored | Ignored | Applied when requested and supported |
@@ -42,7 +42,7 @@ Contain preserves proportions with padding, cover crops to fill, and stretch all
 
 Colour is weighted by alpha, so transparent pixels never tint edges, and averaged in sRGB like browsers and common editors. Weights are integers and rounding is half-even, so the output is identical everywhere and stays within the input's range: no ringing or halos.
 
-Without a size, or at the source size with no crop, Original is the canonical decoded source. A PNG export can differ from the input file in compression, format and metadata, and a compatibility decoder can also affect colors. See the [PNG specification](https://www.w3.org/TR/png-3/) for sample and alpha semantics.
+Without a size, or at the source size with no crop, Original is the canonical decoded source, with the color limit applied when one is set. A PNG export can differ from the input file in compression, format and metadata, and a compatibility decoder can also affect colors. See the [PNG specification](https://www.w3.org/TR/png-3/) for sample and alpha semantics.
 
 **Why this resize** In a [measured comparison](reviews/original-resize.md), area averaging changed reductions least and has no ringing. Lanczos3 and Catmull-Rom were sharper when enlarging, by about 6–7 % lower error, but overshoot by up to 33 levels at hard edges. Area averaging leaves faint moiré on extreme fine patterns, and bilinear softens large enlargements. See [D78](planning/prototype-algorithm-design.md#deviations). With a color limit, the resized pixels are then limited as described above.
 
@@ -135,7 +135,7 @@ The [lettering probe](../prototype/scripts/letter-probe.mjs) compares 15 glyph a
 
 ### Running the checks
 
-**OBSERVED · December 13, 2026 · Node 24.22.1.** The [comparison script](../prototype/scripts/style-comparison.mjs) runs six project-owned procedural sprites through each of five [synthetic presets](../prototype/test/synth.js). It requests the known native canvas size, stretch fit, automatic colors and no background removal. Original is resized to the same target (area averaging, D76), so it is scored too. Without a target, it still matches the canonical decoded input.
+**OBSERVED · December 13, 2026 · Node 24.22.1.** The [comparison script](../prototype/scripts/style-comparison.mjs) runs six project-owned procedural sprites through each of five [synthetic presets](../prototype/test/synth.js). It requests the known native canvas size, stretch fit, automatic colors and no background removal. Original is resized to the same target (area averaging, D78), so it is scored too. Without a target, it still matches the canonical decoded input.
 
 Each cell reports **exact foreground RGBA match % / mean Oklab error**. Higher match and lower error are better. Each sprite has equal weight. Pixels transparent in the reference are excluded to avoid scoring the synthetic backdrop. The [G2 error](../prototype/test/metrics.js) counts a missing opaque pixel as an error of 1. Rounded values can hide small differences.
 
