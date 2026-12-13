@@ -14,14 +14,30 @@ it('forms a same-shade pair instead of swapping neighboring isolated shades', ()
     palette: Float32Array.of(0.4, 0, 0, 0.5, 0, 0),
     rgb: Uint8Array.of(72, 72, 72, 99, 99, 99),
   }
-  const result = cleanup(source, { dominance: Float32Array.of(0.3, 0.3) }, { continuous: true })
+  const result = cleanup(source, { dominance: Float32Array.of(0.3, 0.3) }, { continuous: 'poster' })
   expect([...result.index]).toEqual([1, 1])
   expect(result.changed.orphan).toBe(1)
   expect([...source.index]).toEqual([0, 1])
 })
 
+it('joins only similar shades in Smooth and protects a high-contrast pupil in both styles', () => {
+  const source = {
+    w: 5, h: 3, index: Int16Array.of(1,0,0,0,2, 0,0,2,0,0, 0,0,0,0,0),
+    palette: Float32Array.of(0.6,0,0, 0.62,0,0, 0.1,0,0),
+    rgb: Uint8Array.of(128,128,128, 134,134,134, 3,3,3),
+  }
+  for (const continuous of ['poster','shading']) {
+    const { index } = cleanup(source, { dominance: new Float32Array(15) }, { continuous })
+    expect(index[0]).toBe(0)
+    expect(index[4]).toBe(continuous === 'poster' ? 0 : 2)
+    expect(index[7]).toBe(2)
+  }
+})
+
 function sampled(source, continuous) {
-  return indexedToImage(buildPalette(resampleToTarget(source, opts.targetW, opts.targetH, continuous)))
+  const cells = resampleToTarget(source, opts.targetW, opts.targetH, continuous ? 0.5 : 0)
+  const ix = buildPalette(cells)
+  return indexedToImage(continuous ? cleanup(ix, cells, { continuous: 'shading' }) : ix)
 }
 
 it('keeps Clean’s smaller automatic palette separate from Smooth and Faithful', () => {
@@ -33,7 +49,10 @@ it('keeps Clean’s smaller automatic palette separate from Smooth and Faithful'
   expect(smooth.image).not.toEqual(sampled(img, false))
   expect(get('grid').image).toEqual(smooth.image)
   expect(smooth.report.output.colors).toBeGreaterThan(24)
-  expect(clean.report.output.colors).toBeLessThanOrEqual(24)
+  expect(clean.report.output.colors).toBeLessThanOrEqual(6)
+  const poster = resampleToTarget(img, opts.targetW, opts.targetH, 0.25)
+  const ix = buildPalette(poster, { colors: 6 })
+  expect(clean.image).toEqual(indexedToImage(cleanup(ix, poster, { continuous: 'poster' })))
   expect(convert(img, { ...opts, cleanup: true }).image).toEqual(clean.image)
   expect(convert(img, { ...opts, cleanup: true, colors: 8 }).report.output.colors).toBeLessThanOrEqual(8)
 })

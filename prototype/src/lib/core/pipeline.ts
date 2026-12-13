@@ -26,8 +26,8 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.13', constants: 43 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/4' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.14', constants: 44 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/5' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -427,11 +427,16 @@ function run(A: Analysis, o: NormalizedOptions) {
     // A smaller Auto palette joins nearby shades before Clean removes isolated pixels.
     // Keep it out of the shared cache so Smooth always sees its full palette.
     let ix: Indexed = continuous && o.cleanup && o.colors === 'auto' && !o.palette
-      ? buildPalette(cells, { colors: 24 })
+      ? buildPalette(cells, { colors: 6 })
       : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms }))
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
-    if (o.cleanup && !exact) { ix = cleanup(ix, cells, { continuous }); add(ix.changed!); lap('cleanup') }
+    if ((continuous || o.cleanup) && !exact) {
+      const mode = o.cleanup ? 'poster' : 'shading'
+      ix = cleanup(ix, cells, { continuous: continuous ? mode : undefined })
+      add(ix.changed!)
+      lap('cleanup')
+    }
     return ix
   }
   // D50: basis 'cells' (explicit option) = opaque cells on the grid route, alpha > 127 on the raster route
@@ -597,7 +602,8 @@ function run(A: Analysis, o: NormalizedOptions) {
     // or treating compression noise on a limited palette as continuous shading.
     const continuous = !hasGrid && !B && !o.trim && src.width >= 6 * fw && src.height >= 6 * fh &&
       memo('continuous', () => !limitedPalette(src) && richOpaque(src))
-    const cells = noteBg(memo(`raster ${box} ${fw}x${fh}`, () => dropBg(resampleToTarget(src, fw, fh, continuous), boxUV(box, fw, fh))))
+    const blend = continuous ? (o.cleanup ? 0.25 : 0.5) : 0
+    const cells = noteBg(memo(`raster ${box} ${fw}x${fh} ${blend}`, () => dropBg(resampleToTarget(src, fw, fh, blend), boxUV(box, fw, fh))))
     lap('sample')
     out = clean(cells, continuous)
   }

@@ -244,7 +244,7 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
  *    of 8-adjacent candidates only the lowest raster.
  */
 export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pure?: Uint8Array },
-  { pixelPerfect = true, native, continuous = false }: { pixelPerfect?: boolean; native?: Indexed; continuous?: boolean } = {}) {
+  { pixelPerfect = true, native, continuous }: { pixelPerfect?: boolean; native?: Indexed; continuous?: 'poster' | 'shading' } = {}) {
   const { w, h, palette } = indexed, n = w * h, dom = cells.dominance!, P = toe(palette)
   const prot = ditherMask(indexed.index, w, h)
   if (cells.pure) for (let p = 0; p < n; p++) prot[p] |= cells.pure[p] // exact cells are content, not noise
@@ -300,10 +300,14 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
       if (m === 0) continue // island: alpha step
       if (m === 8 && accent(old, x, y, v)) continue
       const md = shade(v, m)
-      if (dom[p] < 0.6 || d2(P, v * 3, P, md * 3) < 0.08 * 0.08) cur[p] = md
+      const close = d2(P, v * 3, P, md * 3) < 0.08 * 0.08
+      if (close || (continuous ? continuous === 'poster' : dom[p] < 0.6)) cur[p] = md
     }
   }
   changed.orphan = diff(old, cur)
+  // Opaque raster cells need no alpha repair. Stop here so later passes
+  // cannot separate the pairs just formed or remove a protected accent.
+  if (continuous) return { ...indexed, index: cur, changed }
   // 1b. lone 4-connected pixels of rare colors
   old = cur; cur = Int16Array.from(old)
   const uses = new Int32Array(palette.length / 3)
@@ -315,7 +319,7 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
       if ((x > 0 && old[p - 1] === v) || (x < w - 1 && old[p + 1] === v) || (y > 0 && old[p - w] === v) || (y < h - 1 && old[p + w] === v)) continue
       const m = opaqueOnly(neigh(old, x, y))
       if (m === 8 && accent(old, x, y, v)) continue
-      if (m) cur[p] = shade(v, m)
+      if (m) cur[p] = mode(vals, m)
     }
   }
   changed.rareLone = diff(old, cur)
