@@ -86,7 +86,7 @@ for (const seed of [43, 47, 821, 1491, 4105, 4113]) for (const vertical of [fals
       const { candidates } = editorCandidates(source, { ...size, fit: 'stretch' })
       const clean = candidates.find(c => c.id === 'clean')
       const faithful = candidates.find(c => c.id === 'grid')
-      expect(clean.report.recipe.profile).toBe('ai-sprite-crisp/4')
+      expect(clean.report.recipe.profile).toBe('ai-sprite-crisp/5')
       expect(clean.report.cleanup.changed.reduceBridge).toBe(0)
       expect(clean.report.cleanup.changed.restored ?? 0).toBe(cut ? 0 : 2)
       expect(faithful.report.cleanup.changed.restored ?? 0).toBe(0)

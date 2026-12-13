@@ -5,7 +5,7 @@ import { analyze, canonicalHash, convert, convertCandidates, indexedToImage, Pix
 import { degrade, PRESETS, noGrid } from './synth.js'
 import { CANVAS_OPTS, proceduralSprites, readPng, repoPath } from './fixtures.js'
 import { indexImage, q4, scoreCase } from './metrics.js'
-import { srgbToOklab } from '../src/lib/core/color.ts'
+import { oklabToSrgb, srgbToOklab } from '../src/lib/core/color.ts'
 
 /** Integer NN upscale of an RGBA image. */
 function nn(img, k) {
@@ -280,6 +280,31 @@ describe('convert: Step 4 path table on a degraded GPT-like input', () => {
     expect(Object.keys(on.report.cleanup.changed)).toEqual(expect.arrayContaining(['orphan', 'rareLone', 'pinhole', 'island', 'pixelPerfect', 'reduceBridge', 'reduceOrphan', 'reduceOutline']))
     expect(Object.values(on.report.cleanup.changed).reduce((a, b) => a + b)).toBeGreaterThan(0)
     expect(same(off.image, on.image)).toBe(false)
+  })
+
+  it('Clean folds a sprinkled near-duplicate shade into a tidier palette; Faithful keeps it and stays recommended (D80)', () => {
+    // 40 x 40 cells at 8 px: one brown whose lightness wanders cell by cell (most cells near the base, a thinning
+    // tail of lighter ones), with +-1 jitter per pixel so no cell is exact
+    const Nc = 40, K = 8, W = Nc * K, data = new Uint8ClampedArray(W * W * 4), base = new Float64Array(3), rgb = new Float64Array(3)
+    srgbToOklab(120, 90, 70, base)
+    const hash = (v) => { v = Math.imul(v ^ 0x9e3779b9, 0x85ebca6b); v ^= v >>> 13; v = Math.imul(v, 0xc2b2ae35); return ((v ^ (v >>> 16)) >>> 0) / 4294967296 }
+    for (let cy = 0; cy < Nc; cy++) for (let cx = 0; cx < Nc; cx++) {
+      const u = hash(cy * Nc + cx)
+      oklabToSrgb(base[0] + 0.15 * u * u, base[1], base[2], rgb)
+      for (let y = 0; y < K; y++) for (let x = 0; x < K; x++) {
+        const o = ((cy * K + y) * W + cx * K + x) * 4, j = ((x + 2 * y + cx + cy) % 3) - 1
+        data[o] = rgb[0] + j; data[o + 1] = rgb[1] + j; data[o + 2] = rgb[2] + j; data[o + 3] = 255
+      }
+    }
+    const img = { width: W, height: W, data }, o = { targetW: Nc, targetH: Nc, route: 'grid' }
+    const faithful = convert(img, o), clean = convert(img, { ...o, cleanup: true })
+    expect(faithful.report.cleanup.changed.tidy).toBeUndefined()
+    expect(clean.report.cleanup.changed.tidy).toBeGreaterThan(100)
+    expect(clean.report.output.colors).toBeLessThan(faithful.report.output.colors)
+    expect(same(convert(img, { ...o, cleanup: true }).image, clean.image)).toBe(true)
+    const cs = convertCandidates(img, { targetW: Nc, targetH: Nc })
+    expect(cs.recommended).toBe('grid') // a tidied palette is a style choice, not a light touch
+    expect(cs.recommendation.evidence).toMatch(/Clean tidied the palette/)
   })
 
   it('contain and cover also work on the grid route', () => {

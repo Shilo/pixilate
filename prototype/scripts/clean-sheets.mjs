@@ -137,6 +137,7 @@ function dist(A, B, p) {
 const differing = (A, B) => { let k = 0; for (let p = 0; p < A.width * A.height; p++) if (dist(A, B, p) > DIFF) k++; return k }
 const meanErr = (A, G) => { let s = 0; const n = A.width * A.height; for (let p = 0; p < n; p++) s += Math.min(1, dist(A, G, p)); return s / n }
 const noise = (img) => q4(indexImage(img)).noise
+const colours = (img) => { const s = new Set(); for (let p = 0; p < img.width * img.height; p++) if (img.data[p * 4 + 3] >= 128) s.add((img.data[p * 4] << 16) | (img.data[p * 4 + 1] << 8) | img.data[p * 4 + 2]); return s.size }
 function shifted(img, sx, sy) {
   if (!sx && !sy) return img
   const { width: w, height: h } = img, data = new Uint8ClampedArray(w * h * 4)
@@ -200,6 +201,7 @@ for (const c of selected) {
     cleanVsFaithfulPct: +(100 * differing(n, f) / cells).toFixed(2), oldVsFaithfulPct: +(100 * differing(old, f) / cells).toFixed(2),
     newVsOld: differing(n, old), changed: N.report.cleanup.changed,
     noise: { faithful: noise(f), old: noise(old), clean: noise(n) },
+    colours: { faithful: colours(f), old: colours(old), clean: colours(n) },
   })
   let G = null, by = [0, 0]
   if (truth) {
@@ -224,7 +226,7 @@ for (const c of selected) {
       }
     }
     Object.assign(rec, {
-      truthNoise: noise(G), err: { faithful: +meanErr(f, G).toFixed(5), old: +meanErr(old, G).toFixed(5), clean: +meanErr(n, G).toFixed(5) },
+      truthNoise: noise(G), truthColours: colours(G), err: { faithful: +meanErr(f, G).toFixed(5), old: +meanErr(old, G).toFixed(5), clean: +meanErr(n, G).toFixed(5) },
       wrong: { faithful: differing(f, G), old: differing(old, G), clean: differing(n, G) }, better, worse, oldBetter, oldWorse,
       // the committed gates' own scores, for the D40 per-case criterion
       score: Object.fromEntries([['faithful', f], ['old', old], ['clean', n]].map(([k, im]) => { const r = scoreCase(im, G); return [k, { emSnap: +r.emSnap.toFixed(4), deMean: +r.deMean.toFixed(5) }] })),
@@ -269,6 +271,8 @@ for (const kind of ['native', 'defects', 'app-native', 'reduce']) {
     'wrong f/old/new': t.length ? `${sum(t, (r) => r.wrong.faithful)}/${sum(t, (r) => r.wrong.old)}/${sum(t, (r) => r.wrong.clean)}` : '',
     'new wins/losses vs old': t.length ? `${t.filter((r) => r.wrong.clean < r.wrong.old).length}/${t.filter((r) => r.wrong.clean > r.wrong.old).length}` : '',
     'new wins/losses vs faithful': t.length ? `${t.filter((r) => r.wrong.clean < r.wrong.faithful).length}/${t.filter((r) => r.wrong.clean > r.wrong.faithful).length}` : '',
+    'colours truth/f/old/new (mean)': `${t.length ? (sum(t, (r) => r.truthColours) / t.length).toFixed(1) : '-'}/${(sum(rows, (r) => r.colours.faithful) / rows.length).toFixed(1)}/${(sum(rows, (r) => r.colours.old) / rows.length).toFixed(1)}/${(sum(rows, (r) => r.colours.clean) / rows.length).toFixed(1)}`,
+    'mean dE f/old/new x1000': t.length ? `${(1000 * sum(t, (r) => r.err.faithful) / t.length).toFixed(2)}/${(1000 * sum(t, (r) => r.err.old) / t.length).toFixed(2)}/${(1000 * sum(t, (r) => r.err.clean) / t.length).toFixed(2)}` : '',
     'noise f/old/new': `${sum(rows, (r) => r.noise.faithful)}/${sum(rows, (r) => r.noise.old)}/${sum(rows, (r) => r.noise.clean)}`,
     // D40: a case is worse only if emSnap drops by more than 0.03 and the mean colour error also rises
     'worse than old (D40)': t.length ? t.filter((r) => r.score.clean.emSnap < r.score.old.emSnap - 0.03 && r.score.clean.deMean > r.score.old.deMean).length : '',
