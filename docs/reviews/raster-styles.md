@@ -98,6 +98,18 @@
 
 **OBSERVED, local-only, not rights-cleared.** The seed-one benchmark completed 906 cases with zero conversion or candidate errors. Median recoverable snapped match was .9874 on 420 primary synthetic cases. The benchmark began before the cutout change. **CODE-DERIVED.** Its sprite cases use background processing and its no-grid controls stay below 6×. Neither exercises the revised path.
 
+**OBSERVED, local-only, not rights-cleared.** The four comparison shards completed all 390 cases with zero engine or reference errors. The unsharded cache check and merge succeeded. They ran alongside development. Of the cases reduced by at least 12× on each axis, only exact integer enlargements used keep-alpha. The sole reduction above 16× on both axes completed after the opaque guard landed.
+
+**OBSERVED, local-only, not rights-cleared.** The [style judge](style-judge.md) used seeds 101–112 and eight below-normal workers. The first run omitted private raster directories because path concatenation expected a trailing separator. Joining paths restored all 399 raster cases. **CODE-DERIVED.** Both suites request background processing. The new sampler is excluded. Gains against 719a31f include changes from main. Original is comparable only at source size in the older engine.
+
+| Style | Ground truth W/T/L | Raster W/T/L |
+| --- | ---: | ---: |
+| Original | 0/281/0 | 0/0/0 |
+| Nearest | 0/3361/0 | 0/399/0 |
+| Faithful | 33/3328/0 | 0/399/0 |
+| Clean | 39/3322/0 | 0/399/0 |
+| Smooth | 0/3361/0 | 0/399/0 |
+
 ## Iteration 3
 
 **CODE-DERIVED.** A transparent cutout could lose its midtones before the palette stage. Both earlier versions excluded it from the continuous-tone branch. In a large reduction the selector could pick alternating highlights and outline ink, then Clean could spread the ink into isolated highlights. Increasing the six-color limit alone would leave this failure unchanged. Engine 0.14.15 weights the unfiltered samples by coverage and keeps the selector’s mask. It extends the isolated-shade passes to rich cutouts at 12× and above. Clean uses 90% mean and starts with eight colors. It retries with sixteen when over 5% of visible cells exceed .10 OKLab quantization error. This is a global threshold before cleanup. A small face can still lose detail. See the [algorithm reference](../algorithm-reference.md) for route exclusions.
