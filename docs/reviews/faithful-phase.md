@@ -39,6 +39,8 @@ December 13, 2026 · Node 24.22.1
 
 **VERIFIED.** A focused test recovers a shifted S byte for byte in Faithful and Clean, in both transparent and opaque versions. A +0.58-cell control keeps the detector's original choice. The 101 committed ratchet cases and 86 showcase ratchet cases yielded identical output RGBA in the paired check. The showcase cases are **OBSERVED, local-only, not rights-cleared**.
 
+**OBSERVED, mixed procedural and local-only, not rights-cleared.** The seed-1 benchmark completed 906 cases with zero conversion or candidate errors and zero false grids in four no-grid scenes. The synthetic headline was 0.9874 median snapped match and 0.9763 for recommended outputs.
+
 ## Reproduction
 
 The probe compares the editor styles from the historical engine at `887e3e3`, the pre-change engine at `719a31f`, and the working engine. Wrong pixels disagree on binary alpha or exceed 0.06 raw OKLab distance. An exact trial has zero such errors. A case fails the stricter repository loss rule when snapped exact match drops by over 0.03 and mean ΔE, RGB agreement within 12 per channel or small-feature recall also worsens.
@@ -50,8 +52,9 @@ node scripts/faithful-phase.mjs --changes
 node scripts/faithful-phase.mjs --holdout --changes
 node scripts/faithful-phase.mjs --holdout --showcase --changes
 node scripts/faithful-phase.mjs --ratchets
-npm test
+npm test -- --maxWorkers 1 --testTimeout 30000
 npm run check
 npm run bench -- --seeds 1
 node scripts/compare.mjs --seeds 1
+node scripts/compare.mjs --seeds 1 --merge
 ```
