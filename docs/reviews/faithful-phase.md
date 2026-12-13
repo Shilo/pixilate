@@ -61,7 +61,7 @@ node scripts/compare.mjs --seeds 1 --merge
 
 ## Challenge
 
-December 13, 2026 · Node 24.22.1 · independent review on the merge with the color-limit engine (base `9a5cfc1`, engine 0.14.13; merged to main as D80, engine 0.14.15)
+December 13, 2026 · Node 24.22.1 · independent review on the merge with the color-limit engine (base `9a5cfc1`, engine 0.14.13; merged to main as D90, engine 0.14.18)
 
 **VERIFIED.** The author's commands reproduce the Results table exactly on the merged engine, before the fix below. Examples: held-out transparent lettering 2,951 → 2,700 wrong pixels and 84 → 113 exact trials, and 102,034 and 100,114 wrong pixels on the showcase crops with zero wins and losses. In the paired check the 101 committed and 86 showcase ratchet cases kept identical RGBA. The showcase cases are **OBSERVED, local-only, not rights-cleared**.
 

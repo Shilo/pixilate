@@ -19,3 +19,4 @@ export async function loadEngine(revision) {
   return await import(`../src/lib/core/pipeline.ts${tag}`).finally(() => hook.deregister())
 }
 export const previous = await loadEngine('887e3e3')
+export const historical = loadEngine

@@ -1,5 +1,5 @@
 // From prototype/: node scripts/faithful-challenge.mjs [--base <rev>] [--shard k/n] [--family name] [--changes]
-// Independent challenge set for requested-grid phase alignment (D80). It compares Faithful (`grid`)
+// Independent challenge set for requested-grid phase alignment (D90). It compares Faithful (`grid`)
 // and Clean from a base engine revision with the working engine on sprites, shifts, scales and
 // degradations that the development probe (faithful-phase.mjs) never used: its own sprite generator
 // and seeds, 8 x 8 to 128 x 128 targets, 2.37x to 7x scales, shifts at and around half a cell,

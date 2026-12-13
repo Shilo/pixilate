@@ -277,9 +277,61 @@ export function areaCells(img: Image, sw: number, sh: number) {
  * SAT Kuwahara (r = 2), then the Step 5b selection (with thin-feature ridges).
  * When the source resolves the working grid on both axes, recover paired interior dots.
  */
-export function resampleToTarget(img: Image, targetW: number, targetH: number) {
+export function resampleToTarget(img: Image, targetW: number, targetH: number, blend: number | 'sprite' | 'flat' = 0) {
   const { lab, A } = areaResample(linearPremul(img), img.width, img.height, targetW * 4, targetH * 4)
   const cells = select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab)
+
+  // select guarantees at least eight covered samples in every visible cell.
+  // Keep supported outlines dark. Smooth lifts extreme shadows. Clean flattens
+  // midtones while favoring samples close to the selected color's chroma.
+  if (blend === 'sprite' || blend === 'flat') {
+    const sw = targetW * 4
+    for (let p = 0; p < cells.alpha.length; p++) {
+      if (!cells.alpha[p]) continue
+      const x = p % targetW, start = (p - x) * 16 + x * 4
+      const rim = (x && !cells.alpha[p - 1]) || (x + 1 < targetW && !cells.alpha[p + 1]) ||
+        (p >= targetW && !cells.alpha[p - targetW]) || (p + targetW < cells.alpha.length && !cells.alpha[p + targetW])
+      let first = -1, dark = 0, sum = 0, n = 0
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+        const q = start + j * sw + i
+        if (A[q] < 0.5) continue
+        sum += lab[q * 3]
+        n++
+        if (lab[q * 3] <= 0.35) dark++
+        if (first < 0 || lab[q * 3] < lab[first * 3]) first = q
+      }
+      let pick = first
+      if (!rim || dark < 2) {
+        const c = p * 3, L = cells.lab[c]
+        if (blend === 'flat' ? L > 0.65 : sum / n - L < 0.15) continue
+        const aim = blend === 'flat' ? L + (sum / n - L) * 0.8 : L * 0.55 + sum / n * 0.45
+        let best = Infinity
+        for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+          const q = start + j * sw + i
+          if (A[q] < 0.5) continue
+          const k = q * 3, dL = lab[k] - aim
+          const d = blend === 'flat'
+            ? dL * dL + (lab[k + 1] - cells.lab[c + 1]) ** 2 + (lab[k + 2] - cells.lab[c + 2]) ** 2
+            : Math.abs(dL)
+          if (d < best) { best = d; pick = q }
+        }
+      }
+      for (let k = 0; k < 3; k++) cells.lab[p * 3 + k] = lab[pick * 3 + k]
+    }
+  } else if (blend) {
+    for (let p = 0; p < cells.alpha.length; p++) {
+      const start = (Math.floor(p / targetW) * 4 * targetW + p % targetW) * 4
+      for (let k = 0; k < 3; k++) {
+        let sum = 0, weight = 0
+        for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+          const q = start + y * targetW * 4 + x
+          sum += lab[q * 3 + k] * A[q]
+          weight += A[q]
+        }
+        if (weight) cells.lab[p * 3 + k] = cells.lab[p * 3 + k] * (1 - blend) + (sum / weight) * blend
+      }
+    }
+  }
   if (img.width >= targetW * 4 && img.height >= targetH * 4) restorePairedDots(lab, A, cells)
   return cells
 }
