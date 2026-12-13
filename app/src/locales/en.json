@@ -194,7 +194,7 @@
   "style_grid": "Faithful",
   "style_clean": "Clean",
   "style_smooth": "Smooth",
-  "desc_original": "Original size. Ignores all edits.",
+  "desc_original": "Your image smoothly resized to your size and fit, without pixel art. Skips grid and tools.",
   "desc_grid": "Keeps the picture's own pixels, as drawn.",
   "desc_clean": "Removes stray pixels and helps keep thin lines connected when shrinking pixel art.",
   "desc_smooth": "Redraws the whole picture at your size.",

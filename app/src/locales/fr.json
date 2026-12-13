@@ -194,7 +194,7 @@
   "style_grid": "Fidèle",
   "style_clean": "Net",
   "style_smooth": "Lisse",
-  "desc_original": "Taille d’origine, sans retouches.",
+  "desc_original": "Votre image redimensionnée en douceur à la taille et au cadrage, sans pixel art. Grille et outils sont ignorés.",
   "desc_grid": "Conserve les pixels de l’image tels qu’ils ont été dessinés.",
   "desc_clean": "Élimine les pixels parasites et aide à préserver la continuité des traits fins à la réduction.",
   "desc_smooth": "Redessine toute l’image à la taille choisie.",

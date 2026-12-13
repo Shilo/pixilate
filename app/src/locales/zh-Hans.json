@@ -194,7 +194,7 @@
   "style_grid": "保真",
   "style_clean": "纯净",
   "style_smooth": "平滑",
-  "desc_original": "使用原始尺寸，忽略所有编辑。",
+  "desc_original": "将图像按尺寸和适配方式平滑缩放，不转为像素画，忽略网格和工具。",
   "desc_grid": "保留原作中的像素。",
   "desc_clean": "清除零散的杂点，并在缩小像素画时尽量保持细线连贯。",
   "desc_smooth": "按所选尺寸重绘整张图片。",

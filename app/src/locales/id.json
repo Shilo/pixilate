@@ -194,7 +194,7 @@
   "style_grid": "Akurat",
   "style_clean": "Bersih",
   "style_smooth": "Halus",
-  "desc_original": "Ukuran asli tanpa pengeditan.",
+  "desc_original": "Gambar Anda diubah ukurannya secara halus sesuai ukuran dan penyesuaian, tanpa pixel art. Kisi dan alat diabaikan.",
   "desc_grid": "Mempertahankan piksel asli seperti saat digambar.",
   "desc_clean": "Menghapus piksel yang tercecer dan membantu menjaga garis tipis tetap tersambung saat gambar piksel diperkecil.",
   "desc_smooth": "Menggambar ulang seluruh karya sesuai ukuran yang Anda pilih.",

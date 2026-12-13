@@ -77,9 +77,10 @@
   const client = createClient({ onReply, onFail })
 
   // ---- derived view state ----
-  // The full source is transferred just once per open, independently of target edits.
+  // The full source is transferred just once per open, independently of target edits. With a size, Original is
+  // the source resized to it (D76); the open-time source stands in until the first result arrives.
   const display = $derived.by((): Result | null => {
-    if (result) return { ...result, candidates: [info!.original, ...result.candidates.filter(c => c.id !== 'original')] }
+    if (result) return { ...result, candidates: [result.candidates.find(c => c.id === 'original') ?? info!.original, ...result.candidates.filter(c => c.id !== 'original')] }
     if (!info || status !== 'needs') return null
     return {
       type: 'result', jobId: info.jobId, candidates: [info.original], failed: [], alias: {}, analysis: info,
@@ -710,13 +711,13 @@
     <section class="block style-choice" id="panel-style" hidden={!side && openSection !== 'style'} aria-labelledby="h-style">
       {@render sectionHead('style', t('style'), 'layers')}
       {#if display}
-        <StylePicker result={display} {shown} onchoose={choose} onsize={focusSize} />
+        <StylePicker result={display} source={info!.original} {shown} onchoose={choose} onsize={focusSize} />
         {#if stoppedFlash}<p class="notes">{t('stopped')}</p>{/if}
         {#if status !== 'failed' && result}
           <details class="style-info">
             <summary>{styleLabel(shownStyle)} · {t('dNotes')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg></summary>
             <div class="notes">
-              <p>{#if shown === 'original'}{dims(cand!.width, cand!.height)} px · {/if}{styleDesc(shownStyle, report!.route)}</p>
+              <p>{styleDesc(shownStyle, report!.route)}</p>
               {#if shown === result.recommended}
                 <p>{reason(result.recommendation, info!.grid.class)}</p>
               {/if}
