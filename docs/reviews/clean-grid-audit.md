@@ -154,6 +154,49 @@ Recommendation. **OBSERVED** on 840 procedural trials (six sprites, seven preset
 
 Gates. **OBSERVED**, Node 24.22.1, before (719a31f) and after on the same machine. `npm run bench -- --seeds 1` (906 cases): `emSnapRec` 0.9874 and `emSnap` 0.9595 unchanged, no per-case metric of the reference output moved, 0 errors, false-grid rate 0. The recommended candidate changed in 76 cases (56 to Clean, 20 to Faithful); the mean score of the recommended output rose from 0.9763 to 0.9774 and it equals the best candidate in 74.8 % of cases, up from 72.9 %. Its per-case score rose in 141 cases and fell in 82; the largest fall is 0.022. `node scripts/compare.mjs --seeds 1` (390 cases, showcase rows local-only): the engine's score rose in 49 cases and fell in 19, sum +0.19; the largest fall is 0.016 (`mc-tile16/bicubic-x8`), so no case is worse under the D40 rule. The median fell from 0.9883 to 0.9874. Wins and losses against the reference tools moved by at most one case per tool. No baseline was rewritten. `npm test`: 16 files, 384 passed, 2 expected failures, 22 skipped, with the committed and the local showcase ratchets passing. `npm run check`: 0 errors.
 
+### Silhouette cells (after the merge onto main)
+
+**What went wrong.** **OBSERVED.** After the merge onto main (`aab9f37`), the style judge gave Clean 169 wins, 3,149 ties and 43 losses on its truth cases, with 5 trials worse under the per-case rule (`emSnap` down more than 0.03 with mean ΔE or G8 worse): two dot sprites and three icon sprites, each with about 30 to 50 opaque cells, so one cell is 2–3 % of the score. Switching the rules off one at a time on the 559 trials that differ from main attributes every one of them, and all 16 changed raster-suite trials, to the narrowed isolated-cell rule above. The palette fold changes 2 trials and loses none.
+
+The cells behind the 5 losses are all on the outline of the sprite. Six are mixed cells (dominance 0.25–0.56) far from their neighbours (ΔE 0.18–0.48) with 1 to 5 opaque neighbours, of which 1 of 1, 2 of 3, 2 of 4 or 4 of 5 hold the most common colour: next to transparency a cell cannot have five agreeing neighbours, so condition 1 could never hold. One is a full cell within ΔE 0.057 of its neighbours, 2 of 6 agreeing: condition 2 needs all eight.
+
+**The fix.** A cell with fewer than eight opaque neighbours is a silhouette cell. It is replaced when:
+
+1. its dominance is below 0.6 and either half of its opaque neighbours hold the most common colour or it is within ΔE 0.15 of it, or
+2. it is within ΔE 0.08 of that colour (the rule from before 0.14.14).
+
+Interior cells keep the two conditions above. The reason for the split: the narrowing protects one-pixel texture, and texture is inside the subject; the outline is where blur, soft alpha and off-centre sampling leave mixed and off-shade cells. No constant is added.
+
+**Variants tried.** **OBSERVED**, the 559 changed judge trials (tuning seeds) and the seed 1 truth audit, against main.
+
+| Silhouette rule | Judge W / T / L (543 truth trials) | Worse under the per-case rule | Seed 1 native: cells towards / away from the truth |
+| --- | ---: | ---: | ---: |
+| Main (rule before 0.14.14 everywhere) | reference | reference | 814 / 1,834 |
+| None (same as interior) | 169 / 331 / 43 | 5 | 729 / 1,285 |
+| Mixed cell: 5 of 8 scaled to the neighbours present | 153 / 359 / 31 | 2 | 732 / 1,293 |
+| Mixed cell: more than half | 148 / 366 / 29 | 2 | 735 / 1,304 |
+| Mixed cell: half or more | 132 / 385 / 26 | 1 | 737 / 1,311 |
+| Rule before 0.14.14 on every silhouette cell | 97 / 432 / 14 | 0 | 800 / 1,400 |
+| Mixed cell: half or more; near shade as before 0.14.14 (**chosen**) | 132 / 394 / 17 | 0 | 769 / 1,363 |
+
+**Result.** **OBSERVED** against main (`aab9f37`), both Clean changes together.
+
+| Check | Clean | Worse under the per-case rule | Faithful |
+| --- | ---: | ---: | ---: |
+| Judge, tuning seeds 101–112, truth W / T / L | 132 / 3,212 / 17 (400 changed) | 0 | 0 / 3,361 / 0 |
+| Judge, held-out seeds 9001–9008, truth W / T / L | 88 / 2,150 / 6 (255 changed) | 0 | 0 / 2,244 / 0 |
+| Judge, raster suite W / T / L (both seed sets) | 8 / 387 / 4 (15 changed) | not defined | 0 / 399 / 0 |
+| Truth audit seed 1: native wrong cells main → now | 85,468 → 85,578 | 0 | |
+| Truth audit seed 2 (held out) | 75,653 → 75,791 | 0 | |
+| Truth audit seed 3 (held out) | 91,146 → 91,393 | 0 | |
+
+- The real-art benefit of the narrowing is kept: on seed 1 native cases Clean moves 1,363 cells away from the truth against 1,834 on main (1,285 without the silhouette clause), and 769 towards it against 814.
+- The palette rule is untouched: on the held-out real images it still folds in 15 of 26, with 26.5 colours against Faithful's 30.0 (local-only, not rights-cleared).
+- The native wrong-cell totals are slightly above main's. That is the cost of the palette fold on the larger truth pictures (see Round 3).
+- **The raster-suite losses are proxy noise, and they are not the raster route.** The suite's name means "no ground truth". The three bundled samples are gridded pixel art, so their Clean runs on the grid route (native cells, then a reduction) and the narrowed rule applies to the native cells. In the 15 changed trials the proxy score moves by −0.010 to +0.014, from a change of at most 0.004 in mean ΔE against an area-downscaled reference; feature survival is equal in 14 and higher in one. The 4 counted losses (one lighthouse size, three potion sizes) are score changes of 0.003–0.010 and the 8 wins are of the same size. No continuous-tone image changed.
+
+**Gates.** **OBSERVED** against main (`aab9f37`), both runs made for this check. `bench --seeds 1` (906 cases): `emSnapRec` 0.9874, `emSnap` 0.9595, best 0.9805, errors 0 and false-grid rate 0 are identical; the recommended score moves from 0.9763 to 0.9765 and the share of cases whose recommendation is the best candidate from 0.7333 to 0.7429. Per case the recommended score rises in 121, falls in 77, by at most 0.026, and none is worse under the per-case rule. `compare.mjs --seeds 1` (390 cases): 15 up, 6 down, largest fall 0.026, none worse under the per-case rule; target-size interior match 0.9872 → 0.9863. Engine tests: 20 files, 442 passed, 2 expected failures, 22 skipped, with both ratchets against the unchanged baseline. Two pinned recommendation texts in `pipeline.test.js` follow the rule (light-touch agreement 100 → 99.4 %; the textured-art case still declines Clean, agreement 92.9 → 89.3 %). App tests: 169 passed after regenerating the potion thumbnail (the cat thumbnail is main's again). Both type checks pass. No baseline was rewritten.
+
 ## Round 2: restricting the staircase pass (no change)
 
 Round 1 left one question open: should `pixelPerfect` act only on strokes with the same paper on both sides? **OBSERVED**, round 1 engine, native and defect cases as above, one restriction at a time. A corner that fails the restriction keeps its place in the candidate order, as the letter-corner rule does. "Jaggies fixed" counts injected staircase corners the output shows as the truth has them, minus those Faithful already shows (24 of 218, 25 of 211 and 27 of 222 on seeds 1, 2 and 3).
