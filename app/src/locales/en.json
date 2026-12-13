@@ -196,7 +196,7 @@
   "style_smooth": "Smooth",
   "desc_original": "Original size. Ignores all edits.",
   "desc_grid": "Keeps the picture's own pixels, as drawn.",
-  "desc_clean": "Removes stray pixels.",
+  "desc_clean": "Removes stray pixels and helps keep thin lines connected when shrinking pixel art.",
   "desc_smooth": "Redraws the whole picture at your size.",
   "reasonFallback": "Pixilate's best match for this image.",
   "reasonIdentity": "The original already matches your size.",

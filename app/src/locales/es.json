@@ -196,7 +196,7 @@
   "style_smooth": "Suave",
   "desc_original": "Tamaño original sin ajustes.",
   "desc_grid": "Conserva los píxeles tal como se dibujaron.",
-  "desc_clean": "Elimina los píxeles sueltos.",
+  "desc_clean": "Elimina los píxeles sueltos y ayuda a mantener las líneas finas conectadas al reducir el arte pixelado.",
   "desc_smooth": "Vuelve a dibujar toda la imagen al tamaño que elijas.",
   "reasonFallback": "Es el estilo que Pixilate recomienda para esta imagen.",
   "reasonIdentity": "El original ya tiene el tamaño que elegiste.",

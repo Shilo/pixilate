@@ -196,7 +196,7 @@
   "style_smooth": "Lisse",
   "desc_original": "Taille d’origine, sans retouches.",
   "desc_grid": "Conserve les pixels de l’image tels qu’ils ont été dessinés.",
-  "desc_clean": "Élimine les pixels parasites.",
+  "desc_clean": "Élimine les pixels parasites et aide à préserver la continuité des traits fins à la réduction.",
   "desc_smooth": "Redessine toute l’image à la taille choisie.",
   "reasonFallback": "C’est le style que Pixilate juge le plus adapté à cette image.",
   "reasonIdentity": "L’original a déjà la taille souhaitée.",

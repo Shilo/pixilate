@@ -196,7 +196,7 @@
   "style_smooth": "Halus",
   "desc_original": "Ukuran asli tanpa pengeditan.",
   "desc_grid": "Mempertahankan piksel asli seperti saat digambar.",
-  "desc_clean": "Menghapus piksel yang tercecer.",
+  "desc_clean": "Menghapus piksel yang tercecer dan membantu menjaga garis tipis tetap tersambung saat gambar piksel diperkecil.",
   "desc_smooth": "Menggambar ulang seluruh karya sesuai ukuran yang Anda pilih.",
   "reasonFallback": "Menurut Pixilate, gaya ini paling cocok untuk gambar Anda.",
   "reasonIdentity": "Ukuran gambar asli sudah sesuai dengan pilihan Anda.",

@@ -1,3 +1,4 @@
+import { repair } from './stroke.ts'
 import type { Image, Options, Grid, Axis, Cells, Indexed, Kernel, Pair, Box, Numbers } from './types.ts'
 import type { EdgeState } from './grid.ts'
 interface NormalizedBackground { mode: 'auto' | 'key'; key?: [number, number, number]; tolerance?: number; connectivity: 4 | 8 }
@@ -25,7 +26,7 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.6', constants: 36 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.7', constants: 37 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/1' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -511,6 +512,17 @@ function run(A: Analysis, o: NormalizedOptions) {
       }
       const shrink = (nat: Indexed) => { // native -> target (Step 8), then the Clean profile's cleanup on the result
         const r = reduceToTarget(nat, fw, fh, { clean: o.cleanup })
+        // A merged shade or a native cleanup edit can hide a deliberate cut.
+        // Trust only exact, unquantized art before target cleanup.
+        const intactPalette = exact && !o.palette && o.colors === 'auto' && !nat.warnings?.length
+        if (o.cleanup && intactPalette && nat.w >= fw && nat.h >= fh && (nat.w > fw || nat.h > fh)) {
+          const restored = repair(nat, r)
+          for (let i = 0; i < restored.length; i++) if (restored[i] !== r.index[i]) {
+            r.index[i] = restored[i]
+            r.dominance[i] = 1
+            r.changed.bridge++
+          }
+        }
         add(r.changed, 'reduce')
         reduce = { changed: r.steps }
         lap('reduce')

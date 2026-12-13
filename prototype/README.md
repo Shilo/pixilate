@@ -11,6 +11,8 @@ npm ci
 npm run dev     # local dev server
 npm run check   # strict TypeScript and Svelte checks
 npm test        # Vitest unit and quality-ratchet tests
+node scripts/stroke-challenge.mjs --identity  # negative control for the exact-pixel tests
+node scripts/stroke-eval.mjs                 # raw reduction and Clean stroke comparisons
 npm run bench   # synthetic-degradation benchmark
 npm run build   # production build into dist/
 node scripts/score.mjs out.png --target 32x32   # hard checks + intrinsic metrics for one output

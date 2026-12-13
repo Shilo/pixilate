@@ -196,7 +196,7 @@
   "style_smooth": "부드럽게",
   "desc_original": "편집 없이 원본 크기를 사용합니다.",
   "desc_grid": "원본의 픽셀을 그린 그대로 살려요.",
-  "desc_clean": "주변과 어울리지 않게 튀는 픽셀을 제거해요.",
+  "desc_clean": "튀는 픽셀을 제거하고 픽셀 아트를 축소할 때 가는 선이 끊어지지 않도록 도와줘요.",
   "desc_smooth": "지정한 크기에 맞춰 그림 전체를 다시 그려요.",
   "reasonFallback": "Pixilate가 이 이미지에 가장 잘 맞는다고 판단한 스타일이에요.",
   "reasonIdentity": "원본이 이미 지정한 크기와 같아요.",

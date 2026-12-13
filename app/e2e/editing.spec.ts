@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
+import { radio, CLEAR, INK } from '../../prototype/test/radio.ts'
 import { analyze } from '../../prototype/src/lib/core/pipeline.ts'
 import { decodeImage, encodePng } from '../../prototype/src/lib/decode.ts'
 
@@ -322,4 +323,27 @@ test('direct styles bypass a manual grid without clearing it or changing the rec
   if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click()
   await expect(across).toHaveValue('16')
   await expect(down).toHaveValue('16')
+})
+
+test('Clean exports a continuous antenna and respects an intentional source cut', async ({ page }) => {
+  await page.goto('/')
+  for (const cut of [false, true]) {
+    const buffer = Buffer.from(encodePng(radio(39, 30, CLEAR, 0, 2, cut)))
+    await page.locator('input[type=file]').setInputFiles({ name: 'radio.png', mimeType: 'image/png', buffer })
+    await expect(page.locator('#save')).toHaveAccessibleName(/39\s*×\s*30/)
+    const width = page.getByRole('spinbutton', { name: 'Width' })
+    if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click()
+    await width.fill('13')
+    await width.press('Enter')
+    await expect(page.locator('#save')).toHaveAccessibleName(/13\s*×\s*10/)
+    await showStyles(page)
+    await page.locator('.styles input[value=clean]').locator('..').click()
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
+    const { img } = await decodeImage(await readFile(await download.path()), 'image/png')
+    expect([img.width, img.height]).toEqual([13, 10])
+    for (const x of [6, 7]) {
+      const p = (3 * img.width + x) * 4
+      expect([...img.data.slice(p, p + 4)]).toEqual(cut ? CLEAR : INK)
+    }
+  }
 })

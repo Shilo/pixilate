@@ -1,9 +1,11 @@
-// Run with Node 24 from prototype/. Compare the real reducer with the experimental post-pass.
+// Run with Node 24 from prototype/. Exercise the helper separately from routing.
+// The original benchmark also includes Faithful inputs as controls. Only the
+// exact, unquantized Clean path calls repair in production.
 import assert from 'node:assert/strict'
 import { proceduralSprites, readPng } from '../test/fixtures.js'
 import { buildPalette } from '../src/lib/core/palette.ts'
 import { areaCells, reduceToTarget } from '../src/lib/core/resample.ts'
-import { repair } from './stroke-repair.mjs'
+import { repair } from '../src/lib/core/stroke.ts'
 
 const palette = Float32Array.of(1, 0, 0, 0, 0, 0)
 const rgb = Uint8Array.of(255, 255, 255, 0, 0, 0)
@@ -34,11 +36,12 @@ function connected(index, n, axis) {
   return true
 }
 
+const cleanStats = { broken: 0, repaired: 0, gaps: 0, closed: 0 }
 for (const suite of ['original', 'fractional', 'waist', 'holdout', 'even']) {
   const original = suite === 'original', waist = suite === 'waist'
   const n = original ? 16 : suite === 'holdout' ? 19 : suite === 'even' ? 18 : 17
   const widths = original ? [48, 64, 80] : suite === 'holdout' ? [47, 71, 99, 121, 161] : [43, 59, 77, 103, 139, 205]
-  const stats = { straightRecovered: 0, changedGapCases: 0, lines: 0, broken: 0, repaired: 0, gaps: 0, alreadyClosed: 0, newClosures: 0, localClosures: 0, changed: 0, newBlocks: 0, reflectionMismatch: 0 }
+  const stats = { changedGapCases: 0, lines: 0, broken: 0, repaired: 0, gaps: 0, alreadyClosed: 0, newClosures: 0, localClosures: 0, changed: 0, newBlocks: 0, reflectionMismatch: 0 }
   for (const w of widths) for (let phase = 0; phase < Math.floor(w / n); phase++)
   for (const slope of waist ? [0] : [0, 1, 2]) for (const thickness of [1, 2])
   for (const axis of original ? [false] : [false, true]) for (const gap of [0, 1, 2])
@@ -64,6 +67,15 @@ for (const suite of ['original', 'fractional', 'waist', 'holdout', 'even']) {
         if (cells.every(p => after[p] === 1) && cells.some(p => output.index[p] !== 1)) stats.newBlocks++
       }
     }
+    if (clean) {
+      if (gap) {
+        cleanStats.gaps++
+        if (!beforePath && afterPath) cleanStats.closed++
+      } else if (!beforePath) {
+        cleanStats.broken++
+        if (afterPath) cleanStats.repaired++
+      }
+    }
     if (gap) {
       stats.gaps++
       const mid = Math.floor(n / 2)
@@ -73,7 +85,6 @@ for (const suite of ['original', 'fractional', 'waist', 'holdout', 'even']) {
       else if (afterPath) stats.newClosures++
     } else {
       stats.lines++
-      if (!beforePath && connected(repair(source, output, { slopes: false }), n, axis)) stats.straightRecovered++
       if (!beforePath) stats.broken++
       if (!beforePath && afterPath) stats.repaired++
       assert(!beforePath || afterPath)
@@ -82,6 +93,9 @@ for (const suite of ['original', 'fractional', 'waist', 'holdout', 'even']) {
   console.log(suite, stats)
   for (const metric of ['newClosures', 'localClosures', 'newBlocks', 'reflectionMismatch']) assert.equal(stats[metric], 0, metric)
 }
+
+console.log('Clean subset', cleanStats)
+assert(cleanStats.repaired > 0)
 
 // Check actual sprites independently of the line generator. An unchanged
 // output is evidence of limited reach, not proof of improved image quality.

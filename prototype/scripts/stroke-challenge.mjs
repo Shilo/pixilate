@@ -8,6 +8,16 @@ const scale = 3
 const colors = { '.': [235, 229, 211], X: [34, 47, 71], Y: [149, 62, 39], x: [47, 56, 75] }
 const cases = [
   {
+    name: 'do not seal a ring when the reducer has moved its opening',
+    output: ['.......', '.XX.XX.', '.X...X.', '.XXXXX.', '.......'],
+    sourceTiles: [[3, 1, ['...', 'XXX', '...']], [3, 3, ['...', 'X.X', '...']]],
+  },
+  {
+    name: 'two simultaneous repairs cannot seal a loop together',
+    output: ['.......', '.XX.XX.', '.X...X.', '.XX.XX.', '.......'],
+    sourceTiles: [[3, 1, ['...', 'XXX', '...']], [3, 3, ['...', 'XXX', '...']], [1, 2, ['XXX', '...', 'XXX']]],
+  },
+  {
     name: 'open arch with tips connected only around the far side',
     output: ['.......', '.XXXXX.', '.X...X.', '.X...X.', '.XX.XX.', '.......'],
     sourceTiles: [[3, 4, ['...', 'X.X', '...']]],
@@ -193,8 +203,8 @@ function fixture(testCase, orientation) {
 const args = process.argv.slice(2)
 assert(args.length === 0 || (args.length === 1 && args[0] === '--identity'), 'usage: node scripts/stroke-challenge.mjs [--identity]')
 const identity = args[0] === '--identity'
-const repair = identity ? (_source, output) => output.index.slice() : (await import('./stroke-repair.mjs')).repair
-assert.equal(typeof repair, 'function', 'stroke-repair.mjs must export repair')
+const repair = identity ? (_source, output) => output.index.slice() : (await import('../src/lib/core/stroke.ts')).repair
+assert.equal(typeof repair, 'function', 'stroke.ts must export repair')
 
 // An 11×9 strand crosses the exact boundary between rows in the 3×4 output.
 // A center-sample tie used to pick the bottom row under both reflections.
@@ -203,6 +213,14 @@ for (const orientation of orientations) {
   for (let x = 0; x < 11; x++) source[x < 4 ? 3 : x < 7 ? 4 : 5][x] = 'X'
   const output = indexed(orient(['...', 'X..', '..X', '...'], orientation), ['.', 'X'])
   assert.deepEqual(repair(indexed(orient(source, orientation), ['.', 'X']), output), output.index, orientation[0])
+}
+
+// Shrinking along just one axis can also lose the middle of a strand.
+for (const orientation of orientations) {
+  const output = indexed(orient(['.....', '.X.X.', '.....'], orientation), ['.', 'X'])
+  const input = indexed(orient(['...............', '...XXXXXXXXX...', '...............'], orientation), ['.', 'X'])
+  const target = indexed(orient(['.....', '.XXX.', '.....'], orientation), ['.', 'X'])
+  assert.deepEqual(repair(input, output), identity ? output.index : target.index, orientation[0])
 }
 
 let preservationPasses = 0
