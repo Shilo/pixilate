@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.14.10 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
+Engine 0.14.11 · Clean profile `ai-sprite-crisp/4` · December 13, 2026
 
 ## Which style should I use?
 
@@ -56,6 +56,10 @@ The pipeline can use native cells, lock a nearby grid to the target, enlarge by 
 ### 4. Clean
 
 Clean applies [indexed cleanup](../prototype/src/lib/core/cleanup.ts) to grid recovery or, without a grid, to raster conversion. It evaluates isolated colors, pinholes, small islands and staircase corners. Strong source evidence and texture checks protect some intentional details. An isolated eye or highlight can still resemble noise.
+
+**Purpose and limits.** Clean is for art that already sits on a grid and carries sampling noise: cells that straddle two colors, faint off-shade dots in flat areas and doubled staircase corners. It does not try to judge a crisp, full cell. A wrong pixel that the generator drew as a complete cell looks the same as an eye, a glint or a texture dot, and Clean keeps all of them. On most gridded inputs Clean therefore changes well under 1% of the pixels, and it is often identical to Faithful. The [grid audit](reviews/clean-grid-audit.md) measures both.
+
+**Isolated cells on a grid (0.14.11).** A cell with no neighbor of its own color is replaced by the most common neighboring color only in two situations. First, the cell was a mixture in the source (its main color covers under 60% of it) and either five or more of its eight neighbors share one color or the cell is within 0.15 Oklab of that color. Second, all eight neighbors share one color and the cell is within 0.08 of it. Full cells in textured areas stay. Before 0.14.11 any mixed cell and any cell within 0.08 of its neighbors was replaced, which flattened deliberate one-pixel texture: on real pixel art that rule moved about twice as many cells away from the reference as towards it. The raster route and the cleanup after a grid reduction keep the earlier rule. See [decision D76](planning/prototype-algorithm-design.md#deviations).
 
 **Letter corners.** Clean can remove a corner that looks like an extra pixel on a staircase. It now leaves the corner in place if the neighboring diagonal space has ink on all four sides, the inside matches the background just outside both arms, and one straight stroke extends beyond that space. This protects the stem of a tiny B without needing to recognize text. It cannot reconstruct letters already lost during resizing.
 

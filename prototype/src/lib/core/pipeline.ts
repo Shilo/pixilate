@@ -26,8 +26,8 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.10', constants: 40 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/3' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.11', constants: 42 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/4' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -427,7 +427,7 @@ function run(A: Analysis, o: NormalizedOptions) {
     let ix: Indexed = memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms })) // same cells, same options
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
-    if (o.cleanup && !exact) { ix = cleanup(ix, cells); add(ix.changed!); lap('cleanup') }
+    if (o.cleanup && !exact) { ix = cleanup(ix, cells, { lattice: route === 'grid' }); add(ix.changed!); lap('cleanup') }
     return ix
   }
   // D50: basis 'cells' (explicit option) = opaque cells on the grid route, alpha > 127 on the raster route
@@ -680,7 +680,7 @@ function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: Retu
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center), route = 'auto' | 'grid' | 'raster', cleanup = false (true = the
- *       Clean profile `ai-sprite-crisp/3`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       Clean profile `ai-sprite-crisp/4`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).

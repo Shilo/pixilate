@@ -7,6 +7,7 @@ import { dist2 as d2, srgbToOklab, toe, toeL } from './color.ts'
 
 const NB8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
 const ACCENT_L = 0.1125 // D58, D63: toe-L contrast of a protected 1-px accent against each 4-neighbour
+const ORPHAN_AGREE = 5, ORPHAN_NEAR = 0.15 // D76: a mixed grid-cell orphan goes when this many neighbours share one colour, or within this ΔE of them
 const SPECK_AREA = 0.005, SPECK_DE = 0.09 // background-speck rule: share of opaque cells, ΔE to a bg color
 
 /** Squared distance from point P[p..] to segment A[a..]-B[b..] in OKLab. */
@@ -235,8 +236,12 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
  * cleanup(indexed, cells, { pixelPerfect = true }) -> Indexed + `changed` (cells changed per rule:
  * orphan, rareLone, pinhole, island, pixelPerfect).
  * 1. orphans (no same-index 8-neighbor) -> opaque-neighbor mode only if dominance < 0.6 or
- *    ΔE(pixel, mode) < 0.08; never inside a 3x3 checker dither. Then lone 4-connected pixels of a
- *    color used ≤ 2 times with dominance < 0.5.
+ *    ΔE(pixel, mode) < 0.08. With `lattice` (cells sampled on a detected grid, D76) instead: dominance
+ *    < 0.6 and either ORPHAN_AGREE neighbours hold the mode or ΔE < ORPHAN_NEAR (a mixed cell in a calm
+ *    spot or close to its surroundings), or ΔE < 0.08 with all 8 neighbours one colour (a near-shade dot
+ *    in a flat field); full cells and contrasting cells in busy texture are drawn details.
+ *    Never inside a 3x3 checker dither. Then lone
+ *    4-connected pixels of a color used ≤ 2 times with dominance < 0.5.
  * 2. alpha pinholes enclosed by one index unless confirmed by the native grid; opaque islands with dominance < 0.6.
  * No pass changes a dither cell or a pure cell (`cells.pure`: every inset pixel identical).
  * 3. pixel-perfect: L-corner middle pixel on a 1 px stroke -> mode of its non-stroke neighbors,
@@ -244,7 +249,7 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
  *    of 8-adjacent candidates only the lowest raster.
  */
 export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pure?: Uint8Array },
-  { pixelPerfect = true, native }: { pixelPerfect?: boolean; native?: Indexed } = {}) {
+  { pixelPerfect = true, native, lattice = false }: { pixelPerfect?: boolean; native?: Indexed; lattice?: boolean } = {}) {
   const { w, h, palette } = indexed, n = w * h, dom = cells.dominance!, P = toe(palette)
   const prot = ditherMask(indexed.index, w, h)
   if (cells.pure) for (let p = 0; p < n; p++) prot[p] |= cells.pure[p] // exact cells are content, not noise
@@ -286,7 +291,12 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
       if (m === 0) continue // island: alpha step
       if (m === 8 && accent(old, x, y, v)) continue
       const md = mode(vals, m)
-      if (dom[p] < 0.6 || d2(P, v * 3, P, md * 3) < 0.08 * 0.08) cur[p] = md
+      if (lattice) {
+        let agree = 0
+        for (let i = 0; i < m; i++) if (vals[i] === md) agree++
+        const de2 = d2(P, v * 3, P, md * 3)
+        if ((dom[p] < 0.6 && (agree >= ORPHAN_AGREE || de2 < ORPHAN_NEAR * ORPHAN_NEAR)) || (agree === 8 && de2 < 0.08 * 0.08)) cur[p] = md
+      } else if (dom[p] < 0.6 || d2(P, v * 3, P, md * 3) < 0.08 * 0.08) cur[p] = md
     }
   }
   changed.orphan = diff(old, cur)

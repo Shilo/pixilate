@@ -55,6 +55,33 @@ describe('cleanup', () => {
     expect(out[5][5]).toBe('1')
   })
 
+  it('on grid cells (lattice) keeps drawn texture and removes only mixed or flat-field near-shade orphans (D76)', () => {
+    const busy = [
+      '1111111',
+      '1414141',
+      '1121411', // near-body orphan at (2,2) among black dots: texture
+      '1411141',
+      '1111111',
+      '1161111', // red orphan at (2,5), mixed cell, 8 body neighbours
+      '1111111',
+    ]
+    const mixed = { [5 * 7 + 2]: 0.4 }
+    let [ix, cells] = grid(busy, mixed)
+    let out = rows(cleanup(ix, cells, { lattice: true }))
+    expect(out[2][2]).toBe('2') // full cell, 5 of 8 neighbours agree: kept
+    expect(out[5][2]).toBe('1') // mixed cell in a calm spot: removed
+    expect(rows(cleanup(ix, cells))[2][2]).toBe('1') // without lattice the near-colour rule still applies
+    // four body and four black neighbours, mixed on the 4-neighbour cross (no accent), dominance 0.55 (above the
+    // rare-colour pass's 0.5): a contrasting cell is a detail sampled off-centre, a near-shade one goes
+    for (const [ch, kept] of [['6', true], ['2', false]]) {
+      ;[ix, cells] = grid(['11111', '14111', `11${ch}41`, '11441', '11111'], { [2 * 5 + 2]: 0.55 })
+      expect(rows(cleanup(ix, cells, { lattice: true, pixelPerfect: false }))[2][2]).toBe(kept ? ch : '1')
+    }
+    // a near-shade dot in a flat field goes at full dominance
+    ;[ix, cells] = grid(['1111', '1121', '1111'])
+    expect(rows(cleanup(ix, cells, { lattice: true }))[1][2]).toBe('1')
+  })
+
   it('sparse sparks survive (recall 1)', () => {
     const r = ['00000000000', '00500000050', '00000000000', '00000500000', '05000000000', '00000000500', '00000000000']
     const [ix, cells] = grid(r)
