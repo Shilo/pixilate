@@ -39,7 +39,7 @@ December 13, 2026 · Node 24.22.1
 
 **VERIFIED.** A focused test recovers a shifted S byte for byte in Faithful and Clean, in both transparent and opaque versions. A +0.58-cell control keeps the detector's original choice. The 101 committed ratchet cases and 86 showcase ratchet cases yielded identical output RGBA in the paired check. The showcase cases are **OBSERVED, local-only, not rights-cleared**.
 
-**OBSERVED, mixed procedural and local-only, not rights-cleared.** The seed-1 benchmark completed 906 cases with zero conversion or candidate errors and zero false grids in four no-grid scenes. The synthetic headline was 0.9874 median snapped match and 0.9763 for recommended outputs.
+**OBSERVED, mixed procedural and local-only, not rights-cleared.** The seed-1 benchmark completed 906 cases with zero conversion or candidate errors and zero false grids in four no-grid scenes. The synthetic headline was 0.9874 median snapped match and 0.9763 for recommended outputs. The reference comparison and report merge completed all 390 cases with zero Pixilate or reference-method errors.
 
 ## Reproduction
 
