@@ -31,7 +31,7 @@
     {#if scale > 1}<span class="multiplier num">{scale}×</span>{/if}
   </button>
   <button class="options" bind:this={optionsButton} popovertarget="export-options" aria-label={moreLabel(scale)} title={t('saveOptions')} disabled={!w}>
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#down" /></svg>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg>
   </button>
 </div>
 {#if disabled}<span class="sr-only" id="save-why">{disabled}</span>{/if}

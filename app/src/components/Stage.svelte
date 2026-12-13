@@ -1,4 +1,5 @@
 <script lang="ts">
+  import icons from '../lib/icons.svg?no-inline'
   import { t } from '../lib/i18n.ts'
   import type { Candidate, Report, Zoom } from '../lib/types.ts'
   import { beforeRect, fitZoom, pinchZoom, visibleSpan } from '../lib/geometry.ts'
@@ -363,9 +364,7 @@
                 type="range" min="0" max="100" step="any" bind:value={position}
                 aria-label={t('splitPosition')} aria-valuetext={splitValue(Math.round(position))}
               />
-              <svg class="handle" viewBox="0 0 32 32" aria-hidden="true">
-                <path d="M13 11 8 16l5 5m6-10 5 5-5 5" />
-              </svg>
+              <svg class="handle" viewBox="-6 -6 36 36" aria-hidden="true"><use href="{icons}#chevrons-left-right" /></svg>
             </div>
           {/if}
         </div>

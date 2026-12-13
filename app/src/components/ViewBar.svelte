@@ -25,7 +25,7 @@
   <div class="glass-segmented" role="group" aria-label={t('view')}>
     {#each ['before', 'split', 'after'] as const as m (m)}
       <button class="glass-segmented__item" aria-pressed={mode === m} aria-label={t(m)} title={t(m)} onclick={() => onmode(m)} disabled={!enabled}>
-        <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="{icons}#{m === 'before' ? 'photo' : m === 'split' ? 'split' : 'pixels'}" /></svg>
+        <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="{icons}#{m === 'before' ? 'image' : m === 'split' ? 'square-split-horizontal' : 'blocks'}" /></svg>
         {t(m)}
       </button>
     {/each}
@@ -45,7 +45,7 @@
     </button>
     <span class="divider"></span>
     <button class="icon-btn" title={t('fitView')} aria-label={t('fitView')} onclick={() => onzoom(0, null)} disabled={!enabled}>
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#fit" /></svg>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#maximize" /></svg>
     </button>
     <button class="icon-btn" aria-label={t('grid')} aria-pressed={showGrid} aria-disabled={!gridOk} disabled={!enabled}
       title={gridOk ? t('grid') : gridWhy} aria-describedby={gridOk ? undefined : 'grid-why'} onclick={ongrid}>

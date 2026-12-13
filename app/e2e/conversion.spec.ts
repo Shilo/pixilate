@@ -3,6 +3,13 @@ import { expect, test, type Download, type Page } from '@playwright/test'
 import { convertCandidates, canonicalHash } from '../../prototype/src/lib/core/pipeline.ts'
 import { decodeImage, encodePng } from '../../prototype/src/lib/decode.ts'
 
+// Phones keep Details in the More menu.
+async function openDetails(page: Page) {
+  const details = page.getByRole('button', { name: 'Details', exact: true })
+  if (!await details.isVisible()) await page.getByRole('button', { name: 'More', exact: true }).click()
+  await details.click()
+}
+
 // Owned procedural art only: a transparent, five-colour 16px sprite enlarged by exact 4px cells.
 // No fixture files, user art, network API or random input is needed.
 function fixture() {
@@ -92,7 +99,7 @@ test('production import, worker conversion and PNG/recipe downloads match the en
   expect(enlarged.equals(Buffer.from(encodePng({ width: 32, height: 32, data: pixels })))).toBe(true)
   expect(workers.length, 'enlargement must start an export worker').toBeGreaterThan(previousWorkers)
 
-  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  await openDetails(page)
   const recipeDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Save recipe (.json)', exact: true }).click()
   const recipe: unknown = JSON.parse((await bytes(await recipeDownload)).toString('utf8'))

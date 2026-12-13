@@ -1,4 +1,5 @@
 <script lang="ts">
+  import icons from '../lib/icons.svg?no-inline'
   import { t } from '../lib/i18n.ts'
   import type { GridOverride } from '../lib/types.ts'
   interface Props { derivation: string; label: string; editing: boolean; grid?: GridOverride | null; detected?: GridOverride | null; W: number; H: number; open?: boolean; ontoggle: () => void; onchange: (grid: GridOverride | null) => void }
@@ -44,9 +45,9 @@
 
 <button aria-label={t('adjustGrid')} title={t('adjustGrid')} id="grid-toggle" class="grid-toggle" aria-expanded={open} aria-controls={open ? 'grid-override' : undefined}
   onclick={() => { resetDraft(); ontoggle() }}>
-  <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+  <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="{icons}#grid-3x3" /></svg>
   <span>{label}</span>
-  <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+  <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="{icons}#chevron-right" /></svg>
 </button>
 {#if open}
   <div class="grid-override" id="grid-override" role="group" aria-labelledby="grid-label">

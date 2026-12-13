@@ -26,7 +26,7 @@ On a desktop, use **Hide settings** to give the artwork the full width. **Show s
 
 ## Language
 
-Use the globe in the toolbar, or open the image menu on a small screen and choose **Language**. **Automatic** follows the browser. Choosing a specific language keeps it for future visits. Switching languages preserves the current image, edits, zoom and PNG export settings.
+Open the **More** (…) menu in the toolbar and choose **Language**. The same menu holds **How it works**, the light and dark mode switch and, on small screens, **Details**. **Automatic** follows the browser. Choosing a specific language keeps it for future visits. Switching languages preserves the current image, edits, zoom and PNG export settings.
 
 Pixilate supports English, German, Spanish, French, Indonesian, Japanese, Korean, Brazilian Portuguese, Turkish and Simplified Chinese. English is the fallback. File names, recipe identifiers and raw diagnostic data keep their original values.
 
@@ -77,7 +77,7 @@ GlassKit 1.22.2 (`@jungherz-de/glasskit`, pinned exactly), MIT License, Copyrigh
 
 [Whisper-i18n](https://github.com/Shilo/whisper-i18n) 3.0.1 (MIT) provides message lookup, plurals, language detection and persistence. The catalogs ship with Pixilate.
 
-The SVG sprite in `src/lib/icons.svg` combines Lucide paths (ISC) with original glyphs. The worker bundles fast-png, iobuffer, fflate (MIT) and jpeg-js (BSD-3-Clause) through the engine. The full licence texts ship as `public/THIRD-PARTY-NOTICES.txt` (copied to `dist/`).
+The SVG sprite in `src/lib/icons.svg` holds Lucide icon paths (ISC). The worker bundles fast-png, iobuffer, fflate (MIT) and jpeg-js (BSD-3-Clause) through the engine. The full licence texts ship as `public/THIRD-PARTY-NOTICES.txt` (copied to `dist/`).
 
 ## Limits and remaining checks
 

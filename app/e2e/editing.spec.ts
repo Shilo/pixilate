@@ -3,6 +3,13 @@ import { expect, test, type Page } from '@playwright/test'
 import { analyze } from '../../prototype/src/lib/core/pipeline.ts'
 import { decodeImage, encodePng } from '../../prototype/src/lib/decode.ts'
 
+// Phones keep Details in the More menu.
+async function openDetails(page: Page) {
+  const details = page.getByRole('button', { name: 'Details', exact: true })
+  if (!await details.isVisible()) await page.getByRole('button', { name: 'More', exact: true }).click()
+  await details.click()
+}
+
 // A continuous ramp for blank size fields, or exact blocks for auto-sized replacements.
 function gradient(name: string, block = 1) {
   const width = 64, height = 64, data = new Uint8ClampedArray(width * height * 4)
@@ -53,7 +60,7 @@ test('unlinked dimensions start blank and an invalid edit blocks stale PNG and r
   await expect(save).toBeDisabled()
   // An aria-disabled button still receives clicks. Exercise its guard, bypassing Playwright's check.
   await save.dispatchEvent('click')
-  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  await openDetails(page)
   await expect(page.getByRole('button', { name: 'Save recipe (.json)' })).toBeDisabled()
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await width.fill('37')
@@ -73,7 +80,7 @@ test('clearing the only grid discards its result and requires a new size', async
   await down.press('Enter')
   await expect(page.getByRole('img', { name: /^Pixel art, 16 by 8 pixels/ })).toBeVisible()
   await expect(save).toBeEnabled()
-  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  await openDetails(page)
   const [recipe] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Save recipe (.json)' }).click(),
@@ -223,7 +230,7 @@ test('animated input uses the same still for comparison and conversion', async (
   const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
   const { img } = await decodeImage(await readFile(await download.path()), 'image/png')
   expect(Array.from(img.data)).toEqual([255, 0, 0, 255])
-  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  await openDetails(page)
   await expect(page.getByRole('dialog')).toContainText('Only the first frame is used.')
 })
 
@@ -288,7 +295,7 @@ test('direct styles bypass a manual grid without clearing it or changing the rec
     const i = 4 * (y * 16 + x)
     expect(Array.from(img.data.slice(i, i + 4))).toEqual([16*x, 16*y, 255 - 4*x - 4*y, 255])
   }
-  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  await openDetails(page)
   const [recipe] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save recipe (.json)' }).click()])
   expect(JSON.parse(await readFile(await recipe.path(), 'utf8'))).toMatchObject({
     grid: null, options: { manualPeriod: null, colors: 'auto' }, style: { chosen: 'nearest' },

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import icons from '../lib/icons.svg?no-inline'
   import { t } from '../lib/i18n.ts'
   import type { Candidate, ResultReply } from '../lib/types.ts'
   interface Props { source: string; result: ResultReply; shown: string | null; onchoose: (id: string) => void }
@@ -35,7 +36,7 @@
           {:else if c}
             <canvas class="thumb" class:opaque={!c.report.output.transparent} {@attach thumb(c)} aria-hidden="true"></canvas>
           {/if}
-          {#if sid === shown}<svg viewBox="0 0 16 16" class="selected" aria-hidden="true"><path d="m4 8 3 3 5-6"/></svg>{/if}
+          {#if sid === shown}<svg viewBox="-5 -5 34 34" class="selected" aria-hidden="true"><use href="{icons}#check" /></svg>{/if}
           {#if best && sid !== shown}
             <span class="best" aria-hidden="true" title={t('recommended')}>★</span>
           {/if}
@@ -71,7 +72,7 @@
   }
   .selected {
     position: absolute; bottom: 4px; right: 4px; width: 17px; height: 17px; border-radius: 50%;
-    background: var(--gl-color-primary); stroke: var(--gl-color-on-primary); stroke-width: 1.8; fill: none; stroke-linecap: round;
+    background: var(--gl-color-primary); stroke: var(--gl-color-on-primary); stroke-width: 3.5; fill: none; stroke-linecap: round; stroke-linejoin: round;
   }
   label:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 5px; border-radius: 7px; }
   @media (hover: hover) { label:not(.on):hover .swatch { outline: 2px solid var(--gl-border-medium); outline-offset: 2px; } }

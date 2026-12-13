@@ -6,6 +6,7 @@ const languages = ['en', 'de', 'es', 'fr', 'id', 'ja', 'ko', 'pt-BR', 'tr', 'zh-
 const stored = (page: Page) => page.evaluate(() => localStorage.getItem('pixilate.locale'))
 const current = (page: Page) => page.locator('html')
 const picker = (page: Page) => page.getByRole('combobox')
+const more = (page: Page) => page.locator('.more-btn')
 
 for (const theme of ['dark', 'light']) test(`themed language picker supports keyboard selection in ${theme} mode`, async ({ page, isMobile }) => {
   await page.addInitScript(mode => localStorage.setItem('pixilate-theme', mode), theme)
@@ -13,7 +14,7 @@ for (const theme of ['dark', 'light']) test(`themed language picker supports key
   await page.goto('/')
   await expect(page.locator('#save')).toBeEnabled()
   await expect(current(page)).toHaveAttribute('data-theme', theme)
-  if (isMobile) await page.locator('.filename').click()
+  await more(page).click()
   const select = picker(page)
   await select.click()
   await expect(select).toHaveCSS('appearance', 'base-select')
@@ -27,14 +28,14 @@ for (const theme of ['dark', 'light']) test(`themed language picker supports key
   expect(box!.x + box!.width).toBeLessThan(page.viewportSize()!.width)
   expect(box!.height).toBeGreaterThanOrEqual(isMobile ? 44 : 38)
   expect(box!.y).toBeGreaterThan(0)
-  if (isMobile) expect(Math.abs(box!.x + box!.width / 2 - page.viewportSize()!.width / 2)).toBeLessThan(2)
-  else {
-    const globe = (await select.boundingBox())!
-    const right = box!.x + box!.width + 8 // option inset including the menu border
-    expect(Math.abs(right - globe.x - globe.width)).toBeLessThan(2)
-    expect(box!.y).toBeGreaterThan(globe.y + globe.height)
-    expect(box!.y).toBeLessThan(80)
-  }
+  // The picker opens in place of the More menu: right-aligned under its button, or held 12px inside the screen.
+  const button = (await page.locator('.more-btn').boundingBox())!
+  const right = box!.x + box!.width + 8 // option inset including the menu border
+  const vw = page.viewportSize()!.width
+  const edge = Math.min(Math.max(button.x + button.width, Math.min(280, vw - 24) + 12), vw - 12)
+  expect(Math.abs(right - edge)).toBeLessThan(2)
+  expect(box!.y).toBeGreaterThan(button.y + button.height)
+  expect(box!.y).toBeLessThan(isMobile ? 140 : 80)
   await page.keyboard.press('End')
   await page.keyboard.press('Enter')
   const last = await select.locator('option').last().getAttribute('value')
@@ -42,12 +43,11 @@ for (const theme of ['dark', 'light']) test(`themed language picker supports key
 })
 
 async function selectLanguage(page: Page, id: string, expected = id) {
-  const compact = !await picker(page).isVisible()
-  if (compact) await page.locator('.filename').click()
+  await more(page).click()
   await picker(page).selectOption(id)
   await expect(current(page)).toHaveAttribute('lang', expected)
   await expect(picker(page)).toHaveValue(id)
-  if (compact) await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
 }
 
 test('all ten languages update the active workspace without resetting the preview or changing the PNG', async ({ page }) => {
@@ -68,7 +68,7 @@ test('all ten languages update the active workspace without resetting the previe
     return { name: file.suggestedFilename(), data: await readFile(await file.path()) }
   }
   const before = await download()
-  const options = page.locator('.utils select option')
+  const options = page.locator('.more select option')
   expect((await options.evaluateAll(nodes => nodes.map(el => el.getAttribute('value')))).sort()).toEqual(['', ...languages].sort())
   for (const id of languages) {
     const words = await catalog(id)
@@ -155,7 +155,7 @@ test('a failed language download keeps the working language and image', async ({
   await page.route('**/assets/de-*.js', route => route.fulfill({ status: 503 }))
   await page.goto('/')
   await expect(page.locator('.art canvas')).toBeVisible()
-  if (!await picker(page).isVisible()) await page.locator('.filename').click()
+  await more(page).click()
   await picker(page).selectOption('de')
   await expect(page.getByRole('alert')).toContainText('Couldn’t load that language')
   await expect(current(page)).toHaveAttribute('lang', 'en')

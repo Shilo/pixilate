@@ -131,7 +131,7 @@
   const filename = $derived(file ? file.name ?? t('pasted') : '')
   const documentName = $derived(info ? topDims(filename, info.width, info.height) : filename)
   const compactSections = $derived([
-    { id: 'size', icon: 'size', title: t('size'), value: dirty ? t('editSize') : isValid(size) ? dims(size.w, size.h) : t('chooseSize'),
+    { id: 'size', icon: 'ruler', title: t('size'), value: dirty ? t('editSize') : isValid(size) ? dims(size.w, size.h) : t('chooseSize'),
       label: isValid(size) ? sizeName(size.w, size.h, sizeCaption) : t('chooseSize') },
     { id: 'style', icon: 'layers', title: t('style'), value: styleLabel(shownStyle), label: t('style') },
     { id: 'colours', icon: 'palette', title: t('colours'), value: tools.colors === 'auto' ? t('auto') : tools.colors, label: t('colours') },
@@ -663,7 +663,7 @@
     </h2>
     {#if id === 'size' && info && status !== 'needs'}
       <button class="text-action presets-toggle" aria-expanded={presetsOpen} onclick={() => (presetsOpen = !presetsOpen)}>
-        {t('sizePresets')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#down" /></svg>
+        {t('sizePresets')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg>
       </button>
     {:else if id === 'style' && overridden}
       <button class="text-action" onclick={useBest}>{t('useBest')}</button>
@@ -684,7 +684,7 @@
   <!-- Keep a focused phone field available if the layout switches back to a side inspector. -->
   <div class="dock-scroll" onfocusin={() => (inspectorOpen = true)}>
     <section class="block sizing" id="panel-size" hidden={!side && openSection !== 'size'} aria-labelledby="h-size">
-      {@render sectionHead('size', t('outputSize'), 'size')}
+      {@render sectionHead('size', t('outputSize'), 'ruler')}
       {#if info}
         <SizePicker {size} W={info.width} H={info.height} {info} {prefilled} presetsOpen={status === 'needs' || presetsOpen}
           heading={status === 'needs' ? needsHeading(needs, info) : null}
@@ -749,12 +749,12 @@
     <div class="inspector-foot">
       {#if cand}
         <span class="output-label num small">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#photo" /></svg>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#image" /></svg>
           {dims(cand.width * scale, cand.height * scale)} px
         </span>
       {/if}
       <button class="text-action full-reset" disabled={!canReset} onclick={resetEdits}>
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#reset" /></svg>{t('reset')}
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#rotate-ccw" /></svg>{t('reset')}
       </button>
     </div>
   {:else}
