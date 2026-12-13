@@ -203,10 +203,11 @@
       color: transparent; font-size: 0; min-inline-size: 0;
     }
     .language select::picker-icon { display: none; }
+    .utils .language { anchor-name: --language-button; }
     .language select::picker(select) {
       position: fixed; position-area: none; position-try-fallbacks: none;
       inset: calc(var(--head-h) - 3px) 12px auto auto;
-      right: max(12px, anchor(right)); margin: 0; padding: 7px;
+      right: max(12px, anchor(--language-button right, 12px)); margin: 0; padding: 7px;
       width: min(320px, 100vw - 24px); max-height: calc(100dvh - var(--head-h) - 14px);
       overflow: auto; overscroll-behavior: contain; scroll-padding: 7px;
       background: var(--floating); color: var(--gl-color-text); box-shadow: var(--menu-shadow);

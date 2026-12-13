@@ -9,6 +9,7 @@ const picker = (page: Page) => page.getByRole('combobox')
 
 for (const theme of ['dark', 'light']) test(`themed language picker supports keyboard selection in ${theme} mode`, async ({ page, isMobile }) => {
   await page.addInitScript(mode => localStorage.setItem('pixilate-theme', mode), theme)
+  if (!isMobile && theme === 'dark') await page.setViewportSize({ width: 1920, height: 951 })
   await page.goto('/')
   await expect(page.locator('#save')).toBeEnabled()
   await expect(current(page)).toHaveAttribute('data-theme', theme)
@@ -27,7 +28,13 @@ for (const theme of ['dark', 'light']) test(`themed language picker supports key
   expect(box!.height).toBeGreaterThanOrEqual(isMobile ? 44 : 38)
   expect(box!.y).toBeGreaterThan(0)
   if (isMobile) expect(Math.abs(box!.x + box!.width / 2 - page.viewportSize()!.width / 2)).toBeLessThan(2)
-  else expect(box!.y).toBeLessThan(80)
+  else {
+    const globe = (await select.boundingBox())!
+    const right = box!.x + box!.width + 8 // option inset including the menu border
+    expect(Math.abs(right - globe.x - globe.width)).toBeLessThan(2)
+    expect(box!.y).toBeGreaterThan(globe.y + globe.height)
+    expect(box!.y).toBeLessThan(80)
+  }
   await page.keyboard.press('End')
   await page.keyboard.press('Enter')
   const last = await select.locator('option').last().getAttribute('value')
