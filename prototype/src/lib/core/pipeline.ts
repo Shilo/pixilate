@@ -27,8 +27,8 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.16', constants: 46 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/7' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.17', constants: 47 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/8' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -455,7 +455,7 @@ function run(A: Analysis, o: NormalizedOptions) {
     // A smaller Auto palette joins nearby shades before Clean removes isolated pixels.
     // Keep it out of the shared cache so Smooth always sees its full palette.
     let ix: Indexed = continuous && o.cleanup && o.colors === 'auto' && !o.palette
-      ? cutout ? buildPalette(cells, { colors: 16 }) : posterPalette(cells)
+      ? cutout ? buildPalette(cells, { colors: 28 }) : posterPalette(cells)
       : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms }))
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
@@ -844,7 +844,7 @@ function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center), route = 'auto' | 'grid' | 'raster', cleanup = false (true = the
- *       Clean profile `ai-sprite-crisp/7`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       Clean profile `ai-sprite-crisp/8`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).

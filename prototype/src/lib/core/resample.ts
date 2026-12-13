@@ -282,8 +282,8 @@ export function resampleToTarget(img: Image, targetW: number, targetH: number, b
   const cells = select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab)
 
   // select guarantees at least eight covered samples in every visible cell.
-  // Keep a supported outline dark. Smooth lifts extreme shadows, while Clean
-  // flattens all but highlights. Take the sample nearest the desired lightness.
+  // Keep supported outlines dark. Smooth lifts extreme shadows. Clean flattens
+  // midtones while favoring samples close to the selected color's chroma.
   if (blend === 'sprite' || blend === 'flat') {
     const sw = targetW * 4
     for (let p = 0; p < cells.alpha.length; p++) {
@@ -302,14 +302,17 @@ export function resampleToTarget(img: Image, targetW: number, targetH: number, b
       }
       let pick = first
       if (!rim || dark < 2) {
-        const L = cells.lab[p * 3]
+        const c = p * 3, L = cells.lab[c]
         if (blend === 'flat' ? L > 0.65 : sum / n - L < 0.15) continue
         const aim = blend === 'flat' ? L + (sum / n - L) * 0.8 : L * 0.55 + sum / n * 0.45
         let best = Infinity
         for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
           const q = start + j * sw + i
           if (A[q] < 0.5) continue
-          const d = Math.abs(lab[q * 3] - aim)
+          const k = q * 3, dL = lab[k] - aim
+          const d = blend === 'flat'
+            ? dL * dL + (lab[k + 1] - cells.lab[c + 1]) ** 2 + (lab[k + 2] - cells.lab[c + 2]) ** 2
+            : Math.abs(dL)
           if (d < best) { best = d; pick = q }
         }
       }

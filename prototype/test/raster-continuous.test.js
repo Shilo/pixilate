@@ -82,7 +82,7 @@ it('weights visible samples without mixing transparent padding into the subject'
   expect(rim.lab[9]).toBeCloseTo(1, 5)
 })
 
-it('uses a sixteen-color cutout palette for a broad color ramp without exceeding explicit limits', () => {
+it('retains more than sixteen shades on a broad cutout ramp and honors explicit limits', () => {
   const ramp = createImage(251, 247)
   for (let y = 0; y < ramp.height; y++) for (let x = 0; x < ramp.width; x++) {
     ramp.data.set([x, y, 255 - x, x < 51 ? 0 : 255], 4 * (y * ramp.width + x))
@@ -90,8 +90,8 @@ it('uses a sixteen-color cutout palette for a broad color ramp without exceeding
   const settings = { targetW: 16, targetH: 16, fit: 'stretch', cleanup: true }
   const auto = convert(ramp, settings)
   expect(auto.report.grid.class).toBe('none')
-  expect(auto.report.output.colors).toBeGreaterThan(8)
-  expect(auto.report.output.colors).toBeLessThanOrEqual(16)
+  expect(auto.report.output.colors).toBeGreaterThan(16)
+  expect(auto.report.output.colors).toBeLessThanOrEqual(28)
   expect(convert(ramp, { ...settings, colors: 8 }).report.output.colors).toBeLessThanOrEqual(8)
 })
 
