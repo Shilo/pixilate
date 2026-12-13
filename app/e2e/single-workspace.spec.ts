@@ -237,4 +237,19 @@ test('native pixels stay aligned when switching to Before at Fit', async ({ page
   await page.getByRole('button', { name: 'Before', exact: true }).click()
   await expect(art.locator('img.src')).toBeAttached()
   expect((await pixels()).equals(after)).toBe(true)
+
+  const widthInput = page.getByRole('spinbutton', { name: 'Width' })
+  if (!await widthInput.isVisible()) await page.getByRole('button', { name: /^Size,/ }).click()
+  await widthInput.fill('256')
+  await expect(page.locator('#save')).toHaveAccessibleName(/256\s*×\s*256/)
+  await expect(page.getByRole('status').first()).toContainText('Nearest Neighbor, best match')
+  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
+  const { img } = await decodeImage(await readFile(await file.path()), 'image/png')
+  expect([img.width, img.height]).toEqual([256, 256])
+  let mismatches = 0
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    const src = ((y >> 1) * width + (x >> 1)) * 4
+    for (let k = 0; k < 4; k++) if (img.data[4 * (y * 256 + x) + k] !== data[src + k]) mismatches++
+  }
+  expect(mismatches).toBe(0)
 })

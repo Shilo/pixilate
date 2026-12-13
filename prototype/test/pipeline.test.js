@@ -664,18 +664,53 @@ describe('convert: smooth-upscale fallback (second-difference lattice)', () => {
 describe('convertCandidates', () => {
   const ids = (r) => r.candidates.map((c) => c.id)
 
+  it('preserves native sprites and repeats their pixels for integer enlargements', () => {
+    for (const { img } of proceduralSprites(1)) {
+      const target = k => ({ targetW: k * img.width, targetH: k * img.height })
+      expect(convertCandidates(img, target(1)).recommended).toBe('original')
+      const enlarged = convertCandidates(img, target(2))
+      expect(enlarged.recommended).toBe('nearest')
+      expect(enlarged.candidates[0].image).toEqual(nn(img, 2))
+      expect(convertCandidates(img, { ...target(2), colors: 4 }).alias.nearest).toBeUndefined()
+    }
+  })
+
+  it('keeps direct reduction manual, sampling pixel centres with source alpha', () => {
+    const img = gradient(32, 16)
+    img.data[4 * 33 + 3] = 85
+    const r = convertCandidates(img, { targetW: 16, targetH: 8 })
+    expect(r.recommended).not.toBe('nearest')
+    const c = r.candidates.find(c => c.id === 'nearest')
+    expect(c.report.recipe.alphaPolicy).toBe('Preserve')
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) {
+      const i = 4 * (16 * y + x), j = 4 * (32 * (2 * y + 1) + 2 * x + 1)
+      expect(c.image.data.slice(i, i + 4)).toEqual(img.data.slice(j, j + 4))
+    }
+  })
+
+  it('respects fit, cover, and stretch and avoids recommending fractional enlargement', () => {
+    for (const [fit, resized, offset, crop] of [
+      ['contain', [36, 42], [7, 0], null], ['cover', [50, 42], [0, 0], [0, 4, 24, 24]],
+      ['stretch', [50, 42], [0, 0], null],
+    ]) {
+      const r = convertCandidates(BLOB, { targetW: 50, targetH: 42, fit })
+      expect(r.recommended).not.toBe('nearest')
+      expect(r.candidates.find(c => c.id === r.alias.nearest).report.fit).toMatchObject({ resized, offset, crop })
+    }
+  })
+
   it('grid input: grid / clean / smooth from one analysis, a reduction recommends grid (smooth when weak)', () => {
     const { img } = degrade(BLOB, PRESETS['gpt-image-like'], 11), [N, M] = analyze(img).suggestedSize
     const r = convertCandidates(img, { targetW: Math.round(0.7 * N), targetH: Math.round(0.7 * M), fit: 'stretch' })
-    expect(ids(r)).toEqual(['grid', 'clean', 'smooth'])
+    expect(ids(r)).toEqual(['grid', 'clean', 'smooth', 'nearest'])
     expect(r.recommended).toBe(r.analysis.grid.class === 'weak' ? 'smooth' : 'grid')
-    expect(r.candidates.map((c) => [c.report.route, c.report.cleanup.profile])).toEqual([['grid', null], ['grid', CLEAN_PROFILE], ['raster', null]])
+    expect(r.candidates.map((c) => [c.report.route, c.report.cleanup.profile])).toEqual([['grid', null], ['grid', CLEAN_PROFILE], ['raster', null], [null, null]])
     expect(r.analysis.suggestedSize).toEqual([N, M])
   })
 
   it('no grid: clean (raster + Clean) and smooth, smooth recommended', () => {
     const r = convertCandidates(gradient(256, 128), { targetW: 32, targetH: 16 })
-    expect(ids(r).every((id) => id === 'clean' || id === 'smooth')).toBe(true)
+    expect(ids(r).every((id) => id === 'clean' || id === 'smooth' || id === 'nearest')).toBe(true)
     expect(r.recommended).toBe('smooth')
   })
 

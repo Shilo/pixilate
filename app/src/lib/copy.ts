@@ -36,7 +36,7 @@ export const T = {
   },
 }
 
-export const STYLE_ORDER = ['original', 'grid', 'clean', 'smooth'] as const
+export const STYLE_ORDER = ['original', 'grid', 'clean', 'smooth', 'nearest'] as const
 const knownStyle = (id?: string | null): id is typeof STYLE_ORDER[number] => STYLE_ORDER.some(style => style === id)
 export const styleLabel = (id?: string | null) => knownStyle(id) ? t(`style_${id}`) : id ?? ''
 export const styleDesc = (id: string | null, _route?: string | null) => knownStyle(id) ? t(`desc_${id}`) : ''
@@ -44,6 +44,7 @@ export const styleDesc = (id: string | null, _route?: string | null) => knownSty
 export function reason(rec: Pick<Recommendation, 'rule' | 'evidence'> | null, gridClass?: string | null) {
   const ev = rec?.evidence ?? ''
   switch (rec?.rule) {
+    case 'integer-scale': return t('reasonNearest')
     case 'identity': return t('reasonIdentity')
     case 'exact': return t('reasonExact')
     case 'no-grid': return gridClass === 'weak' ? t('reasonWeak') : t('reasonNoGrid')

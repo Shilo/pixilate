@@ -20,7 +20,7 @@
 
 <fieldset class="styles">
   <legend class="sr-only">{t('style')}</legend>
-  <div class="opts">
+  <div class="opts" class:four={list.length === 4}>
     {#each list as c (c.id)}
       {@const best = c.id === result.recommended}
       {@const sid = styleIdOf(c, result)}
@@ -33,6 +33,9 @@
         <span class="swatch">
           <canvas class="thumb" class:opaque={!c.report.output.transparent} {@attach thumb(c)} aria-hidden="true"></canvas>
           {#if c.id === shown}<svg viewBox="0 0 16 16" class="selected" aria-hidden="true"><path d="m4 8 3 3 5-6"/></svg>{/if}
+          {#if best && c.id !== shown}
+            <span class="best" aria-hidden="true" title={t('recommended')}>★</span>
+          {/if}
         </span>
         <span class="name">{styleLabel(sid)}</span>
       </label>
@@ -43,6 +46,11 @@
 <style>
   fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
   .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(4.4rem, 100%), 1fr)); gap: 12px; }
+  .opts.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .name { text-align: center; overflow-wrap: anywhere; line-height: 1.25; }
+  @container (max-width: 17rem) {
+    .opts.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   label { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .swatch { display: block; position: relative; width: 100%; height: 62px; background: var(--seg-track); border-radius: 7px; }
   .thumb { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; padding: 4px; border-radius: inherit; }
@@ -50,6 +58,10 @@
   .name { font-size: .8125rem; color: var(--gl-color-text-muted); font-weight: 520; }
   .on .swatch { outline: 2px solid var(--ring); outline-offset: 2px; }
   .on .name { color: var(--ring); font-weight: 620; }
+  .best {
+    position: absolute; bottom: 4px; right: 4px; width: 18px; height: 18px; text-align: center;
+    background: var(--seg-track); color: var(--ring); font-size: 13px; line-height: 18px; border-radius: 50%;
+  }
   label:only-child { flex-direction: row; gap: 14px; }
   label:only-child .swatch { width: 68px; height: 46px; }
   .selected {

@@ -15,7 +15,9 @@
 
   let el = $state<HTMLDivElement>(undefined!)
   let art = $state<HTMLDivElement>(undefined!)
-  let width = $state(0), height = $state(0)
+  // Wrapped controls can leave a fractional viewport. Keep the full Fit inset.
+  let bounds = $state<DOMRectReadOnly>()
+  const width = $derived(bounds?.width ?? 0), height = $derived(bounds?.height ?? 0)
   const padding = $derived(width >= 650 && height >= 420 ? 12 : 8)
   let scrollX = $state(0), scrollY = $state(0)
   function readScroll() {
@@ -287,8 +289,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={el}
-  bind:clientWidth={width}
-  bind:clientHeight={height}
+  bind:contentRect={bounds}
   style:--padding="{padding}px"
   style:--gutter-x="{gutterX}px"
   style:--gutter-y="{gutterY}px"

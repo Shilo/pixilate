@@ -47,7 +47,7 @@ test.each([['lighthouse', 144, 96], ['cat', 36, 30], ['island', 36, 34], ['potio
     const info = await ask(handle, { type: 'open', jobId: 1, bytes, mime: 'image/png', analyze: true })
     expect(info.grid.suggestedSize).toEqual([w, h])
     const result = await ask(handle, { type: 'convert', jobId: 2, opts: toEngineOpts({ w, h }) })
-    expect(new Set(result.candidates.map(candidate => candidate.hash)).size).toBe(3)
+    expect(new Set(result.candidates.map(candidate => candidate.hash)).size).toBe(4)
     const best = result.candidates.find(candidate => candidate.id === result.recommended)
     expect(Buffer.from(best.png).equals(sample('-thumb'))).toBe(true)
   }, 15000,

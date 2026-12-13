@@ -522,6 +522,7 @@
   function choose(id: string) {
     if (mode === 'before') mode = 'after'
     chosen = id === result!.recommended ? null : id
+    if (cand) announce(readyStatus(cand.width, cand.height, shownStyle, shown === result!.recommended))
   }
   function useBest() { choose(result!.recommended); focusStage() }
   function styleN(n: number) {
