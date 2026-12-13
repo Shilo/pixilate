@@ -60,6 +60,18 @@
 
 **VERIFIED.** Node 24.22.1, npm 11.19.1. Type checking reported zero errors and warnings. The serial suite passed all 19 files with 420 passes, two expected failures and 22 skips. The first run flagged the old profile version in the stroke test. Its profile expectation now matches version 6. Both ratchets passed with unchanged baselines.
 
+**OBSERVED, local-only, not rights-cleared.** The first benchmark stopped without a diagnostic. The full rerun completed all 906 cases with zero conversion or candidate errors. Median recoverable snapped match was .9874 on 420 primary synthetic cases. The comparison used five low-priority shards and a fresh cache. All 390 records parsed with zero engine or reference errors and the merge completed.
+
+**OBSERVED, local-only, not rights-cleared.** The [style judge](style-judge.md) compared 5bdea66 against 719a31f on seeds 101–112. All comparable outputs tied. **CODE-DERIVED.** Both judge suites use CANVAS_OPTS with automatic background removal, which excludes D79 and D83. The judge checks preservation on this path. The gallery and fresh batch above exercise background-off conversion. Original has fewer comparable outputs because 719a31f only offers it at source size.
+
+| Style | Ground truth W/T/L | Raster W/T/L |
+| --- | ---: | ---: |
+| Original | 0/281/0 | 0/0/0 |
+| Nearest | 0/3361/0 | 0/399/0 |
+| Faithful | 0/3361/0 | 0/399/0 |
+| Clean | 0/3361/0 | 0/399/0 |
+| Smooth | 0/3361/0 | 0/399/0 |
+
 ## Iteration 2
 
 **CODE-DERIVED.** Engine 0.14.14 keeps the existing eligibility checks for opaque, large reductions without a grid. Smooth mixes the selected shade equally with the footprint mean. It joins an isolated shade only to a similar neighbor. Clean takes one quarter of the mean and three quarters of the selector, then builds a palette of at most six colors on Auto. It joins unprotected singletons regardless of dominance. Both passes preserve interior light or dark accents and dither. Neither guarantees zero isolated pixels. The [algorithm reference](../algorithm-reference.md) details the guards, explicit color controls and separate grid behavior.
