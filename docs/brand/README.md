@@ -15,7 +15,7 @@ The left wing follows a smooth curve. The right wing steps along a pixel grid. T
 | Single color | [Black](logo-mono.svg) · [White](logo-white.svg) · [Symbol](../../app/public/icons/monochrome.svg) |
 | Browser tabs | [Adaptive SVG](../../app/public/favicon.svg) · [ICO](../../app/public/favicon.ico) |
 | Home screen | [Apple](../../app/public/apple-touch-icon.png) · [Web app icons](../../app/public/icons/) |
-| Link previews | [Website and Discord, 1200 × 630](../../app/public/og.png) · [GitHub repository, 1280 × 640](github-social.png) |
+| Website, Discord and GitHub | [Shared social preview, 1280 × 640](../../app/public/og.png) |
 
 On dark surfaces use ivory `#FFF9ED` and amber `#FFAD23`. On light surfaces use ink `#16171C` and orange `#E86A10`. Keep the wings together with the original gap and leave at least one step of clear space around the mark.
 
