@@ -26,7 +26,7 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.12', constants: 42 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.13', constants: 43 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/3' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -355,6 +355,32 @@ function rowOf(N: number, T: number) {
   if (k >= 2 && Math.abs(r - k) <= 0.02 * k) return { kind: 'reduce', k }
   if (ki >= 2 && Math.abs(T / N - ki) <= 0.02 * ki && T % ki === 0) return { kind: 'up', k: ki }
   return { kind: 'nonint', k: 0 }
+}
+
+/** D78: does an indexed output show a subject at all? `many` stops at the second visible colour. */
+function visibleSummary(index: ArrayLike<number>) {
+  let pixels = 0, first = -1, many = false
+  for (let i = 0; i < index.length; i++) {
+    const k = index[i]
+    if (k < 0) continue
+    pixels++
+    if (first < 0) first = k
+    else if (k !== first) { many = true; break }
+  }
+  return { pixels, many }
+}
+
+/** D78: the source's visible pixels under Binary(128) and whether they use more than one colour. */
+function sourceSummary(d: Uint8Array | Uint8ClampedArray) {
+  let pixels = 0, first = -1, many = false
+  for (let p = 0; p < d.length; p += 4) {
+    if (d[p + 3] < 128) continue
+    pixels++
+    const key = (d[p] << 16) | (d[p + 1] << 8) | d[p + 2]
+    if (first < 0) first = key
+    else if (key !== first) { many = true; break }
+  }
+  return { pixels, many }
 }
 
 /** One route on a shared analysis. */
@@ -726,6 +752,61 @@ function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: Retu
   }
 }
 
+/** D78: below this mean cell dominance an opaque lattice is coarser than the art (its cells mix colours). */
+const FALLBACK_DOM = 0.8
+
+/**
+ * D78: an opaque source read on an opaque lattice whose cells mix several colours is a genuine coarse
+ * reduction: every output at this target is an approximation. Measured: proc-ui/bicubic-x8 (0.54) and
+ * onebit-td/native (0.73) both lose exact-colour fidelity under the raster route (0.535 -> 0.352 and
+ * 0.887 -> 0.702 emSnap), while uniform cells (>= 0.85) gain (0.518 -> 1.000 on gen-lines/nonint56).
+ */
+function coarseMixedLattice(A: Analysis, g: { native: number[]; cuts: { x: number[]; y: number[] } }) {
+  const d = A.img.data
+  for (let p = 3; p < d.length; p += 4) if (d[p] < 128) return false
+  const grid = { x: { count: g.native[0], cuts: Float64Array.from(g.cuts.x) }, y: { count: g.native[1], cuts: Float64Array.from(g.cuts.y) } } as unknown as Grid
+  const c = sampleCells(A.img, grid)
+  const n = c.w * c.h
+  if (!n) return false
+  let sum = 0
+  for (let i = 0; i < n; i++) {
+    if (!c.alpha[i]) return false
+    sum += c.dominance[i]
+  }
+  return sum / n < FALLBACK_DOM
+}
+
+/**
+ * D78: a style must never come out blank for a visible subject. A grid-route reduction can lose every
+ * pixel or every colour when the lattice is coarse or wrong (its cell insets then hold no opaque pixel
+ * and its means collapse to the backdrop), and Clean can erase the last rare colour. Render the raster
+ * route for that style instead (Clean retries without the profile), which keeps the subject.
+ */
+function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run>): ReturnType<typeof run> {
+  const route = r.report.route
+  if (o.manualPeriod || (route !== 'grid' && !o.cleanup) || !r.indexed) return r // a user grid is explicit
+  const shown = visibleSummary(r.indexed.index)
+  if (shown.pixels && shown.many) return r
+  const src = sourceSummary(A.img.data)
+  if (!src.pixels || (shown.pixels && !src.many)) return r
+  if (route === 'grid' && r.report.grid && coarseMixedLattice(A, r.report.grid)) return r
+  const tried = new Set<string>()
+  for (const cleanupAlt of o.cleanup ? [true, false] : [false]) {
+    const key = `raster ${cleanupAlt}`
+    if (key === `${route} ${o.cleanup}` || tried.has(key)) continue
+    tried.add(key)
+    const alt = run(A, { ...o, route: 'raster', cleanup: cleanupAlt })
+    const kept = alt.indexed ? visibleSummary(alt.indexed.index) : { pixels: 0, many: false }
+    if (!kept.pixels || (src.many && !kept.many)) continue
+    return { ...alt, report: {
+      ...alt.report,
+      path: 'fallback-raster',
+      warnings: [...alt.report.warnings, 'grid route refused: the reduction had no visible subject, used raster'],
+    } }
+  }
+  return r
+}
+
 /**
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
@@ -741,7 +822,8 @@ export function convert(img: Image, opts: Options = {}, bytes: Uint8Array | null
   checkImage(img)
   const o = normalize(opts)
   if (isNoop(img, o)) return identity(img, o)
-  return run(analysis(img, o, bytes), o)
+  const A = analysis(img, o, bytes)
+  return keepSubject(A, o, run(A, o))
 }
 
 const sameImage = (a: Image, b: Image) => a.width === b.width && a.height === b.height && a.data.every((v, i) => v === b.data[i])
@@ -907,13 +989,14 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
     let r
     try {
       r = id === 'nearest' ? nearest(A.img, o, recover ? A.grid : undefined)
-        : over ? run(A, { ...o, ...over }) : identity(img, o)
+        : over ? keepSubject(A, { ...o, ...over }, run(A, { ...o, ...over })) : identity(img, o)
     } catch (e) {
       if (!(e instanceof PixilateError)) throw e
       failed.push({ id, code: e.code, message: e.message }); firstError ??= e
       continue
     }
-    const dup = candidates.find((c) => sameImage(c.image, r.image))
+    const dup = r.report.path === 'fallback-raster' ? undefined
+      : candidates.find((c) => c.report.path !== 'fallback-raster' && sameImage(c.image, r.image))
     if (styles) {
       const style: Candidate = { id, ...r }
       if (dup) style.image = dup.image
