@@ -1,4 +1,4 @@
-# <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/mark.svg"><img src="../app/public/mark-light.svg" width="32" alt=""></picture> Pixilate prototype
+# <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/mark.svg"><img src="../app/public/brand/mark-light.svg" width="32" alt=""></picture> Pixilate prototype
 
 An exploratory research prototype (`OWN-002`) of Pixilate's conversion algorithm: it turns an image (often AI "pseudo-pixel art") into pixel art at an exact, user-chosen width and height, fully client-side and deterministically. It is not the product implementation, passes no gate, and selects no production default. The UI is a plain test harness for the algorithm.
 

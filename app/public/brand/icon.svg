@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Pixelwing</title>
+  <rect width="256" height="256" rx="56" fill="#17181b"/>
+  <g transform="translate(32 32) scale(.75)">
+    <path fill-rule="evenodd" fill="#fff9ed" d="M112 192C102 211 89 224 68 224C47 224 32 209 32 188C32 167 46 151 69 143C37 137 16 112 16 74V60C16 42 26 32 43 32C72 32 97 61 112 96H120V128H112V160H120V192Z"/>
+    <path fill-rule="evenodd" fill="#ffad23" d="M136 96H144V64H176V32H240V96H224V128H192V160H224V208H208V224H160V208H144V192H136V160H144V128H136Z"/>
+  </g>
+</svg>

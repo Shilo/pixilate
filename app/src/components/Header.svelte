@@ -97,8 +97,8 @@
   <div class="start">
     <h1 class="brand">
       <picture>
-        <source media="(max-width: 67rem)" srcset="{import.meta.env.BASE_URL}{dark ? 'mark.svg' : 'mark-light.svg'}" />
-        <img src="{import.meta.env.BASE_URL}logo-{dark ? 'dark' : 'light'}.svg" alt={T.app} />
+        <source media="(max-width: 67rem)" srcset="{import.meta.env.BASE_URL}brand/{dark ? 'mark.svg' : 'mark-light.svg'}" />
+        <img src="{import.meta.env.BASE_URL}brand/inline{dark ? '' : '-light'}.svg" alt={T.app} />
       </picture>
     </h1>
     <button class={['open', { primary: !!sample || !name }]} title={t('openImage')} aria-label={t('openImage')} onclick={onpick}>
