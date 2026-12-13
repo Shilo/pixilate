@@ -228,6 +228,13 @@ Original on the native configs by construction.
   `soft-alpha` (6), with the rest spread over non-integer upscales, JPEG and noisy smooth upscales. This
   is engine behaviour the judge surfaces; it was not changed here and is worth a separate look (INFERRED
   impact, not measured).
+- **Follow-up, engine 0.14.14 (VERIFIED on this judge, tuning and holdout).** [Decision D79](../planning/prototype-algorithm-design.md#deviations)
+  renders a blank grid or Clean style on the raster route. On the same corpus the counts fall from
+  33 and 39 to 0 and 0 on the tuning seeds (33 and 39 wins, no losses), and from 28 and 29 to 2 and 2 on
+  the holdout seeds (24/2218/2 and 26/2215/3; every holdout loss was a blank before). The two remaining
+  holdout blanks are `gen-letters/soft-erode/s9002` and `proc-sparks/soft-erode/s9001`, where the raster
+  route is blank too. The corpus and seed windows of that follow-up run may differ slightly from the
+  run above (it came from a different checkout), so compare the before and after counts inside one run.
 - **Naive reductions are visibly weaker than the styles, as expected (OBSERVED).** Nearest has the
   lowest palette discipline (mean palette 1000 on raster targets) and the lowest feature survival
   (77.1 %); Faithful has the best raster ΔE (0.1238) and Clean the fewest noise orphans (12.3) but a

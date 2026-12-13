@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.14.13 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
+Engine 0.14.14 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
 
 ## Which style should I use?
 
@@ -62,6 +62,8 @@ The internal ID is `grid`. [Grid detection](../prototype/src/lib/core/grid.ts) l
 
 The pipeline can use native cells, lock a nearby grid to the target, enlarge by repetition, or [reduce by fractional coverage](../prototype/src/lib/core/resample.ts). The reducer groups close tones, weighs their coverage and protects thin high-contrast features. Large reductions also use core continuity rules. Faithful skips the optional Clean profile. With no usable grid, the editor offers the same raster pixels as Smooth under Faithful.
 
+**No blank style.** A visible subject must never come out blank. If a grid reading would return no visible pixel, or one colour while the source has several, that style is rendered with the raster path instead and its report says `path: fallback-raster` with the raster route. Clean retries without its profile when the profile caused the loss. A user-set grid (`manualPeriod`) is explicit and keeps the grid path. An opaque lattice whose cells already mix several colours keeps its own coarse reading, because the raster path measured lower exact-colour fidelity there. See [decision D79](planning/prototype-algorithm-design.md#deviations) and [blank tests](../prototype/test/blank.test.js).
+
 **Method sources** The [unfake.js review](research-spikes/products/unfake-js.md) traces the detector, grid lock, elastic boundaries and inset sampling to version 1.4.0. The [Retro Diffusion fixer review](research-spikes/products/retro-diffusion-pixel-art-fixer.md) documents the rule for preferring the smallest qualifying grid period. See the [detector design](planning/prototype-algorithm-design.md#approximate-grid-detector) for Pixilate’s thresholds and modifications.
 
 **Limit** Repeating patterns, inconsistent block spacing and flattened backgrounds can mislead detection. A manual grid changes the sampling hypothesis. It cannot restore detail already lost in the source. See [grid tests](../prototype/test/grid.test.js) and [grid research](research-spikes/algorithms/state-of-the-art.md#5-detecting-a-real-or-approximate-pixel-grid).
@@ -101,7 +103,7 @@ Smooth can discard fine texture or simplify an intentional outline. Compare it w
 
 ## Why a style is recommended
 
-**Editor safeguard in 0.14.10.** If a plain reduction to a smaller width and height would recommend a solid, opaque image, Pixilate checks whether Smooth retains visible detail. It requires multiple opaque colors and at least two pixels outside the usual color agreement threshold. This can rescue thin lines. It can also preserve high-contrast noise. The [style study](reviews/style-validation.md) covers this tradeoff and compares all five outputs with the earlier engine.
+**Editor safeguard in 0.14.10.** If a plain reduction to a smaller width and height would recommend a solid, opaque image, Pixilate checks whether Smooth retains visible detail. It requires multiple opaque colors and at least two pixels outside the usual color agreement threshold. This can rescue thin lines. It can also preserve high-contrast noise. The [style study](reviews/style-validation.md) covers this tradeoff and compares all five outputs with the earlier engine. Since [decision D78](planning/prototype-algorithm-design.md#deviations), the grid and Clean outputs themselves keep the subject, so this recommendation rule mainly covers a deliberately kept grid (a user-set grid or a colour limit).
 
 **CODE-DERIVED.** Read `buildCandidates` and `recommend` in [pipeline.ts](../prototype/src/lib/core/pipeline.ts) in that order. A manual selection stays separate from the automatic choice.
 

@@ -20,11 +20,14 @@ it.each([[0, -.39, 80], [2, 0, 200], [2, .31, 80]])(
     const src = line(rise, offset, contrast)
     expect(convertCandidates(src, opts).recommended).toBe('grid')
     const r = editorCandidates(src, opts)
-    expect(r.recommendation).toMatchObject({ id: 'smooth', rule: 'lost-foreground' })
+    expect(r.recommendation.id).toBe('grid')
+    // D79: a one-colour grid or Clean reduction is replaced by the raster route, so every style keeps
+    // the line instead of returning a blank image.
     for (const id of ['grid', 'clean', 'smooth']) {
       const { report, image } = r.candidates.find(c => c.id === id)
-      expect(report.output).toMatchObject({ colors: id === 'smooth' ? 2 : 1, transparent: false })
-      if (id === 'smooth') expect(image.data[4 * (8 * 17 + 8)]).toBeLessThan(128)
+      expect(report.output).toMatchObject({ colors: 2, transparent: false })
+      expect(image.data[4 * (8 * 17 + 8)]).toBeLessThan(128)
+      if (id !== 'smooth') expect(report).toMatchObject({ path: 'fallback-raster', route: 'raster' })
     }
   })
 
@@ -32,6 +35,9 @@ it('keeps manual grid and one-color intent, and leaves surviving lines alone', (
   const src = line(0, -.39, 80)
   for (const extra of [{ manualPeriod: [7, 25] }, { colors: 1 }, { palette: [[168, 168, 168]] }])
     expect(editorCandidates(src, { ...opts, ...extra }).recommended).toBe('grid')
+  // A user-set grid is explicit: the grid route renders it even when the result is one color.
+  expect(editorCandidates(src, { ...opts, manualPeriod: [7, 25] }).candidates.find(c => c.id === 'grid').report.path)
+    .not.toBe('fallback-raster')
   expect(editorCandidates(line(0, .31, 80), opts).recommended).toBe('grid')
 })
 
