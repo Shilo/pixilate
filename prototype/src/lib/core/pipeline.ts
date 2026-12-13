@@ -26,7 +26,7 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.10', constants: 40 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.11', constants: 41 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/3' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -626,8 +626,8 @@ const isNoop = (img: Image, o: NormalizedOptions, perCandidate = false) => o.tar
 /** The unchanged decoded source is independent of the 1024 px conversion target limit. */
 export function originalStyle(img: Image, meta: Options = {}): Candidate {
   checkImage(img)
-  const { format, decode, strict, orientation, warnings } = meta
-  const o = normalize({ format, decode, strict, orientation, warnings }, false)
+  const { format, decode, strict, orientation, warnings, colors } = meta
+  const o = normalize({ format, decode, strict, orientation, warnings, colors: colors ?? 'auto' }, false)
   return { id: 'original', ...identity(img, { ...o, targetW: img.width, targetH: img.height }) }
 }
 
@@ -654,8 +654,40 @@ function nearest(img: Image, o: NormalizedOptions, grid?: Grid) {
   return directResult(img, o, { width, height, data }, geo, grid)
 }
 
+const LIMIT_SHAPE = 1 << 18 // D76: at most this many pixels shape a direct style's palette; the rest snap to it
+
+/** D76: a colour limit on the direct styles (Original, Nearest). Alpha becomes Binary(128) as on every other
+ * style, then the shared palette (buildPalette, one cell per pixel) limits the visible colours. An image
+ * already within the limit keeps its own colours. Above LIMIT_SHAPE pixels only a regular lattice (every
+ * s-th pixel on both axes) shapes the palette and the other pixels are masked cells that snap to it. */
+function limitColors(image: Image, limit: number) {
+  const { width: w, height: h, data: d } = image, n = w * h
+  const lab = new Float32Array(n * 3), alpha = new Uint8Array(n), rgb = new Int32Array(n).fill(-1)
+  const seen = new Map<number, number>(), ulab: number[] = [], t = new Float64Array(3)
+  const s = n > LIMIT_SHAPE ? Math.ceil(Math.sqrt(n / LIMIT_SHAPE)) : 1, masked = s > 1 ? new Uint8Array(n) : undefined
+  let shaping = 0
+  for (let p = 0; p < n; p++) {
+    const q = p * 4
+    if (d[q + 3] < 128) continue
+    const key = (d[q] << 16) | (d[q + 1] << 8) | d[q + 2]
+    let u = seen.get(key)
+    if (u === undefined) { u = seen.size; seen.set(key, u); srgbToOklab(d[q], d[q + 1], d[q + 2], t, 0); ulab.push(t[0], t[1], t[2]) }
+    lab[p * 3] = ulab[u * 3]; lab[p * 3 + 1] = ulab[u * 3 + 1]; lab[p * 3 + 2] = ulab[u * 3 + 2]
+    alpha[p] = 1; rgb[p] = key
+    if (masked && ((p % w) % s || ((p / w) | 0) % s)) masked[p] = 1
+    else shaping++
+  }
+  const within = seen.size <= limit
+  const cells: Cells = { w, h, lab, alpha, rgb, dominance: new Float32Array(0), ...(masked && shaping && !within ? { masked } : {}) }
+  const ix: Indexed = buildPalette(cells, within ? { exact: true } : { colors: limit })
+  const out = indexedToImage(ix)
+  return { image: out, colors: validate(out, ix, limit), warnings: ix.warnings ?? [] }
+}
+
 function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: ReturnType<typeof fitBox>, grid?: Grid) {
   const fw = geo?.fw ?? img.width, fh = geo?.fh ?? img.height
+  const limited = o.colors === 'auto' ? null : limitColors(image, o.colors)
+  if (limited) image = limited.image
   let transparent = false
   for (let p = 3; p < image.data.length && !transparent; p += 4) transparent = image.data[p] < 255
   return {
@@ -668,10 +700,10 @@ function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: Retu
       path: geo ? 'nearest' : 'noop', trim: { enabled: false, tau: 0, comparison: '>', box: null } as ReturnType<typeof run>['report']['trim'],
       fit: { mode: o.fit, anchor: 'center', basis: grid ? [fw, fh] : [img.width, img.height], basisUnit: grid ? 'cells' : 'px', crop: geo?.crop ?? null, resized: [fw, fh], offset: [(image.width - fw) >> 1, (image.height - fh) >> 1] },
       background: { mode: false, estimate: null, applied: false, reason: 'off', removed: 0, specks: 0, connectivity: null, metric: null, tolerance: null, comparison: null, halo: { enabled: false, changed: 0 } },
-      cleanup: { profile: null, changed: {} as Record<string, number> }, alphaPolicy: null,
-      output: { width: image.width, height: image.height, colors: null, colorsAllowed: null, transparent },
-      recipe: { ...recipeOf({ ...o, cleanup: false }), alphaPolicy: 'Preserve' },
-      warnings: [...(o.warnings ?? []), ...(geo?.warning ? [geo.warning] : [])], timingsMs: {},
+      cleanup: { profile: null, changed: {} as Record<string, number> }, alphaPolicy: limited ? ALPHA_POLICY : null,
+      output: { width: image.width, height: image.height, colors: limited?.colors ?? null, colorsAllowed: limited ? o.colors as number : null, transparent },
+      recipe: { ...recipeOf({ ...o, cleanup: false }), alphaPolicy: limited ? ALPHA_POLICY : 'Preserve' },
+      warnings: [...(o.warnings ?? []), ...(geo?.warning ? [geo.warning] : []), ...(limited?.warnings ?? [])], timingsMs: {},
     },
   }
 }
@@ -880,9 +912,14 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
   if (o.manualPeriod && (cls === 'none' || cls === 'weak') && rule.rule !== 'identity' && rule.rule !== 'grid-failed') // D66
     rule = { id: rule.id, rule: 'manual-grid', evidence: `recommended ${rule.id}: your pixel grid (${A.grid.x.count}×${A.grid.y.count})` }
   if (styles) {
+    // D76: with a colour limit Original and Nearest follow it too (the Original cached at open stays unlimited)
+    if (o.colors !== 'auto') {
+      const { format, decode, strict, orientation, warnings } = opts
+      styles.unshift(originalStyle(img, { format, decode, strict, orientation, warnings, colors: o.colors }))
+    }
     if (!alias.nearest) {
       const direct = nearest(A.img, { ...o, trim: false, trimBasis: 'pixels', background: false,
-        colors: 'auto', palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' })
+        palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' })
       const dup = candidates.find(c => sameImage(c.image, direct.image))
       styles.push({ id: 'nearest', ...direct, image: dup?.image ?? direct.image })
     }

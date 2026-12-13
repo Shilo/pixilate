@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.14.10 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
+Engine 0.14.11 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
 
 ## Which style should I use?
 
@@ -14,24 +14,27 @@ Engine 0.14.10 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
 
 The [picker and keyboard shortcuts](../app/src/lib/copy.ts) follow a fixed comparison sequence. First inspect the source and a simple resize. Then compare grid recovery with and without cleanup. Finally try a fresh raster conversion. Smooth takes a different route, so the sequence does **not** rank quality or filter strength. The recommendation star moves while the keys stay fixed. Shortcuts work with the preview focused.
 
-**Before** is a viewing mode. **Original** selects pixels for export. If the app needs a target size, it offers Original and **Choose a size**. Picking a size enables the comparison. Equal results keep separate labels in the editor. [Preview crops](../app/src/lib/stylePreview.ts) magnify a shared detail and can miss changes elsewhere. Check the full canvas at 1× or higher.
+**Before** is a viewing mode. **Original** selects pixels for export. If the app needs a target size, it offers Original and **Choose a size**. Picking a size enables the comparison. Equal results keep separate labels in the editor. [Preview crops](../app/src/lib/stylePreview.ts) magnify a shared detail and can miss changes elsewhere. The detail is chosen from the source under the Faithful output, never from output colors, so it stays in place when you change the color limit or the style. Check the full canvas at 1× or higher.
 
 ## What the engine does
 
-**CODE-DERIVED** from the [conversion pipeline](../prototype/src/lib/core/pipeline.ts). All work runs locally. [Decoding](../prototype/src/lib/decode.ts) produces RGBA pixels. [Canonicalization](../prototype/src/lib/core/canonical.ts) zeros hidden RGB where alpha is zero. The editor caches Original separately and requests the other styles from [the worker](../app/src/lib/jobs.ts).
+**CODE-DERIVED** from the [conversion pipeline](../prototype/src/lib/core/pipeline.ts). All work runs locally. [Decoding](../prototype/src/lib/decode.ts) produces RGBA pixels. [Canonicalization](../prototype/src/lib/core/canonical.ts) zeros hidden RGB where alpha is zero. The editor caches Original separately and requests the other styles from [the worker](../app/src/lib/jobs.ts). With a color limit, the worker also returns a limited Original.
 
 | Setting | Original | Nearest | Faithful, Clean and Smooth |
 | --- | --- | --- | --- |
 | Target dimensions and fit | Source size | Applied | Applied |
 | Manual grid | Ignored | Ignored | Guides grid recovery in Faithful and Clean. Smooth samples the raster. |
-| Color limit, background removal and subject crop | Ignored | Ignored | Applied when requested and supported |
-| Alpha | Decoded | Sampled | Binary transparent or opaque |
+| Color limit | Applied at source size | Applied | Applied |
+| Background removal and subject crop | Ignored | Ignored | Applied when requested and supported |
+| Alpha | Decoded; binary with a color limit | Sampled; binary with a color limit | Binary transparent or opaque |
+
+**Color limit on Original and Nearest** (CODE-DERIVED, [decision D76](planning/prototype-algorithm-design.md#deviations)). Auto leaves both styles byte-identical. With a number N, alpha becomes binary first, as in the other styles: alpha 128 or more is opaque and anything lower is transparent. If the visible pixels already use N colors or fewer, they keep their exact colors. Otherwise the shared [palette construction](../prototype/src/lib/core/palette.ts) runs with one cell per pixel, and every entry is one of the source colors. Above 262,144 pixels (512 × 512), a regular lattice of pixels builds the palette and the remaining pixels snap to the nearest entry. A small detail between lattice points can therefore lose its own color on a large Original. The export has at most N visible colors, and Details reports the exact count.
 
 Contain preserves proportions with padding, cover crops to fill, and stretch allows distortion. Preview zoom is independent of export. Save enlargement repeats output pixels by an integer factor after style selection. See [settings](../app/src/lib/opts.ts) and [export geometry](../app/src/lib/geometry.ts).
 
 ### 1. Original
 
-`originalStyle` → `identity` → `directResult`. Copy canonical decoded pixels at the source dimensions. Partial transparency survives. A PNG export can differ from the input file in compression, format and metadata. A compatibility decoder can also affect colors. See the [PNG specification](https://www.w3.org/TR/png-3/) for sample and alpha semantics.
+`originalStyle` → `identity` → `directResult`. Copy canonical decoded pixels at the source dimensions. Partial transparency survives unless a color limit is set. A PNG export can differ from the input file in compression, format and metadata. A compatibility decoder can also affect colors. See the [PNG specification](https://www.w3.org/TR/png-3/) for sample and alpha semantics.
 
 **Check** [editor export tests](../app/e2e/editing.spec.ts) decode the download and compare pixels with the input.
 
