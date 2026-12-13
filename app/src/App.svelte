@@ -77,11 +77,13 @@
   const client = createClient({ onReply, onFail })
 
   // ---- derived view state ----
-  // Original is independent of the target. Keep the last completed limit even if the only grid is cleared.
+  // With a size, the worker's Original is the source resized to it (D78) and limited like every style (D76).
+  // Without one, show the source at its own size, keeping the last completed source-size limit even if the
+  // only grid is cleared.
   const display = $derived.by((): Result | null => {
     if (!info) return null
     const original = info.limitedOriginal ?? info.original
-    if (result) return { ...result, candidates: [original, ...result.candidates.filter(c => c.id !== 'original')] }
+    if (result) return { ...result, candidates: [result.candidates.find(c => c.id === 'original') ?? original, ...result.candidates.filter(c => c.id !== 'original')] }
     if (status !== 'needs') return null
     return {
       type: 'result', jobId: info.jobId, candidates: [original], failed: [], alias: {}, analysis: info,
@@ -249,7 +251,7 @@
   function onResult(m: ResultReply) {
     stopBusy()
     const previous = cand
-    const limitedOriginal = m.candidates.find(c => c.id === 'original' && c.report.output.colorsAllowed != null)
+    const limitedOriginal = m.candidates.find(c => c.id === 'original' && c.report.output.colorsAllowed != null && c.width === info!.width && c.height === info!.height)
     if (limitedOriginal || info!.limitedOriginal) info = { ...info!, limitedOriginal }
     result = { ...m, settings: pending! }
     error = null
@@ -724,7 +726,7 @@
           <details class="style-info">
             <summary>{styleLabel(shownStyle)} · {t('dNotes')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg></summary>
             <div class="notes">
-              <p>{#if shown === 'original'}{dims(cand!.width, cand!.height)} px · {/if}{styleDesc(shownStyle, report!.route)}</p>
+              <p>{styleDesc(shownStyle, report!.route)}</p>
               {#if shown === result.recommended}
                 <p>{reason(result.recommendation, info!.grid.class)}</p>
               {/if}

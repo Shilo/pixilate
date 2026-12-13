@@ -12,7 +12,7 @@
   const area = $derived(detail(result.candidates, source))
   function thumb(c: Candidate) {
     return (node: HTMLCanvasElement) => {
-      const { data, edge } = preview(c, result.candidates[0], area)
+      const { data, edge } = preview(c, source, area)
       node.width = node.height = edge
       node.getContext('2d')!.putImageData(new ImageData(data, edge, edge), 0, 0)
     }

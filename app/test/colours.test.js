@@ -2,7 +2,7 @@
 // and the style thumbnails show the matching crop of each style's own output at one stable region.
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { canonicalHash, editorCandidates } from '$engine/core/pipeline.ts'
+import { canonicalHash, editorCandidates, originalStyle } from '$engine/core/pipeline.ts'
 import { decodeImage, encodePng } from '$engine/decode.ts'
 import { degrade, PRESETS } from '../../prototype/test/synth.js'
 import { proceduralSprites } from '../../prototype/test/fixtures.js'
@@ -49,13 +49,15 @@ async function convertAll(bytes, size) {
   return { info, results }
 }
 
-/** What the app shows: the result's own Original when it has one, else the one cached at open. */
-const shownSet = (info, r) => [r.candidates.find((c) => c.id === 'original' && c.report.output.colorsAllowed != null) ?? info.original, ...r.candidates.filter((c) => c.id !== 'original')]
+/** What the app shows (App.svelte `display`): the result's Original, resized to the size (D78), else the cached one. */
+const shownSet = (info, r) => [r.candidates.find((c) => c.id === 'original') ?? info.original, ...r.candidates.filter((c) => c.id !== 'original')]
 const binary = (rgba) => rgba.every((v, i) => i % 4 !== 3 || v === 0 || v === 255)
 
 describe.each(IMAGES)('%s', (_, bytes, size) => {
-  test('every style keeps to the limit, its PNG and report agree, and auto keeps Original unchanged', async () => {
+  test('every style keeps to the limit, its PNG and report agree, and auto keeps Original a plain resize', async () => {
     const { info, results } = await convertAll(bytes, size)
+    const { img, ...meta } = await decodeImage(bytes, 'image/png')
+    const resize = { targetW: size.w, targetH: size.h, fit: size.fit ?? 'contain' }
     for (const [colors, r] of results) {
       expect(r.type).toBe('result')
       const set = shownSet(info, r)
@@ -72,10 +74,17 @@ describe.each(IMAGES)('%s', (_, bytes, size) => {
         // the swatch strip lists exactly the visible colours
         expect(paletteSwatches(c.rgba)).toHaveLength(count)
       }
+      // Original is the source resized to the size and fit (D78), then limited; the engine gives the same pixels.
       const original = set[0]
-      expect([original.width, original.height]).toEqual([info.width, info.height])
-      if (colors === 'auto') expect(original).toBe(info.original)
+      expect(original.id).toBe('original')
+      expect([original.width, original.height]).toEqual([size.w, size.h])
+      expect(original.hash).toBe(await canonicalHash(originalStyle(img, { ...meta, ...resize, colors }).image))
+      if (colors === 'auto') {
+        expect(original.report.output.colors).toBe(null)
+        expect(original.report.recipe.alphaPolicy).toBe('Preserve')
+      }
     }
+    expect(info.original.report.output.colors).toBe(null)
   }, 60000)
 
   test('thumbnails are the exact crop of each style at one region for every colour limit', async () => {
@@ -117,7 +126,8 @@ test('worker output equals the engine for every colour limit, Original included'
     const direct = editorCandidates(img, { ...opts, format, decode, strict, orientation, warnings }, u8)
     expect(r.candidates.map((c) => c.id)).toEqual(direct.candidates.map((c) => c.id))
     for (const [i, c] of r.candidates.entries()) expect(c.hash).toBe(await canonicalHash(direct.candidates[i].image))
-    expect(r.candidates.some((c) => c.id === 'original')).toBe(colors !== 'auto')
+    // Original follows the size at every limit (D78).
+    expect(r.candidates.some((c) => c.id === 'original')).toBe(true)
   }
 }, 60000)
 

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { decodeImage, encodePng } from '../../prototype/src/lib/decode.ts'
+import { originalStyle } from '../../prototype/src/lib/core/pipeline.ts'
 
 // The colour limit applies to every style, the shown count is the exported one, and the thumbnails follow it.
 const STYLES = ['original', 'nearest', 'grid', 'clean', 'smooth']
@@ -48,8 +49,8 @@ test('every style follows the colour limit after rapid switching, with matching 
     const img = await exported(page, style)
     const colours = visible(img.data)
     expect(colours.size, style).toBeLessThanOrEqual(8)
-    if (style === 'original') expect([img.width, img.height]).toEqual([576, 384])
-    else expect([img.width, img.height]).toEqual([144, 96])
+    // D78: Original follows the size like every other style.
+    expect([img.width, img.height]).toEqual([144, 96])
     await expect(page.locator('#panel-colours')).toContainText(`${colours.size} color`)
     await expect(page.locator('#panel-colours .swatches span')).toHaveCount(colours.size)
     // the thumbnail shows this style's own limited pixels
@@ -108,16 +109,22 @@ for (const [kind, width, height] of [
     await button(page, 'Fill').click()
     await button(page, 'Stretch').click()
   }
+  let size: [number, number] = [0, 0]
   for (const style of ['nearest', 'original']) {
     const img = await exported(page, style)
     const count = visible(img.data).size
     expect(count).toBeLessThanOrEqual(4)
     await expect(page.locator('#panel-colours .swatches span')).toHaveCount(count)
     if (style === 'nearest' && kind === 'gradient') expect([img.width, img.height]).toEqual([32, 15])
+    if (style === 'nearest') size = [img.width, img.height]
     if (style === 'original') {
-      expect([img.width, img.height]).toEqual([width, height])
-      if (kind === 'exact' || kind === 'one') expect(Buffer.from(img.data).equals(Buffer.from(data))).toBe(true)
-      if (kind === 'soft') expect([img.data[4 * 65 + 3], img.data[4 * 130 + 3]]).toEqual([0, 255])
+      // D78: the source resized to the same size and fit as Nearest, then limited; crop and background stay off.
+      expect([img.width, img.height]).toEqual(size)
+      const fit = kind === 'gradient' ? 'stretch' : 'contain'
+      const engine = originalStyle({ width, height, data }, { targetW: size[0], targetH: size[1], fit, colors: 4 }).image
+      expect(Buffer.from(img.data).equals(Buffer.from(engine.data))).toBe(true)
+      if (kind === 'one') expect(Buffer.from(img.data).equals(Buffer.from(data))).toBe(true)
+      if (kind === 'soft') expect(img.data.every((v, i) => i % 4 !== 3 || v === 0 || v === 255)).toBe(true)
     }
   }
   await button(page, 'Before').click()

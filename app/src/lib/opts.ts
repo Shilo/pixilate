@@ -160,7 +160,7 @@ export function recipe({ result, shown, size, derivation, info, grid = null }: {
     app: { name: 'pixilate-app', version },
     engine: r.recipe.engine, profile: r.recipe.profile, alphaPolicy: r.recipe.alphaPolicy,
     options: r.recipe.options,
-    size: shown === 'original' ? { w: c.width, h: c.height, source: 'original', derivation: null, note: null } : { w: size.w, h: size.h, source: size.source, derivation, note: sizeNote(size, info.width, info.height) },
+    size: c.report.path === 'noop' && (c.width !== size.w || c.height !== size.h) ? { w: c.width, h: c.height, source: 'original', derivation: null, note: null } : { w: size.w, h: size.h, source: size.source, derivation, note: sizeNote(size, info.width, info.height) },
     grid: grid && shown !== 'nearest' && shown !== 'original' ? { cols: grid.cols, rows: grid.rows, source: 'override' } : null, // options.manualPeriod holds the engine form
     style: { chosen: shown, recommended: result.recommended, rule: result.recommendation.rule, evidence: result.recommendation.evidence },
     input: { width: info.width, height: info.height, format: info.format, decode: info.decode },

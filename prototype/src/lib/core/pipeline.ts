@@ -22,11 +22,12 @@ import { deconvolveCells, fitKernel } from './fitcells.ts'
 import { createImage, oklabToSrgb, srgbToOklab, toe, toeL } from './color.ts'
 import { PixilateError, canonicalize, roundHalfEven } from './canonical.ts'
 import { indexImage, q4 } from './orphans.ts'
+import { resizeImage } from './resize.ts'
 
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.12', constants: 42 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.13', constants: 42 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/3' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -623,12 +624,24 @@ function run(A: Analysis, o: NormalizedOptions) {
 const isNoop = (img: Image, o: NormalizedOptions, perCandidate = false) => o.targetW === img.width && o.targetH === img.height && !o.trim && !o.background &&
   o.colors === 'auto' && !o.palette && !o.manualPeriod && (perCandidate || (!o.cleanup && o.route === 'auto'))
 
-/** The unchanged decoded source is independent of the 1024 px conversion target limit. */
+/** Original: the unchanged decoded source without a target (independent of the 1024 px target limit), else the
+ * source resized to targetW x targetH with fit (D78). The colour limit applies (D76/D77); grid and tools do not. */
 export function originalStyle(img: Image, meta: Options = {}): Candidate {
   checkImage(img)
-  const { format, decode, strict, orientation, warnings, colors } = meta
-  const o = normalize({ format, decode, strict, orientation, warnings, colors: colors ?? 'auto' }, false)
-  return { id: 'original', ...identity(img, { ...o, targetW: img.width, targetH: img.height }) }
+  const { format, decode, strict, orientation, warnings, colors, targetW = null, targetH = null, fit = 'contain' } = meta
+  const o = normalize({ format, decode, strict, orientation, warnings, colors: colors ?? 'auto', targetW, targetH, fit }, false)
+  return { id: 'original', ...(targetW == null && targetH == null ? identity(img, { ...o, targetW: img.width, targetH: img.height }) : resized(img, o)) }
+}
+
+/** D78: a plain resize (resize.ts: area when reducing, bilinear when enlarging), placed like Nearest. */
+function resized(img: Image, o: NormalizedOptions) {
+  const width = o.targetW ?? img.width, height = o.targetH ?? img.height, geo = fitBox(img.width, img.height, width, height, o.fit)
+  o = { ...o, targetW: width, targetH: height }
+  if (width === img.width && height === img.height && !geo.crop) return identity(img, o)
+  const part = resizeImage(img, geo.fw, geo.fh, geo.crop as Box | null)
+  const ox = (width - geo.fw) >> 1, oy = (height - geo.fh) >> 1, data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < geo.fh; y++) data.set(part.data.subarray(y * geo.fw * 4, (y + 1) * geo.fw * 4), ((y + oy) * width + ox) * 4)
+  return directResult(img, o, { width, height, data }, geo, undefined, 'resize')
 }
 
 function identity(img: Image, o: NormalizedOptions) {
@@ -702,7 +715,7 @@ function limitColors(image: Image, limit: number) {
   return { image, colors: validate(image, ix, limit), warnings: ix.warnings ?? [] }
 }
 
-function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: ReturnType<typeof fitBox>, grid?: Grid) {
+function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: ReturnType<typeof fitBox>, grid?: Grid, path = geo ? 'nearest' : 'noop') {
   const fw = geo?.fw ?? img.width, fh = geo?.fh ?? img.height
   const limited = o.colors === 'auto' ? null : limitColors(image, o.colors)
   if (limited) image = limited.image
@@ -715,7 +728,7 @@ function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: Retu
       generator: null,
       // Keep the source grid overlay when Faithful deduplicates into Nearest.
       ...(grid ? { grid: gridReport(grid, grid, [0, 0]), route: 'grid' as const } : { grid: null, route: null }),
-      path: geo ? 'nearest' : 'noop', trim: { enabled: false, tau: 0, comparison: '>', box: null } as ReturnType<typeof run>['report']['trim'],
+      path, trim: { enabled: false, tau: 0, comparison: '>', box: null } as ReturnType<typeof run>['report']['trim'],
       fit: { mode: o.fit, anchor: 'center', basis: grid ? [fw, fh] : [img.width, img.height], basisUnit: grid ? 'cells' : 'px', crop: geo?.crop ?? null, resized: [fw, fh], offset: [(image.width - fw) >> 1, (image.height - fh) >> 1] },
       background: { mode: false, estimate: null, applied: false, reason: 'off', removed: 0, specks: 0, connectivity: null, metric: null, tolerance: null, comparison: null, halo: { enabled: false, changed: 0 } },
       cleanup: { profile: null, changed: {} as Record<string, number> }, alphaPolicy: limited ? ALPHA_POLICY : null,
@@ -930,16 +943,18 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
   if (o.manualPeriod && (cls === 'none' || cls === 'weak') && rule.rule !== 'identity' && rule.rule !== 'grid-failed') // D66
     rule = { id: rule.id, rule: 'manual-grid', evidence: `recommended ${rule.id}: your pixel grid (${A.grid.x.count}×${A.grid.y.count})` }
   if (styles) {
-    // D76: with a colour limit Original and Nearest follow it too (the Original cached at open stays unlimited)
-    if (o.colors !== 'auto') {
-      const { format, decode, strict, orientation, warnings } = opts
-      styles.unshift(originalStyle(img, { format, decode, strict, orientation, warnings, colors: o.colors }))
-    }
     if (!alias.nearest) {
       const direct = nearest(A.img, { ...o, trim: false, trimBasis: 'pixels', background: false,
         palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' })
       const dup = candidates.find(c => sameImage(c.image, direct.image))
       styles.push({ id: 'nearest', ...direct, image: dup?.image ?? direct.image })
+    }
+    // D78: Original follows the size, fit and colour limit (D76/D77) unless the identity spec above already holds it.
+    if (!alias.original) {
+      const direct = resized(img, { ...o, trim: false, trimBasis: 'pixels', background: false,
+        palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' })
+      const dup = candidates.find(c => sameImage(c.image, direct.image))
+      styles.push({ id: 'original', ...direct, image: dup?.image ?? direct.image })
     }
     // With no detected grid, Faithful uses the engine's uncleaned raster fallback.
     const smooth = styles.find(c => c.id === 'smooth')

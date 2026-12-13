@@ -3,7 +3,7 @@
 // decodes to the nearest-neighbour upscale.
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { canonicalHash, convert, convertCandidates, editorCandidates } from '$engine/core/pipeline.ts'
+import { canonicalHash, convert, convertCandidates, editorCandidates, originalStyle } from '$engine/core/pipeline.ts'
 import { decodeImage, encodePng } from '$engine/decode.ts'
 import { committedCases, bboxCrop } from '../../prototype/test/fixtures.js'
 import { degrade, noGrid } from '../../prototype/test/synth.js'
@@ -47,7 +47,8 @@ test.each([['lighthouse', 144, 96], ['cat', 36, 30], ['island', 36, 34], ['potio
     const info = await ask(handle, { type: 'open', jobId: 1, bytes, mime: 'image/png', analyze: true })
     expect(info.grid.suggestedSize).toEqual([w, h])
     const result = await ask(handle, { type: 'convert', jobId: 2, opts: toEngineOpts({ w, h }) })
-    expect(new Set(result.candidates.map(candidate => candidate.hash)).size).toBe(4)
+    // Five distinct pictures: Original is the source resized to the size (D78), the others are pixel art.
+    expect(new Set(result.candidates.map(candidate => candidate.hash)).size).toBe(5)
     const best = result.candidates.find(candidate => candidate.id === result.recommended)
     expect(Buffer.from(best.png).equals(sample('-thumb'))).toBe(true)
   }, 15000,
@@ -74,7 +75,7 @@ describe('worker output equals the engine', () => {
     const best = previous.candidates.find(c => c.id === previous.recommended)
     expect(r.candidates.find(c => c.id === r.recommended).hash).toBe(await canonicalHash(best.image))
     expect(a.original.rgba).toEqual(img.data)
-    expect(r.candidates.map(c => c.id)).toEqual(expect.arrayContaining(['nearest', 'grid', 'clean', 'smooth']))
+    expect(r.candidates.map(c => c.id)).toEqual(expect.arrayContaining(['original', 'nearest', 'grid', 'clean', 'smooth']))
     for (const [i, x] of r.candidates.entries()) {
       expect(x.hash).toBe(await canonicalHash(direct.candidates[i].image))
       expect(Buffer.from(x.png).equals(Buffer.from(encodePng(direct.candidates[i].image)))).toBe(true)
@@ -132,6 +133,29 @@ test('transferring an Original result and rejecting a bad size leave the cached 
   expect(retry.candidates[0].png).toEqual(first.candidates[0].png)
 })
 
+test.each(['contain', 'cover', 'stretch'])('Original follows the size with %s and equals the engine resize', async (fit) => {
+  const width = 90, height = 40, data = new Uint8ClampedArray(width * height * 4)
+  for (let p = 0; p < width * height; p++) data.set([(p * 7) % 256, (p * 3) % 256, p % 200, p % 5 ? 255 : 0], 4 * p)
+  const handle = createJobs()
+  await ask(handle, { type: 'open', jobId: 1, bytes: encodePng({ width, height, data }).slice().buffer, mime: 'image/png', analyze: true })
+  for (const [w, h] of [[24, 24], [300, 120], [8, 8]]) {
+    const r = await ask(handle, { type: 'convert', jobId: 2, opts: { ...toEngineOpts({ w, h, fit }, DEFAULT_TOOLS, true), colors: 8, trim: true } })
+    const original = r.candidates.find(c => c.id === 'original')
+    expect([original.width, original.height]).toEqual([w, h])
+    // The resize then takes the colour limit (D76/D77); trim and the other corrections stay off.
+    const engine = originalStyle({ width, height, data }, { targetW: w, targetH: h, fit, colors: 8 })
+    expect(original.hash).toBe(await canonicalHash(engine.image))
+    expect(original.report.path).toBe('resize')
+    expect(original.report.output.colors).toBeLessThanOrEqual(8)
+    expect(original.report.recipe.options).toMatchObject({ targetW: w, targetH: h, fit, trim: false, colors: 8 })
+    // Without a limit it is the plain resize: partial alpha kept and no colour count.
+    const plain = (await ask(handle, { type: 'convert', jobId: 3, opts: toEngineOpts({ w, h, fit }, DEFAULT_TOOLS, true) })).candidates.find(c => c.id === 'original')
+    expect(plain.hash).toBe(await canonicalHash(originalStyle({ width, height, data }, { targetW: w, targetH: h, fit }).image))
+    expect(plain.report.output.colors).toBe(null)
+    expect(plain.report.recipe.alphaPolicy).toBe('Preserve')
+  }
+})
+
 test('decode errors carry the app codes', async () => {
   const handle = createJobs()
   const txt = new TextEncoder().encode('not an image at all').buffer
@@ -178,15 +202,20 @@ test('the source keeps its full dimensions and direct styles ignore every correc
   const r = await ask(handle, { type: 'convert', jobId: 2, opts })
   const limited = r.candidates.find(c => c.id === 'nearest'), original = r.candidates.find(c => c.id === 'original')
   expect(limited.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 4, background: false, trim: false })
-  expect(original.report.recipe.options).toMatchObject({ targetW: width, targetH: height, colors: 4, manualPeriod: null, background: false, trim: false })
-  expect([original.width, original.height]).toEqual([width, height])
+  // Original is the source resized to the size (D78), then limited; the grid, trim and background stay off.
+  expect(original.report.recipe.options).toMatchObject({ targetW: 300, targetH: 6, colors: 4, manualPeriod: null, background: false, trim: false })
+  expect([original.width, original.height]).toEqual([300, 6])
+  expect(original.hash).toBe(await canonicalHash(originalStyle({ width, height, data }, { targetW: 300, targetH: 6, colors: 4 }).image))
   for (const c of [limited, original]) expect(c.report.output.colors).toBeLessThanOrEqual(4)
   expect(r.candidates.find(c => c.id === 'grid').report.recipe.options).toMatchObject({ manualPeriod: [4, 4], colors: 4 })
-  // Without a limit the direct styles are the plain source and its nearest sampling.
+  // Without a limit the direct styles are the plain resize and the nearest sampling of the source.
   const r2 = await ask(handle, { type: 'convert', jobId: 3, opts: { ...opts, colors: 'auto' } })
-  const direct = r2.candidates.find(c => c.id === 'nearest')
+  const direct = r2.candidates.find(c => c.id === 'nearest'), plain = r2.candidates.find(c => c.id === 'original')
   expect(direct.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 'auto', background: false, trim: false })
-  expect(r2.candidates.some(c => c.id === 'original')).toBe(false)
+  expect(plain.report.recipe.options).toMatchObject({ targetW: 300, targetH: 6, colors: 'auto', manualPeriod: null, background: false, trim: false })
+  expect(plain.hash).toBe(await canonicalHash(originalStyle({ width, height, data }, { targetW: 300, targetH: 6 }).image))
+  // The cached source-size Original is untouched by any conversion.
+  expect(Buffer.from(info.original.rgba).equals(Buffer.from(data))).toBe(true)
   for (let i = 0; i < direct.rgba.length; i++) {
     const pixel = i >> 2
     expect(direct.rgba[i]).toBe(data[4 * (4 * Math.floor(pixel / 300) * width + 4 * (pixel % 300)) + i % 4])
