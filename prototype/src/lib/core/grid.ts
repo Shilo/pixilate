@@ -965,7 +965,10 @@ export function lockGrid(img: Image, countX: number, countY: number, { mask, pre
 // DRIFT_AGREE: an axis whose spectral period is within 3 % of the autocorrelation period takes the spectral one
 // (a whole-profile DFT fit, more precise than the autocorrelation centroids when its lines exist)
 const soft = (a: number) => a >= 32 && a < 224
-const DRIFT_OCTAVE = 0.09
+// DRIFT_OCTAVE: midpoint excess (midRatio) at or above which the drift cell is halved. OBSERVED, local-only, not
+// rights-cleared: correct tuning cells 0.01-0.11 (one at 0.11, the rest <= 0.05), a two-cell synthetic lattice with
+// one-cell details 0.19
+const DRIFT_OCTAVE = 0.15
 const DRIFT_T = 24, DRIFT_CLAMP = 200, DRIFT_QMIN = 3, DRIFT_K = 6, DRIFT_LINES = 256, DRIFT_AGREE = 0.03
 
 /**
