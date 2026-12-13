@@ -352,3 +352,30 @@ test('Clean exports a continuous antenna and respects an intentional source cut'
     await page.getByRole('button', { name: 'Close', exact: true }).click()
   }
 })
+
+test('clearing the only grid keeps the selected colour limit on Original', async ({ page }) => {
+  const { save } = await openRaster(page)
+  await page.getByRole('button', { name: 'Adjust pixel grid' }).click()
+  await page.getByRole('spinbutton', { name: 'Across' }).fill('16')
+  const down = page.getByRole('spinbutton', { name: 'Down' })
+  await down.fill('8')
+  await down.press('Enter')
+  await expect(save).toBeEnabled()
+  const section = async (id: string) => {
+    if (!await page.locator('#panel-' + id).isVisible()) await page.locator('[aria-controls=panel-' + id + ']').click()
+  }
+  await section('colours')
+  const four = page.getByRole('group', { name: 'Colors' }).getByRole('button', { name: '4', exact: true })
+  await four.click()
+  await expect(save).toBeEnabled()
+  await section('style')
+  await page.locator('.styles input[value=original]').locator('..').click()
+  await section('size')
+  await page.getByRole('button', { name: 'Clear manual grid' }).click()
+  await expect(page.getByRole('spinbutton', { name: 'Width' })).toHaveValue('')
+  await expect(page.locator('#panel-colours button[aria-pressed=true]')).toHaveText('4')
+  const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
+  const { img } = await decodeImage(await readFile(await download.path()), 'image/png')
+  expect(new Set(new Uint32Array(img.data.buffer, img.data.byteOffset, 64 * 64)).size).toBe(4)
+  await expect(page.locator('#panel-colours')).toContainText('4 colors used')
+})

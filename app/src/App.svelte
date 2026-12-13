@@ -77,13 +77,14 @@
   const client = createClient({ onReply, onFail })
 
   // ---- derived view state ----
-  // The full source is transferred just once per open, independently of target edits.
+  // Original is independent of the target. Keep the last completed limit even if the only grid is cleared.
   const display = $derived.by((): Result | null => {
-    // With a colour limit the result carries its own limited Original; otherwise the cached one is shown.
-    if (result) return { ...result, candidates: [result.candidates.find(c => c.id === 'original' && c.report.output.colorsAllowed != null) ?? info!.original, ...result.candidates.filter(c => c.id !== 'original')] }
-    if (!info || status !== 'needs') return null
+    if (!info) return null
+    const original = info.limitedOriginal ?? info.original
+    if (result) return { ...result, candidates: [original, ...result.candidates.filter(c => c.id !== 'original')] }
+    if (status !== 'needs') return null
     return {
-      type: 'result', jobId: info.jobId, candidates: [info.original], failed: [], alias: {}, analysis: info,
+      type: 'result', jobId: info.jobId, candidates: [original], failed: [], alias: {}, analysis: info,
       recommended: '', recommendation: { id: '', rule: '', evidence: '' }, settings: { size, tools, grid, key: '' },
     }
   })
@@ -248,6 +249,8 @@
   function onResult(m: ResultReply) {
     stopBusy()
     const previous = cand
+    const limitedOriginal = m.candidates.find(c => c.id === 'original' && c.report.output.colorsAllowed != null)
+    if (limitedOriginal || info!.limitedOriginal) info = { ...info!, limitedOriginal }
     result = { ...m, settings: pending! }
     error = null
     status = 'result'
@@ -350,6 +353,9 @@
     sourceGrid = !!g
     size = g ? sizeForGrid(size, g) : sizeAfterReset(size, prefilled)
     if (isValid(size)) return run()
+    // Reset edits clears the limit. Cancelling a pending change restores the completed one.
+    if (tools.colors === 'auto') info = { ...info!, limitedOriginal: undefined }
+    else tools = { ...tools, colors: info!.limitedOriginal?.report.output.colorsAllowed ?? 'auto' }
     client.stop()
     stopBusy()
     pending = null

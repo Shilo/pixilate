@@ -36,6 +36,7 @@ export interface Info extends ReturnType<typeof analyze> {
   warnings: string[]
   hasAlpha: boolean
   original: Candidate
+  limitedOriginal?: Candidate
   still?: Blob
 }
 export interface ResultReply extends Omit<ReturnType<typeof convertCandidates>, 'candidates'> {

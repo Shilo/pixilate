@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
-import { decodeImage } from '../../prototype/src/lib/decode.ts'
+import { decodeImage, encodePng } from '../../prototype/src/lib/decode.ts'
 
 // The colour limit applies to every style, the shown count is the exported one, and the thumbnails follow it.
 const STYLES = ['original', 'nearest', 'grid', 'clean', 'smooth']
@@ -27,6 +27,7 @@ async function thumbnail(page: Page, style: string) {
 }
 
 async function exported(page: Page, style: string) {
+  if (!await page.locator('#panel-style').isVisible()) await page.locator('[aria-controls=panel-style]').click()
   await page.locator(`label:has(input[name=style][value=${style}])`).click()
   await expect(page.locator(`input[name=style][value=${style}]`)).toBeChecked()
   await expect(page.locator('#save')).toBeEnabled()
@@ -35,9 +36,9 @@ async function exported(page: Page, style: string) {
 }
 
 test('every style follows the colour limit after rapid switching, with matching count and thumbnails', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'phone', 'the phone layout folds these panels; the desktop run covers the pixels')
   test.setTimeout(120_000)
   await openLighthouse(page)
+  if (testInfo.project.name === 'phone') await page.locator('[aria-controls=panel-colours]').click()
   const autoOriginal = await thumbnail(page, 'original')
   // rapid switching: only the last choice may end up on screen
   for (const n of ['4', '16', 'Auto', '64', '8']) await limit(page, n).click()
@@ -61,7 +62,74 @@ test('every style follows the colour limit after rapid switching, with matching 
   expect(diff / limited.length).toBeLessThan(24)
   expect(limited).not.toEqual(autoOriginal)
 
+  if (testInfo.project.name === 'phone') await page.locator('[aria-controls=panel-colours]').click()
   await limit(page, 'Auto').click()
   await expect(page.locator('#save')).toBeEnabled()
   await expect.poll(() => thumbnail(page, 'original')).toEqual(autoOriginal)
+})
+
+for (const [kind, width, height] of [
+  ['gradient', 128, 96], ['soft', 64, 64], ['one', 1, 1], ['strip', 3000, 200], ['exact', 48, 16],
+] as const) test(`limited direct exports on ${kind}`, async ({ page }) => {
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const alpha = kind === 'soft' ? [0, 127, 128, 255][Math.min(3, x, y, 63 - x, 63 - y)] : 255
+    data.set(kind === 'exact' ? [x % 4 * 70, 100, 90, 255] : [x % 256, y * 2, (x + y) % 256, alpha], (y * width + x) * 4)
+  }
+  await page.goto('/')
+  await expect(page.locator('#save')).toBeEnabled()
+  const buffer = Buffer.from(encodePng({ width, height, data }))
+  await page.locator('input[type=file]').setInputFiles({ name: kind + '.png', mimeType: 'image/png', buffer })
+  const section = async (id: string) => {
+    if (!await page.locator('#panel-' + id).isVisible()) await page.locator('[aria-controls=panel-' + id + ']').click()
+  }
+  await expect(page.locator('#size-w')).not.toHaveValue('144')
+  await section('size')
+  const field = page.locator('#size-w')
+  await field.fill(String(Math.min(32, width)))
+  await field.press('Enter')
+  await expect(page.locator('#save')).toBeEnabled({ timeout: 15000 })
+  await section('colours')
+  await limit(page, '4').click()
+  await expect(page.locator('#save')).toBeEnabled({ timeout: 15000 })
+  if (kind === 'soft') {
+    await section('tools')
+    await page.getByText('Crop to subject', { exact: true }).click()
+    await expect(page.locator('#save')).toBeEnabled()
+    await page.getByText('Remove background', { exact: true }).click()
+    await expect(page.locator('#save')).toBeEnabled()
+  }
+  if (kind === 'gradient') {
+    await section('size')
+    await button(page, 'Keep shape').click()
+    const heightField = page.getByRole('spinbutton', { name: 'Height' })
+    await heightField.fill('15')
+    await heightField.press('Enter')
+    await button(page, 'Fill').click()
+    await button(page, 'Stretch').click()
+  }
+  for (const style of ['nearest', 'original']) {
+    const img = await exported(page, style)
+    const count = visible(img.data).size
+    expect(count).toBeLessThanOrEqual(4)
+    await expect(page.locator('#panel-colours .swatches span')).toHaveCount(count)
+    if (style === 'nearest' && kind === 'gradient') expect([img.width, img.height]).toEqual([32, 15])
+    if (style === 'original') {
+      expect([img.width, img.height]).toEqual([width, height])
+      if (kind === 'exact' || kind === 'one') expect(Buffer.from(img.data).equals(Buffer.from(data))).toBe(true)
+      if (kind === 'soft') expect([img.data[4 * 65 + 3], img.data[4 * 130 + 3]]).toEqual([0, 255])
+    }
+  }
+  await button(page, 'Before').click()
+  const source = page.locator('img.src')
+  const sourceCount = await source.evaluate(async (img: HTMLImageElement) => {
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(img, 0, 0)
+    return new Set(new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer)).size
+  })
+  if (kind !== 'one' && kind !== 'exact') expect(sourceCount).toBeGreaterThan(4)
 })
