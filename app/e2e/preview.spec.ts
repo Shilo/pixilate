@@ -57,6 +57,80 @@ test('tapping anywhere in Split places the divider precisely without panning', a
   }
 })
 
+test('pressing in Split moves the divider under the pointer at once and dragging carries it', async ({ page }, info) => {
+  await lighthouse(page)
+  await button(page, 'Split').click()
+  const lineX = async () => { const line = (await art(page).locator('.divider').boundingBox())!; return line.x + line.width / 2 }
+  const near = (x: number) => expect.poll(async () => Math.abs(await lineX() - x)).toBeLessThan(1)
+  const slider = page.getByRole('slider', { name: 'Before and after divider' })
+  const touch = info.project.use.hasTouch
+  const session = touch ? await page.context().newCDPSession(page) : null
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: number[][]) =>
+    session!.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
+  const press = (x: number, y: number) => touch ? send('touchStart', [[x, y]]) : page.mouse.move(x, y).then(() => page.mouse.down())
+  const drag = async (x: number, y: number) => { if (touch) await send('touchMove', [[x, y]]); else await page.mouse.move(x, y, { steps: 4 }) }
+  const release = () => touch ? send('touchEnd', []) : page.mouse.up()
+  try {
+    for (const zoomed of [false, true]) {
+      if (zoomed) await button(page, 'Zoom in').click()
+      const box = await bounds(page)
+      const cx = Math.round(box.x + box.width / 2), cy = Math.round(box.y + box.height / 2)
+      // Far from the line: it jumps on press, before release, then follows the drag.
+      await press(cx - 90, cy - 40)
+      await near(cx - 90)
+      await drag(cx - 30, cy + 30)
+      await near(cx - 30)
+      // A movement inside the tap slop still moves the line exactly.
+      await drag(cx - 28, cy + 30)
+      await near(cx - 28)
+      await release()
+      await near(cx - 28)
+      // Near the line, within the old grab tolerance: it still lands under the pointer.
+      await press(cx - 14, cy)
+      await near(cx - 14)
+      await drag(cx + 50, cy)
+      await near(cx + 50)
+      await release()
+      // Dragging past an edge clamps to the visible image and never pans.
+      const clip = (await art(page).locator('.comparison').boundingBox())!
+      await press(cx, cy)
+      await drag(Math.max(0, Math.round(clip.x) - 40), cy)
+      await release()
+      await near(clip.x)
+      expect(await bounds(page)).toEqual(box)
+    }
+    const box = await bounds(page)
+    const cx = Math.round(box.x + box.width / 2), cy = Math.round(box.y + box.height / 2)
+    await press(cx + 40, cy)
+    await release()
+    await near(cx + 40)
+    if (touch) {
+      // A second finger turns the press into a pinch: the line returns to where it was.
+      await send('touchStart', [[cx - 80, cy]])
+      await near(cx - 80)
+      await send('touchStart', [[cx - 80, cy], [cx + 80, cy]])
+      await near(cx + 40)
+      await send('touchMove', [[cx - 100, cy], [cx + 100, cy]])
+      await send('touchEnd', [])
+      await expect.poll(async () => (await bounds(page)).width).toBeGreaterThan(box.width)
+    } else {
+      // Middle and right drags still pan and leave the line alone.
+      for (const b of ['middle', 'right'] as const) {
+        const before = await bounds(page), value = await slider.inputValue()
+        await page.mouse.move(cx, cy)
+        await page.mouse.down({ button: b })
+        await page.mouse.move(cx + 40, cy - 20, { steps: 5 })
+        await page.mouse.up({ button: b })
+        const after = await bounds(page)
+        expect(Math.abs(after.x - before.x - 40)).toBeLessThan(1)
+        expect(Math.abs(after.y - before.y + 20)).toBeLessThan(1)
+        expect(await slider.inputValue()).toBe(value)
+      }
+      await expect(page.locator('.stage')).toHaveCSS('cursor', 'ew-resize')
+    }
+  } finally { await session?.detach() }
+})
+
 test('zoom follows the pointer or pinch midpoint and dragging pans the preview', async ({ page }, info) => {
   await lighthouse(page)
   const initial = await bounds(page)

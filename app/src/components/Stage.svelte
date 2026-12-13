@@ -166,6 +166,7 @@
   let hold: ReturnType<typeof setTimeout> | number = 0, peeking = false
   let pinch: { distance: number; z: number; image: Point } | null = null
   let start: Point | null = null, lastTap: (Point & { time: number }) | null = null
+  let restore = 50 // the divider before a press moved it
   let dividing = $state(false), panning = $state(false)
   function fingers() {
     const [a, b] = [...pts.values()]
@@ -194,14 +195,17 @@
   }
   function down(e: PointerEvent) {
     if (!candidate || e.button < 0 || e.button > 2 || pts.size >= 2) return
-    // Own the gesture on the range track as well. A tap seeks, a drag away
-    // from the handle pans, and a second finger can always start a pinch.
+    // Own the gesture on the range track as well. In Split, like a slider track,
+    // a press moves the divider under the pointer at once and a drag carries it.
+    // A second finger can always start a pinch.
     e.preventDefault()
     if (!pts.size) el.focus({ preventScroll: true })
     try { el.setPointerCapture(e.pointerId) } catch {} // synthetic or already-released pointers
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
     endPeek()
     if (pts.size === 2) {
+      // Fingers rarely land together. Undo the first one's jump unless it was already a drag.
+      if (dividing && start) position = restore
       start = lastTap = null
       dividing = false
       panning = true
@@ -210,28 +214,30 @@
       return
     }
     const primary = e.button === 0
-    const nearDivider = Math.abs(e.clientX - art.getBoundingClientRect().left - seam) <= 22
-    dividing = primary && split && nearDivider
+    dividing = primary && split
     panning = !primary
     start = primary ? { x: e.clientX, y: e.clientY } : null
-    if (primary && !dividing) {
+    if (dividing) {
+      restore = position
+      placeDivider(e.clientX)
+    } else if (primary) {
       hold = setTimeout(() => { start = null; peeking = true; onpeek(true) }, 450)
     }
   }
   function move(e: PointerEvent) {
     const q = pts.get(e.pointerId)
     if (!q) return
+    // Track the divider exactly, even inside the tap slop.
+    if (dividing && split) placeDivider(e.clientX)
     const dx = e.clientX - q.x, dy = e.clientY - q.y
     if (start && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 3 : 8)) return
     endPeek()
     start = lastTap = null
     q.x = e.clientX; q.y = e.clientY
-    if (dividing) {
-      if (split) placeDivider(e.clientX)
-    } else if (pinch) {
+    if (pinch) {
       const { midpoint, distance } = fingers()
       zoomAt(0, midpoint, pinchZoom(pinch.z, distance / pinch.distance, fitz), pinch.image)
-    } else {
+    } else if (!dividing) {
       panning = true
       pan(dx, dy)
     }
@@ -246,7 +252,6 @@
     start = null
     if (!tap || e.type !== 'pointerup') return
     if (split) {
-      placeDivider(e.clientX)
       lastTap = null
       return
     }
@@ -294,7 +299,7 @@
   style:--padding="{padding}px"
   style:--gutter-x="{gutterX}px"
   style:--gutter-y="{gutterY}px"
-  class={['stage', { interactive: !!candidate, panning, dividing }]}
+  class={['stage', { interactive: !!candidate, comparing: split, panning, dividing }]}
   oncontextmenu={(e) => { if (candidate) e.preventDefault() }}
   onauxclick={(e) => { if (candidate) e.preventDefault() }}
   tabindex="0"
@@ -386,6 +391,7 @@
     container-type: size; overflow-anchor: none; scrollbar-width: none;
   }
   .interactive { cursor: grab; -webkit-touch-callout: none; }
+  .interactive.comparing { cursor: ew-resize; }
   .panning, .panning .divider { cursor: grabbing; }
   .dividing { cursor: ew-resize; }
   .wrap {
