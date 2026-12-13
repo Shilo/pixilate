@@ -12,7 +12,7 @@ type UV = [(i: number) => number, (j: number) => number]
 // analysis (generator report, background estimate, grid), route (grid | raster), explicit background
 // stage, Trim, Stretch/Contain/Cover, palette, optional Clean profile, placement, final validator, report.
 // Pure and synchronous; the worker calls convert() or convertCandidates().
-import { detectGrid, lockGrid } from './grid.ts'
+import { alignRequestedGrid, detectGrid, lockGrid } from './grid.ts'
 import { sampleCells } from './sample.ts'
 import { buildPalette } from './palette.ts'
 import { analyzeBackground, cleanup, removeBackground, surfaceAt } from './cleanup.ts'
@@ -26,7 +26,7 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.10', constants: 40 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.11', constants: 41 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/3' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -160,6 +160,8 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   if (o.manualPeriod) {
     grid.evidence.unshift(`manual period ${o.manualPeriod[0]} x ${o.manualPeriod[1]}`)
     if (grid.class === 'none') grid.class = 'weak' // the user vouches for the grid
+  } else if (o.targetW && o.targetH && !o.trim && !o.background && !mask) {
+    grid = alignRequestedGrid(img, grid, o.targetW, o.targetH) ?? grid
   }
   lap('grid')
   return { img, gen, wm, bg, mask, grid, ramp, timingsMs, edges, memo: new Map<unknown, unknown>() }
@@ -485,7 +487,8 @@ function run(A: Analysis, o: NormalizedOptions) {
     // nx x ny lattice on src (keyed by the cell box src was cropped to) and its sample
     const at = (nx: number, ny: number) => `${box} ${nx}x${ny}`
     const lock = (nx: number, ny: number) => {
-      const L = memo('lock ' + at(nx, ny), () => lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null }))
+      const L = memo('lock ' + at(nx, ny), () => src === img && grid.profile === 'aligned' && nx === N0 && ny === M0
+        ? grid : lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null }))
       lap('grid')
       return L
     }

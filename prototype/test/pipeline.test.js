@@ -1,11 +1,41 @@
 import { describe, it, expect } from 'vitest'
 import { existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { analyze, canonicalHash, convert, convertCandidates, indexedToImage, PixilateError, CLEAN_PROFILE, rampShare, rampShareNoisy } from '../src/lib/core/pipeline.ts'
+import { analyze, canonicalHash, convert, convertCandidates, editorCandidates, indexedToImage, PixilateError, CLEAN_PROFILE, rampShare, rampShareNoisy } from '../src/lib/core/pipeline.ts'
 import { degrade, PRESETS, noGrid } from './synth.js'
 import { CANVAS_OPTS, proceduralSprites, readPng, repoPath } from './fixtures.js'
 import { indexImage, q4, scoreCase } from './metrics.js'
 import { srgbToOklab } from '../src/lib/core/color.ts'
+import { cases as letterCases, render } from '../scripts/letter-probe.mjs'
+
+it.each([false, true])('Faithful and Clean preserve a displaced letter (opaque %s)', (opaque) => {
+  const glyph = letterCases.find((c) => c.name === 'S curve')
+  const img = render(glyph, { scale: 4, sigma: 0, phase: [0.375, -0.375] })
+  const truth = render(glyph, { scale: 1, sigma: 0, phase: [0, 0] })
+  if (opaque) {
+    for (const { data } of [img, truth]) {
+      for (let i = 0; i < data.length; i += 4) {
+        const alpha = data[i + 3] / 255
+        data.set([20 + 215 * alpha, 210 - 180 * alpha, 120 - 55 * alpha, 255], i)
+      }
+    }
+  }
+  const options = { targetW: glyph.w, targetH: glyph.h }
+  const { candidates } = editorCandidates(img, options)
+  for (const id of ['grid', 'clean']) {
+    const style = candidates.find((c) => c.id === id)
+    expect(style.report.grid.evidence).toContain('requested grid: phase aligned by alpha and OKLab edges')
+    expect(style.image.data).toEqual(truth.data)
+    expect(convert(img, { ...options, route: 'grid', cleanup: id === 'clean' }).image.data).toEqual(truth.data)
+  }
+})
+
+it('keeps the original grid choice for a displacement near half a cell', () => {
+  const glyph = letterCases.find((c) => c.name === 'H stroke')
+  const img = render(glyph, { scale: 3, sigma: 0.48, phase: [0.58, 0.25] })
+  const { analysis } = editorCandidates(img, { targetW: glyph.w, targetH: glyph.h })
+  expect(analysis.grid.evidence).not.toContain('requested grid: phase aligned by alpha and OKLab edges')
+})
 
 /** Integer NN upscale of an RGBA image. */
 function nn(img, k) {
