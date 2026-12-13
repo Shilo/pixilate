@@ -3,13 +3,13 @@
   import icons from '../lib/icons.svg?no-inline'
   import { t } from '../lib/i18n.ts'
   import type { Candidate, ResultReply } from '../lib/types.ts'
-  interface Props { onsize: () => void; result: ResultReply; shown: string | null; onchoose: (id: string) => void }
+  interface Props { onsize: () => void; result: ResultReply; source: Candidate; shown: string | null; onchoose: (id: string) => void }
   import { STYLE_ORDER, styleLabel, styleName } from '../lib/copy.ts'
 
-  let { onsize, result, shown, onchoose }: Props = $props()
+  let { onsize, result, source, shown, onchoose }: Props = $props()
 
   const waiting = $derived(result.candidates.length === 1 && result.candidates[0].id === 'original')
-  const area = $derived(detail(result.candidates))
+  const area = $derived(detail(result.candidates, source))
   function thumb(c: Candidate) {
     return (node: HTMLCanvasElement) => {
       const { data, edge } = preview(c, result.candidates[0], area)

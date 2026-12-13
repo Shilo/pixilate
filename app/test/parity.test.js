@@ -165,7 +165,7 @@ test('a grid override gives the engine output for the same manualPeriod', async 
   expect(g.hash).toBe(await canonicalHash(one.image))
 }, 60000)
 
-test('the source keeps its full dimensions and direct styles ignore all correction settings', async () => {
+test('the source keeps its full dimensions and direct styles ignore every correction but the colour limit', async () => {
   const width = 1200, height = 24, data = new Uint8ClampedArray(width * height * 4)
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
     data.set([x % 251, y * 8, x % 127, 255], 4 * (width * y + x))
@@ -176,9 +176,17 @@ test('the source keeps its full dimensions and direct styles ignore all correcti
   expect(Buffer.from(info.original.rgba).equals(Buffer.from(data))).toBe(true)
   const opts = { targetW: 300, targetH: 6, manualPeriod: [4, 4], colors: 4, trim: true, background: 'auto' }
   const r = await ask(handle, { type: 'convert', jobId: 2, opts })
-  const direct = r.candidates.find(c => c.id === 'nearest')
-  expect(direct.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 'auto', background: false, trim: false })
+  const limited = r.candidates.find(c => c.id === 'nearest'), original = r.candidates.find(c => c.id === 'original')
+  expect(limited.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 4, background: false, trim: false })
+  expect(original.report.recipe.options).toMatchObject({ targetW: width, targetH: height, colors: 4, manualPeriod: null, background: false, trim: false })
+  expect([original.width, original.height]).toEqual([width, height])
+  for (const c of [limited, original]) expect(c.report.output.colors).toBeLessThanOrEqual(4)
   expect(r.candidates.find(c => c.id === 'grid').report.recipe.options).toMatchObject({ manualPeriod: [4, 4], colors: 4 })
+  // Without a limit the direct styles are the plain source and its nearest sampling.
+  const r2 = await ask(handle, { type: 'convert', jobId: 3, opts: { ...opts, colors: 'auto' } })
+  const direct = r2.candidates.find(c => c.id === 'nearest')
+  expect(direct.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 'auto', background: false, trim: false })
+  expect(r2.candidates.some(c => c.id === 'original')).toBe(false)
   for (let i = 0; i < direct.rgba.length; i++) {
     const pixel = i >> 2
     expect(direct.rgba[i]).toBe(data[4 * (4 * Math.floor(pixel / 300) * width + 4 * (pixel % 300)) + i % 4])

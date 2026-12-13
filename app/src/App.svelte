@@ -79,7 +79,8 @@
   // ---- derived view state ----
   // The full source is transferred just once per open, independently of target edits.
   const display = $derived.by((): Result | null => {
-    if (result) return { ...result, candidates: [info!.original, ...result.candidates.filter(c => c.id !== 'original')] }
+    // With a colour limit the result carries its own limited Original; otherwise the cached one is shown.
+    if (result) return { ...result, candidates: [result.candidates.find(c => c.id === 'original' && c.report.output.colorsAllowed != null) ?? info!.original, ...result.candidates.filter(c => c.id !== 'original')] }
     if (!info || status !== 'needs') return null
     return {
       type: 'result', jobId: info.jobId, candidates: [info.original], failed: [], alias: {}, analysis: info,
@@ -122,7 +123,8 @@
   // panel warning line: the "Also fits" hint only when such a chip exists; the colour-metadata note lives in Details
   const styleWarnings = $derived(warningSentences(report?.warnings))
   const colours = $derived(report ? report.output.colors ?? countColours(cand!.rgba) : null) // Original: counted here
-  const swatches = $derived(cand && report?.output.colors != null ? paletteSwatches(cand.rgba) : [])
+  // Only a complete list: every visible colour of the shown pixels, for every style.
+  const swatches = $derived(cand && colours != null && colours <= 64 ? paletteSwatches(cand.rgba) : [])
   const stagingSample = $derived((loadingStarter && !fileErr) || (file?.sample === starter && !cand && (status === 'analysing' || status === 'converting')))
   const zoomText = $derived((!hasResult && !stagingSample) || (zoom == null && fitz < 1) ? t('fitImage') : `${decimal(z, z < 1 ? 2 : 1)}×`)
   const sizeCaption = $derived(size.source === 'detected' ? t('detected') : size.source === 'sprite' ? t('subject') : isValid(size) ? t('yourSize') : t('chooseSize'))
@@ -710,7 +712,7 @@
     <section class="block style-choice" id="panel-style" hidden={!side && openSection !== 'style'} aria-labelledby="h-style">
       {@render sectionHead('style', t('style'), 'layers')}
       {#if display}
-        <StylePicker result={display} {shown} onchoose={choose} onsize={focusSize} />
+        <StylePicker result={display} source={info!.original} {shown} onchoose={choose} onsize={focusSize} />
         {#if stoppedFlash}<p class="notes">{t('stopped')}</p>{/if}
         {#if status !== 'failed' && result}
           <details class="style-info">

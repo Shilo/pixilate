@@ -1,15 +1,23 @@
 import type { Candidate } from './types.ts'
 import { beforeRect } from './geometry.ts'
 
-// Pick one detail for the entire set, independent of which radio is checked.
-export function detail(candidates: Candidate[]) {
+// Pick one detail for the entire set, independent of which radio is checked. Score the unlimited source under
+// each output pixel, never the output colours, so the region stays put across colour limits and styles.
+export function detail(candidates: Candidate[], source: Candidate) {
   const base = candidates.find(c => c.id === 'grid') ?? candidates.find(c => c.id !== 'original') ?? candidates[0]
-  const { width, height, rgba } = base
+  const { width, height } = base
   const size = base.id === 'original' ? Math.max(width, height) : Math.min(14, Math.max(width, height))
   let x = Math.floor((width - size) / 2), y = Math.floor((height - size) / 2)
-  const others = candidates.filter(c => c !== base && c.id !== 'original' && c.width === width && c.height === height)
-  let best = 0
   if (base.id !== 'original') {
+    const { src, dst } = beforeRect(base.report, source.width, source.height)
+    const at = (i: number, d: number, n: number) => Math.min(n - 1, Math.floor(src[d] + (i + .5 - dst[d]) * (src[d + 2] - src[d]) / dst[d + 2]))
+    const rgba = new Uint8ClampedArray(width * height * 4)
+    for (let v = dst[1]; v < Math.min(height, dst[1] + dst[3]); v++) for (let u = dst[0]; u < Math.min(width, dst[0] + dst[2]); u++) {
+      const sx = at(u, 0, source.width), sy = at(v, 1, source.height)
+      if (sx < 0 || sy < 0 || u < 0 || v < 0) continue
+      rgba.set(source.rgba.subarray((sy * source.width + sx) * 4, (sy * source.width + sx) * 4 + 4), (v * width + u) * 4)
+    }
+    let best = 0
     for (let j = 0; j < height; j += size) for (let i = 0; i < width; i += size) {
       const left = Math.max(0, Math.min(i, width - size)), top = Math.max(0, Math.min(j, height - size))
       let score = 0
@@ -19,7 +27,6 @@ export function detail(candidates: Candidate[]) {
         for (let k = p; k < p + 4; k++) {
           if (u > left) score += Math.abs(rgba[k] - rgba[k - 4])
           if (v > top) score += Math.abs(rgba[k] - rgba[k - width * 4])
-          for (const c of others) score += Math.abs(rgba[k] - c.rgba[k]) * (c.id === 'nearest' ? 1 : 3)
         }
       }
       if (score > best) {

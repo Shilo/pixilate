@@ -112,6 +112,17 @@ Checked at HEAD `0ab3384` (engine `0.14.0`, app `eb0f056`).
 
 - **2026-10-21, pixel grid override (AUTO-008).** The Size section can set the source grid as columns × rows (engine `manualPeriod`, `0.14.1`), with Reset to detected; 92 app unit tests pass, including parity of the override with engine `convertCandidates`/`convert` on a procedural fixture (OBSERVED), and the layout invariants stay clean at 390 × 844, 844 × 390 and 1440 × 900 in light and dark (OBSERVED, emulated viewports).
 
+## Colour limit on every style (2026-12-13)
+
+Checked on branch `t3/fix-colour-setting-thumbnails` from `719a31f` (engine `0.14.11`, decision D76).
+
+- **Original and Nearest ignored Colors (VERIFIED, then fixed).** The engine returned Nearest with Auto colours. The app always showed the Original cached when the file opened. With Colors at 8, the Lighthouse Original saved 34,930 colours. Both styles now follow the limit. The worker returns a limited Original at source size. Auto keeps it byte-identical, so the app still shows the cached copy.
+- **The count and palette now describe the saved pixels (VERIFIED).** For every style and limit, the count equals the distinct visible colours of the decoded PNG. Details lists the palette only when it can show every colour, up to 64. The colour strip samples up to 16 of those colours by lightness. Before this fix, larger palettes listed only their first 64 colours, and Original and Nearest showed no palette.
+- **The style previews moved (VERIFIED, then fixed).** The preview region was scored from the output pixels and the differences between styles, so a new colour limit could move it. On the Lighthouse sample at 144 × 96 the region was at (56, 82) with Auto, (42, 82) with 4 colours and (98, 70) with 8. It is now scored from the source under the Faithful geometry, so it stays fixed for a given image and size across every colour setting and style. Each preview is the matching crop of its own style’s current output.
+- **Rapid switching (VERIFIED).** In the browser, Auto → 4 → 16 → Auto → 64 → 8 settled on 8 colours for all five saved styles and their previews. The client still delivers only the latest job. Going back to Auto restored the original preview exactly.
+- **Responsiveness (OBSERVED, desktop, procedural).** With a noisy 2048 × 2048 source at 128 × 128, four quick colour clicks registered in 183 ms. Only one 51 ms main-thread long task occurred, and the result settled within about 6 s. A limited conversion takes about 1.2 s longer in the worker than Auto because the full-size Original is quantized and encoded.
+- **Tests.** Added `app/test/colours.test.js` and `app/e2e/colours.spec.ts` (desktop project), and updated the preview and parity tests to the new rule.
+
 ## Bundle sizes
 
 OBSERVED from `npm run build` in `app/` (gzip):
