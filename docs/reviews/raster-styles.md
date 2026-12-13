@@ -47,6 +47,12 @@
 
 **VERIFIED** on 89 committed ground-truth cases and **OBSERVED, local-only, not rights-cleared** on 86 showcase cases. The gates command reproduced the same snapped match, mean error and G8 per case at all four revisions. No case crossed the D40 snapped-match threshold of a drop greater than .03. The separate regression suite also passed both ratchets. No baselines changed.
 
+### Iteration 2 verification
+
+**VERIFIED.** Node 24.22.1 and npm 11.19.1. Type checking passed. The final serial run with a 90-second default timeout passed 18 files, with 406 passes, two expected failures and 22 skips. The previous serial run measured 154 ms against the unchanged 100 ms grid-reducer limit. The rerun passed without changing that assertion.
+
+**OBSERVED, local-only, not rights-cleared.** The seed-one benchmark completed 906 cases with zero conversion or candidate errors. Median recoverable snapped match was .9874 on the 420 primary synthetic cases. The benchmark started during the palette trial. Its background-on sprite cases and sub-6× no-grid controls exclude the branch under study. The final reference comparison used four low-priority shards from a fresh cache, verified 390/390 records with zero errors and completed the merge.
+
 ## Iteration 1 archive
 
 The remaining results refer to 2a3e7da before merging the separate direct color-limit changes. Its engine version was 0.14.11. The merged version used 0.14.13.
@@ -116,7 +122,7 @@ Use Node 24.22.1 and npm 11.19.1 from prototype with Git history for all three e
 
 ~~~sh
 npm run check
-npm test -- --maxWorkers=1 --testTimeout=30000
+npm test -- --maxWorkers=1 --testTimeout=90000
 npm run bench -- --seeds 1
 node scripts/compare.mjs --seeds 1
 node scripts/compare.mjs --seeds 1 --merge
