@@ -11,7 +11,8 @@ import { decode, encode } from 'fast-png'
 import { rng, PRESETS, PRESET_STRATUM, NO_GRID } from './synth.js'
 
 export const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
-export const repoPath = (rel) => REPO_ROOT + rel
+export const repoPath = (rel) => rel.startsWith('.local/') && process.env.PIXILATE_LOCAL
+  ? process.env.PIXILATE_LOCAL + rel.slice(6) : REPO_ROOT + rel
 
 /** Decode a PNG file (any fast-png layout, 8/16 bit) to RGBA8 Img. */
 export function readPng(path) {
