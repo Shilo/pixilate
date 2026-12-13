@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.14.15 · Clean profile `ai-sprite-crisp/5` · December 13, 2026
+Engine 0.14.14 · Clean profile `ai-sprite-crisp/4` · December 13, 2026
 
 ## Which style should I use?
 
@@ -72,13 +72,14 @@ Clean applies [indexed cleanup](../prototype/src/lib/core/cleanup.ts) to grid re
 
 **Purpose and limits.** Faithful keeps the exact recovered colors. Clean is the tidier version of the same grid: it folds sprinkled near-duplicate shades into the color they resemble, and it removes sampling noise (cells that straddle two colors, faint off-shade dots in flat areas and doubled staircase corners). It does not try to judge a crisp, full cell. A wrong pixel that the generator drew as a complete cell looks the same as an eye, a glint or a texture dot, and Clean keeps all of them. On small sprites Clean therefore changes well under 1% of the pixels and is often identical to Faithful. The visible difference is on larger pictures with noisy shading. The [grid audit](reviews/clean-grid-audit.md) measures both.
 
-**Tidy palette on a grid (0.14.15).** Generated pixel art often shades one material with several shades that are almost the same, sprinkled among each other. Before the other rules run, Clean folds such a shade into a larger one. All of these must hold:
+**Tidy palette on a grid.** Generated pixel art often shades one material with several shades that are almost the same, sprinkled among each other. Before the other rules run, Clean folds such a shade into a larger one. All of these must hold:
 
+- The picture is large enough for its palette: at least 100 opaque cells per color in use. Below that, a few scattered cells of a shade are as likely drawn texture as noise, so small sprites keep every shade.
 - The shade is sprinkled: its cells have fewer than two neighbors of their own color on average, and it lies in at least ten separate pieces. A small detail drawn in one or a few pieces, such as a buckle, an eye or a highlight, is left alone.
 - A larger color lies within 0.08. The distance counts a hue or saturation difference twice, so a lightness step folds before a hue step and distinct hues stay apart.
 - The sampled cell colors run from one shade to the other without a gap. Two colors that the picture keeps apart, each with cells clustered on it, are two drawn colors and both stay. So do shades whose cells are exact, flat cells.
 
-The larger color keeps its own value, and no cell moves further than 0.08 from its recovered color, however many shades fold. A ramp of six noisy shades typically becomes three (dark, middle and light). Solid areas, outlines, dithering and contrasting accents do not change. The cost is measured: on real pixel art under synthetic degradation, where every recovered shade is a true one, Clean has about 0.6% more wrong cells than before. See [decision D80](planning/prototype-algorithm-design.md#deviations).
+The larger color keeps its own value, and no cell moves further than 0.08 from its recovered color, however many shades fold. A ramp of six noisy shades typically becomes three (dark, middle and light). Solid areas, outlines, dithering and contrasting accents do not change. The cost is measured: on real pixel art under synthetic degradation, where every recovered shade is a true one, Clean has about 0.4% more wrong cells than before, and no test case is worse under the per-case rule. See [decision D-Clean-palette](planning/prototype-algorithm-design.md#deviations).
 
 **Isolated cells on a grid (0.14.14).** A cell with no neighbor of its own color is replaced by the most common neighboring color only in two situations. First, the cell was a mixture in the source (its main color covers under 60% of it) and either five or more of its eight neighbors share one color or the cell is within 0.15 Oklab of that color. Second, all eight neighbors share one color and the cell is within 0.08 of it. Full cells in textured areas stay. Before 0.14.14 any mixed cell and any cell within 0.08 of its neighbors was replaced, which flattened deliberate one-pixel texture: on real pixel art that rule moved about twice as many cells away from the reference as towards it. The raster route and the cleanup after a grid reduction keep the earlier rule. See [decision D79](planning/prototype-algorithm-design.md#deviations).
 
