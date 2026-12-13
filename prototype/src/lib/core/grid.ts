@@ -820,7 +820,8 @@ export function detectGrid(img: Image, opts: GridOptions = {}): Grid {
     return exactOf(top, 0.9, [`1:1 candidate (heuristic, not proof): ${native}`,
       `rejected coarse ${g.x.count}x${g.y.count} grid: weak edge support on both axes and consecutive changes within cells`, ...g.evidence], [W, H])
   }
-  if (!native || g.class === 'grid') {
+  // D78: a drift lattice (accepted after the spectral gates failed) does not override the 1:1 heuristic
+  if (!native || (g.class === 'grid' && !g.evidence.some((e) => e.startsWith('drift: accepted')))) {
     if (native) g.evidence.unshift(`not 1:1: ${native}, but a pure grid was found`)
     return done(g, g.class === 'none' ? null : [g.x.count, g.y.count])
   }
@@ -908,7 +909,15 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
     const dev: string[] = [], D = driftGrid(img, pr, axes, mask, dev, [X.period, Y.period])
     const ok = D && driftAccepted(pr, D, dev)
     ev.push(...dev)
-    if (D && ok) return { x: D.X, y: D.Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, warp: D.warp }
+    if (D && ok) {
+      // a weak spectral lattice within one cell of the drift counts on both axes is corroborated, not replaced:
+      // it keeps its own cuts (and no band cuts) and only takes the class
+      if (cls === 'weak' && Math.abs(D.X.count - X.count) <= 1 && Math.abs(D.Y.count - Y.count) <= 1) {
+        ev.push(`drift: corroborates the weak ${X.count}x${Y.count} lattice, which keeps its cuts`)
+        return { x: X, y: Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile }
+      }
+      return { x: D.X, y: D.Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, warp: D.warp }
+    }
   }
   return { x: X, y: Y, class: cls, confidence, evidence: ev, alternatives, profile }
 }
