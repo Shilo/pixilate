@@ -19,6 +19,26 @@ const rows = (ix) => Array.from({ length: ix.h }, (_, y) => [...ix.index.subarra
 const recall = (a, b) => a.index.filter((v, i) => v === b.index[i]).length / a.index.length
 
 describe('cleanup', () => {
+  it('keeps the square stem beside enclosed spaces in small lettering', () => {
+    const glyph = ['00000', '04400', '04040', '04400', '04040', '04400', '00000']
+    for (const shape of [glyph, glyph.map(row => [...row].reverse().join(''))]) {
+      const [ix, cells] = grid(shape)
+      expect(rows(cleanup(ix, cells))).toEqual(shape)
+    }
+  })
+
+  it('does not move a skipped corner deletion to the next glyph', () => {
+    // Adjacent candidates in the background and the stem of an 8, taken
+    // from the indexed stage of a degraded B8 pair before corner cleanup.
+    const plate = ['666661116', '600664411', '606014141', '600664401', '606060141', '600664441', '666666666']
+    const [ix, cells] = grid(plate)
+    const result = rows(cleanup(ix, cells))
+    // The pocket and the exterior differ here. Leave ordinary cleanup
+    // active on the gap, without cutting the adjacent stem.
+    expect(result[3][4]).toBe('0')
+    expect(result[3][5]).toBe('4')
+  })
+
   it('keeps a confident glint, removes near-color and low-dominance orphans', () => {
     const [ix, cells] = grid([
       '1111111',

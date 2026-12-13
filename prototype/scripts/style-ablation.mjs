@@ -83,7 +83,7 @@ for (const [w,h,bg,rise,collar] of [[39,30,CLEAR,0,2],[40,31,SKY,0,2],[39,30,CLE
   }
 }
 // Unlike a bare antenna, a one-cell opening in a solid handle creates
-// two independent goals. Clean fills such a pinhole by design.
+// two independent goals. The native rim protects the opening even with cleanup.
 for (const rise of [0, 3]) for (const cut of [false, true]) {
   const img = radio(39, 30, CLEAR, rise, 3, cut)
   for (let y = 12; y < 21; y++) for (let x = 3; x < 12; x++) {
@@ -92,10 +92,10 @@ for (const rise of [0, 3]) for (const cut of [false, true]) {
   }
   const { grid, detail, tidy, both } = compare('handle', img, 13, 10)
   const alpha = (pixels, x, y) => pixels[(y * 13 + x) * 4 + 3]
-  assert.deepEqual([grid, detail, tidy, both].map(p => alpha(p, 2, 5)), [0, 0, 255, 255])
+  assert.deepEqual([grid, detail, tidy, both].map(p => alpha(p, 2, 5)), [0, 0, 0, 0])
   assert.deepEqual([grid, detail, tidy, both].map(p => alpha(p, 6, 3)), cut ? [0, 0, 0, 0] : [0, 255, 0, 255])
 }
-assert.equal(totals.handle.allFour, 2)
+assert.equal(totals.handle.allFour, 0)
 
 // Smaller changes of scale exercise fractional cell phases that large
 // reductions miss. Use different generator seeds from the first group.

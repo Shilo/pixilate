@@ -129,6 +129,76 @@ function ridges(lab: Float64Array, A: Float64Array, targetW: number, targetH: nu
   return out
 }
 
+const DOT_CONTRAST = 0.115, DOT_TONE = 0.04
+const DOT_MIN_SPACING = 2, DOT_MAX_SPACING = 6 // target cells, measured horizontally
+
+/** Recover compact dark pairs on a quiet opaque surface when the ordinary pick erased them. */
+function restorePairedDots(raw: Float64Array, coverage: Float64Array, cells: ReturnType<typeof select>) {
+  const { w, h, lab, alpha, dominance } = cells, sw = w * 4
+  if (w < DOT_MIN_SPACING + 3 || h < 3) return
+  // A candidate must have a coherent 2x2 core and a calm one-sample ring. Use the
+  // lightest sample of the core so a single unusually dark sample cannot set its color.
+  const dots = new Int32Array(w * h).fill(-1)
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const c = y * w + x, start = y * 4 * sw + x * 4
+    if (!alpha[c]) continue
+    const base = lab[c * 3]
+    let lightest = start + sw + 1, darkest = 1
+    for (let j = 1; j <= 2; j++) for (let i = 1; i <= 2; i++) {
+      const p = start + j * sw + i, L = raw[p * 3]
+      if (L > raw[lightest * 3]) lightest = p
+      darkest = Math.min(darkest, L)
+    }
+    const core = raw[lightest * 3]
+    // A slightly blurred third mark can miss the strict pair threshold.
+    // Let it veto a pair even though it cannot be promoted itself.
+    if (base - core >= DOT_CONTRAST - DOT_TONE) dots[c] = -2
+    if (base - core < DOT_CONTRAST || core - darkest > DOT_TONE) continue
+    let calm = true
+    for (let j = 0; j < 4 && calm; j++) for (let i = 0; i < 4; i++) {
+      const p = start + j * sw + i
+      const ring = i === 0 || j === 0 || i === 3 || j === 3
+      if (coverage[p] < 0.98 || (ring && (Math.abs(raw[p * 3] - base) > DOT_TONE || raw[p * 3] - core < DOT_CONTRAST))) {
+        calm = false
+        break
+      }
+    }
+    if (calm) dots[c] = lightest
+  }
+  // The gap and the one-cell border must be a single quiet, opaque surface in the
+  // ordinary output. Reject clusters with a third dot within pairing distance.
+  const close = (a: Float32Array | Float64Array, p: number, b: Float32Array | Float64Array, q: number) => {
+    const dL = a[p * 3] - b[q * 3], da = a[p * 3 + 1] - b[q * 3 + 1], db = a[p * 3 + 2] - b[q * 3 + 2]
+    return dL * dL + da * da + db * db <= DOT_TONE * DOT_TONE
+  }
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const c = y * w + x, p = dots[c]
+    if (p < 0) continue
+    let dx = 1
+    while (dx <= DOT_MAX_SPACING && x + dx < w - 1 && dots[c + dx] < 0) dx++
+    if (dx < DOT_MIN_SPACING || dx > DOT_MAX_SPACING || x + dx >= w - 1) continue
+    const other = c + dx, q = dots[other]
+    if (!close(raw, p, raw, q)) continue
+    let isolated = true
+    const first = Math.max(0, x - DOT_MAX_SPACING), last = Math.min(w - 1, x + dx + DOT_MAX_SPACING)
+    for (let j = -1; j <= 1 && isolated; j++) for (let i = first; i <= last; i++) {
+      const k = (y + j) * w + i
+      const nearby = i >= x - 1 && i <= x + dx + 1
+      if ((nearby && (!alpha[k] || !close(lab, c, lab, k))) || (k !== c && k !== other && dots[k] !== -1)) {
+        isolated = false
+        break
+      }
+    }
+    if (!isolated) continue
+    for (const k of [c, other]) {
+      const s = dots[k] * 3
+      for (let channel = 0; channel < 3; channel++) lab[k * 3 + channel] = raw[s + channel]
+      dominance[k] = 1
+    }
+    x += dx
+  }
+}
+
 /**
  * Step 5b selection per 4x4 block of the working image S: PixelOE contrast rule on L (min-L pixel
  * if the bright tail is long, max-L pixel in the mirror case, else the center-weighted medoid);
@@ -205,10 +275,13 @@ export function areaCells(img: Image, sw: number, sh: number) {
 /**
  * resampleToTarget(img, targetW, targetH) -> Cells: linear-light area downsample to S = 4 x target,
  * SAT Kuwahara (r = 2), then the Step 5b selection (with thin-feature ridges).
+ * When the source resolves the working grid on both axes, recover paired interior dots.
  */
 export function resampleToTarget(img: Image, targetW: number, targetH: number) {
   const { lab, A } = areaResample(linearPremul(img), img.width, img.height, targetW * 4, targetH * 4)
-  return select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab)
+  const cells = select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab)
+  if (img.width >= targetW * 4 && img.height >= targetH * 4) restorePairedDots(lab, A, cells)
+  return cells
 }
 
 const TAU_LO = 0.05 // ΔE (toe-L OKLab) under which two palette entries vote as one tone group

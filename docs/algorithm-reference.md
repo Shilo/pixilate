@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.14.8 · Clean profile `ai-sprite-crisp/2` · December 13, 2026
+Engine 0.14.9 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
 
 ## Which style should I use?
 
@@ -57,6 +57,10 @@ The pipeline can use native cells, lock a nearby grid to the target, enlarge by 
 
 Clean applies [indexed cleanup](../prototype/src/lib/core/cleanup.ts) to grid recovery or, without a grid, to raster conversion. It evaluates isolated colors, pinholes, small islands and staircase corners. Strong source evidence and texture checks protect some intentional details. An isolated eye or highlight can still resemble noise.
 
+**Letter corners.** Clean can remove a corner that looks like an extra pixel on a staircase. It now leaves the corner in place if the neighboring diagonal space has ink on all four sides, the inside matches the background just outside both arms, and one straight stroke extends beyond that space. This protects the stem of a tiny B without needing to recognize text. It cannot reconstruct letters already lost during resizing.
+
+**Transparent openings.** Clean normally fills an isolated transparent cell surrounded by one color. When both dimensions shrink at least 2× from an exact grid with the intact automatic palette and background removal off, it checks the source first. Every native cell touched by the opening must be transparent and the complete one-cell rim must match the surrounding color. This protects a [handle opening](../prototype/test/opening.test.js) while still cleaning a partly covered pinhole. Irregular openings and multicolored rims can still be lost.
+
 **Thin strokes.** When shrinking an exact grid with its original automatic palette and no axis enlarged, [stroke recovery](../prototype/src/lib/core/stroke.ts) runs after reduction and before final cleanup.
 
 1. Find two matching endpoints separated by one or two missing cells. Inspect both axes, including the image borders.
@@ -71,6 +75,8 @@ This conservative rule can leave a missing bar inside a closed frame. Even one n
 ### 5. Smooth
 
 `resampleToTarget` in [resample.ts](../prototype/src/lib/core/resample.ts) area-samples premultiplied linear-light colors at four times the fitted width and height. An alpha-weighted Kuwahara filter favors low-variance regions. For each output cell, a [PixelOE](https://github.com/KohakuBlueleaf/PixelOE) contrast rule can favor a light or dark extreme. Otherwise the selector chooses the sample closest to the center-weighted perceptual mean. On thin light or dark ridges it uses an extreme from the unfiltered samples to keep contrast. Palette selection and binary alpha produce the final pixels.
+
+**Paired dark details.** At reductions of 4× or greater on both axes, the raster path checks for a pair of small dark marks the ordinary selection missed. Each needs a consistent dark center inside an almost opaque, lighter ring. The two centers must have similar colors and lie on the same row, two to six output pixels apart. A nearby third mark can veto the pair even if it is too faint to restore. Each restored cell takes the lightest center sample from its own source region before palette selection. This rule also applies when other styles use the raster path. It recognizes geometry, so it can preserve paired decorations as well as eyes. Tilted or off-center marks can still disappear. See the [paired detail tests](../prototype/test/raster-detail.test.js).
 
 Smooth can discard fine texture or simplify an intentional outline. Compare it with Faithful when a source grid seems plausible. [Content-Adaptive Image Downscaling](https://johanneskopf.de/publications/downscaling/) studies feature-aligned sampling using optimized kernels. Pixilate uses a different, deterministic sequence. See [resampling tests](../prototype/test/resample.test.js).
 
@@ -98,9 +104,17 @@ These percentages use a color tolerance. They differ from the exact-match metric
 
 Across 657 conversions (528 procedural, 28 bundled sample, 89 degraded and 12 raster), cleanup alone changed 318 results relative to Faithful. Adding repair to cleanup changed two. Offering repair alone alongside the existing styles would have added one distinct target-size result. These are pixel differences across settings, not estimates of user preference.
 
-The 28 additional controls include a radio with a transparent handle opening. Repair alone can restore its antenna and preserve the opening. Clean restores the antenna and fills the opening as a pinhole. Faithful was recommended in all seven conversions where repair changed Clean, including the controls. Three of those seven also had other cleanup edits, so automatically selecting Clean on every repair could alter unrelated details.
+The 28 additional controls include a radio with a transparent handle opening. Repair alone can restore its antenna and preserve the opening. Engine 0.14.8 restored the antenna and filled the opening as a pinhole. Starting with 0.14.9, Clean keeps the opening too. In 0.14.8, Faithful was recommended in all seven conversions where repair changed Clean, including the controls. Three of those seven also had other cleanup edits, so automatically selecting Clean on every repair could alter unrelated details.
 
 Keep the five stable choices. If more examples show this tradeoff, test independent repair under Faithful before adding another style.
+
+### Detail checks in 0.14.9
+
+**VERIFIED, December 13, 2026.** Compare with 0.14.8 at commit `220b331`. The [raster test](../prototype/test/raster-detail.test.js) checks for both dark cells at the intended coordinates on a noisy gradient. Seeds 100–131 at three spacings yielded 92 of 96 complete pairs, up from zero. All 96 single-mark, triple-mark and speckle controls retained their previous pixels. These tests simulate specific features. They cannot estimate how often real faces will improve.
+
+The [Clean corner comparison](../prototype/scripts/letter-corners.mjs) uses a 32 × 32 procedural sprite with a six-character nameplate. Eight simulated distortions and 12 seeds yield 96 conversions. The test reads the previous engine from Git, finds the best horizontal offset within one pixel using only its output, then scores both versions at that offset. It counts ink and background using a red-channel threshold of 100. The first six seeds improved 78 pixel classifications and the second six improved 68, with no new mistakes under this measure. This checks shape, not color accuracy or text recognition.
+
+The [lettering probe](../prototype/scripts/letter-probe.mjs) compares 15 glyph arrangements under seven sampling conditions. The output hashes matched the previous engine in all 105 Smooth cases. Both versions passed 100. Blur erased small punctuation and a horizontal offset merged word gaps in two examples. Preserving gaps between letters at fractional offsets remains open. See [D73](planning/prototype-algorithm-design.md#deviations).
 
 ### Running the checks
 
@@ -126,6 +140,8 @@ Run from the repository root with the pinned Node version. Install dependencies 
 cd prototype
 node scripts/style-comparison.mjs
 node scripts/style-ablation.mjs
+node scripts/letter-probe.mjs
+node scripts/letter-corners.mjs # requires 220b331 in local Git history
 node scripts/stroke-challenge.mjs
 node scripts/stroke-challenge.mjs --identity
 node scripts/stroke-eval.mjs

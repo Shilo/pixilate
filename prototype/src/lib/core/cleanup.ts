@@ -218,19 +218,33 @@ function ditherMask(index: Int16Array, w: number, h: number) {
   return prot
 }
 
+// A reduced hole needs multiple clear native cells on both axes, with a
+// continuous one-cell rim in the same ink. Check only actual pinhole candidates.
+function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number, ink: number) {
+  if (src.w < 2 * w || src.h < 2 * h) return false
+  const left = Math.floor(x * src.w / w), right = Math.ceil((x + 1) * src.w / w)
+  const top = Math.floor(y * src.h / h), bottom = Math.ceil((y + 1) * src.h / h)
+  for (let j = top - 1; j <= bottom; j++) for (let i = left - 1; i <= right; i++) {
+    const rim = i < left || i === right || j < top || j === bottom
+    if (src.index[j * src.w + i] !== (rim ? ink : -1)) return false
+  }
+  return true
+}
+
 /**
  * cleanup(indexed, cells, { pixelPerfect = true }) -> Indexed + `changed` (cells changed per rule:
  * orphan, rareLone, pinhole, island, pixelPerfect).
  * 1. orphans (no same-index 8-neighbor) -> opaque-neighbor mode only if dominance < 0.6 or
  *    ΔE(pixel, mode) < 0.08; never inside a 3x3 checker dither. Then lone 4-connected pixels of a
  *    color used ≤ 2 times with dominance < 0.5.
- * 2. alpha pinholes enclosed by one index; opaque islands with dominance < 0.6.
+ * 2. alpha pinholes enclosed by one index unless confirmed by the native grid; opaque islands with dominance < 0.6.
  * No pass changes a dither cell or a pure cell (`cells.pure`: every inset pixel identical).
  * 3. pixel-perfect: L-corner middle pixel on a 1 px stroke -> mode of its non-stroke neighbors,
  *    except true right angles (both arms continue) and stroke ends (an arm with no onward pixel);
  *    of 8-adjacent candidates only the lowest raster.
  */
-export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pure?: Uint8Array }, { pixelPerfect = true } = {}) {
+export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pure?: Uint8Array },
+  { pixelPerfect = true, native }: { pixelPerfect?: boolean; native?: Indexed } = {}) {
   const { w, h, palette } = indexed, n = w * h, dom = cells.dominance!, P = toe(palette)
   const prot = ditherMask(indexed.index, w, h)
   if (cells.pure) for (let p = 0; p < n; p++) prot[p] |= cells.pure[p] // exact cells are content, not noise
@@ -301,7 +315,7 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
         if (m < 8 || vals[0] < 0) continue
         let one = true
         for (let i = 1; i < m; i++) if (vals[i] !== vals[0]) one = false
-        if (one) { cur[p] = vals[0]; changed.pinhole++ }
+        if (one && !(native && nativeOpening(native, w, h, x, y, vals[0]))) { cur[p] = vals[0]; changed.pinhole++ }
       } else if (dom[p] < 0.6 && opaqueOnly(m) === 0) { cur[p] = -1; changed.island++ }
     }
   }
@@ -339,12 +353,21 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
           return !(qx === x && qy === y) && !(qx === x + hx && qy === y) && !(qx === x && qy === y + vy) && at(qx, qy) === v
         })
         if (!onward(x + hx, y) || !onward(x, y + vy)) continue
-        if (!prot[y * w + x]) cand[y * w + x] = 1
+        if (prot[y * w + x]) continue
+        // Keep the corner of a straight stem that extends past a one-cell
+        // enclosed space. Keep its place in the candidate order too, so
+        // protecting this corner cannot enable deletion of a neighbor.
+        const paper = at(x + hx, y + vy)
+        const stem = paper === at(x - hx, y) && paper === at(x, y - vy) &&
+          at(x + 2 * hx, y + vy) === v && at(x + hx, y + 2 * vy) === v &&
+          ((at(x + 2 * hx, y) === v && at(x + 3 * hx, y) === v) ||
+           (at(x, y + 2 * vy) === v && at(x, y + 3 * vy) === v))
+        cand[y * w + x] = stem ? 2 : 1
       }
     }
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        if (!cand[y * w + x]) continue
+        if (cand[y * w + x] !== 1) continue
         let lower = false // an 8-adjacent candidate earlier in raster order wins
         for (const [dx, dy] of NB8) if ((dy < 0 || (dy === 0 && dx < 0)) && at(x + dx, y + dy) !== -2 && cand[(y + dy) * w + x + dx]) lower = true
         if (lower) continue
