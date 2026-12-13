@@ -3,7 +3,7 @@ type EdgeProfile = ReturnType<typeof edgeProfiles>
 type Spectrum = ReturnType<typeof spectrum>
 type AxisSetup = ReturnType<typeof setupAxis>
 export interface EdgeState { pr: EdgeProfile; axes: AxisSetup[] }
-export interface GridOptions { targetW?: number; targetH?: number; mask?: Uint8Array | null; preset?: { jpegStrict?: boolean }; profile?: string; noRefine?: boolean; edges?: Map<string, EdgeState> | null; drift?: boolean }
+export interface GridOptions { targetW?: number; targetH?: number; mask?: Uint8Array | null; preset?: { jpegStrict?: boolean }; profile?: string; noRefine?: boolean; edges?: Map<string, EdgeState> | null; drift?: boolean; noDrift?: boolean }
 // Grid detection (contract Step 3): recover the fake-pixel lattice per axis — period, phase and
 // (optionally drifting) cut positions — plus a gridded/illustration verdict with evidence.
 // Deterministic: + - * / sqrt floor round abs only; twiddles come from color.js sinDet/cosDet;
@@ -827,7 +827,7 @@ export function detectGrid(img: Image, opts: GridOptions = {}): Grid {
   // <= 256 colours + binary alpha, no pure grid: the trivial candidate, reported as a heuristic.
   return exactOf(top, 0.9, [`1:1 candidate (heuristic, not proof): ${native}`], [W, H])
 }
-function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd1', noRefine = false, edges = null }: GridOptions = {}): Grid {
+function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd1', noRefine = false, edges = null, noDrift = false }: GridOptions = {}): Grid {
   const ev: string[] = [], alternatives: NonNullable<Grid["alternatives"]> = { x: [], y: [] }
   if (img.width < 16 || img.height < 16) return emptyGrid(img, ev, 'none: image smaller than 16 px')
   const { pr, axes } = edgeSetup(img, mask, profile, edges)
@@ -904,8 +904,8 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
     ev.push(`${d}: not confident, borrows period ${f2(src.period)}`)
   }
   const { cls, confidence } = classify(pr, X, Y, jpeg, ev, forced)
-  if (cls !== 'grid' && profile === 'd1') { // D78: a drifting AI lattice the spectral gates miss
-    const dev: string[] = [], D = driftGrid(img, pr, axes, mask, dev)
+  if (cls !== 'grid' && profile === 'd1' && !noDrift) { // D78: a drifting AI lattice the spectral gates miss
+    const dev: string[] = [], D = driftGrid(img, pr, axes, mask, dev, [X.period, Y.period])
     const ok = D && driftAccepted(pr, D, dev)
     ev.push(...dev)
     if (D && ok) return { x: D.X, y: D.Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, warp: D.warp }
@@ -949,7 +949,9 @@ export function lockGrid(img: Image, countX: number, countY: number, { mask, pre
 
 // ---------------------------------------------------------------- drifting AI lattices (D78)
 
-const DRIFT_T = 24, DRIFT_CLAMP = 200, DRIFT_QMIN = 3, DRIFT_K = 6, DRIFT_LINES = 512
+// DRIFT_AGREE: an axis whose spectral period is within 3 % of the autocorrelation period takes the spectral one
+// (a whole-profile DFT fit, more precise than the autocorrelation centroids when its lines exist)
+const DRIFT_T = 24, DRIFT_CLAMP = 200, DRIFT_QMIN = 3, DRIFT_K = 6, DRIFT_LINES = 512, DRIFT_AGREE = 0.03
 
 /**
  * Summed autocorrelation of per-line edge terms (rows for x, columns for y; <= DRIFT_LINES evenly
@@ -1143,22 +1145,23 @@ export function warpCut(wa: WarpAxis, k: number, t: number) {
 
 /**
  * Drift-robust lattice (D78) for images the spectral detector leaves weak or none: one cell size from
- * per-line edge autocorrelations (driftPeriod), anchoredCuts on the regular lattice per axis, band-local
+ * per-line edge autocorrelations (driftPeriod; per axis the spectral period instead when it agrees within
+ * DRIFT_AGREE), anchoredCuts on the regular lattice per axis, band-local
  * cuts (bandCuts) as grid.warp, and the evidence classify() uses on its global cuts. Null without a
  * periodic autocorrelation on both axes.
  */
-function driftGrid(img: Image, pr: EdgeProfile, axes: AxisSetup[], mask: Uint8Array | null | undefined, ev: string[]) {
+function driftGrid(img: Image, pr: EdgeProfile, axes: AxisSetup[], mask: Uint8Array | null | undefined, ev: string[], spectral: Pair) {
   const W = img.width, H = img.height
   const LX = lineAcf(pr, mask, 0, Math.min(W - 1, 768)), LY = lineAcf(pr, mask, 1, Math.min(H - 1, 768)), ax = LX.a, ay = LY.a
   const per = driftPeriod(ax, ay, Math.min(W / 4, 128), Math.min(H / 4, 128))
   if (!per) { ev.push('drift: no periodic edge autocorrelation'); return null }
   const [X, Y] = axes.map((A, a) => {
-    const p = a ? per.y : per.x, cuts = anchoredCuts(A.e, A.len, regularCuts(A.len, p, phaseOf(A.e, A.len, p)), p, 1)
+    const q = a ? per.y : per.x, p = Math.abs(spectral[a] / q - 1) <= DRIFT_AGREE ? spectral[a] : q, cuts = anchoredCuts(A.e, A.len, regularCuts(A.len, p, phaseOf(A.e, A.len, p)), p, 1)
     return { period: p, phase: cuts.length > 2 ? cuts[1] % p : 0, cuts: Float64Array.from(cuts), count: cuts.length - 1, elastic: true, prominence: linePeak(A.sp, 1 / p) / Math.max(1e-12, A.med), coherence: coherence(A.x, cuts), support: edgeSupport(A, cuts, p), agreement: agreement(A.bands, A.len, p) }
   })
   const share = [acfContrast(ax, per.x).share, acfContrast(ay, per.y).share]
-  const wx = bandCuts(pr.fx, W, H, X.cuts, per.x, per.y), wy = bandCuts(pr.fy, H, W, Y.cuts, per.y, per.x)
-  ev.push(`drift: autocorrelation cell ${f2(per.q)} (joint score ${f2(per.score)}) -> x ${f2(per.x)} y ${f2(per.y)}, contrast share x ${f2(share[0])} y ${f2(share[1])}, edges per line x ${f2(LX.events)} y ${f2(LY.events)}, ${X.count}x${Y.count} cells, bands x ${wx ? wx.at.length : 0} y ${wy ? wy.at.length : 0}`)
+  const wx = bandCuts(pr.fx, W, H, X.cuts, X.period, Y.period), wy = bandCuts(pr.fy, H, W, Y.cuts, Y.period, X.period)
+  ev.push(`drift: autocorrelation cell ${f2(per.q)} (joint score ${f2(per.score)}) -> x ${f2(per.x)} y ${f2(per.y)}, cuts at x ${f2(X.period)} y ${f2(Y.period)}, contrast share x ${f2(share[0])} y ${f2(share[1])}, edges per line x ${f2(LX.events)} y ${f2(LY.events)}, ${X.count}x${Y.count} cells, bands x ${wx ? wx.at.length : 0} y ${wy ? wy.at.length : 0}`)
   return { X, Y, share, events: [LX.events, LY.events], score: per.score, warp: wx && wy ? { x: wx, y: wy } : null }
 }
 

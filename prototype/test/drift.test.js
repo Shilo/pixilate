@@ -6,7 +6,8 @@ import { srgbToOklab } from '../src/lib/core/color.ts'
 
 // D78: a drifting AI-style lattice. N x M logical cells of size c whose cut phase slides across the other
 // axis (x cuts shift by +-slip c from top to bottom, y cuts from left to right: a shear no single set of
-// global cuts follows), 3 x 3 box-blurred edges and small deterministic noise. Truth: the logical cells.
+// global cuts follows), 3 x 3 box-blurred edges (or, with blur 'jitter', a random mix of blurred and sharp per
+// pixel) and small deterministic noise per cell. Truth: the logical cells.
 function prng(seed) {
   let a = seed | 0
   return () => {
@@ -17,18 +18,20 @@ function prng(seed) {
   }
 }
 const PALETTE = [[24, 20, 37], [190, 38, 51], [235, 137, 49], [247, 226, 107], [68, 137, 26], [49, 162, 242], [178, 220, 239], [255, 255, 255]]
-function drifting(seed, { N = 40, M = 40, c = 11.3, slip = 0.45, margin = 0 } = {}) {
+function drifting(seed, { N = 40, M = 40, c = 11.3, slip = 0.45, margin = 0, blur = 'box' } = {}) {
   const r = prng(seed), logical = new Int32Array(N * M).fill(-1)
   for (let j = margin; j < M - margin; j++) for (let i = margin; i < N - margin; i++) logical[j * N + i] = 0
   for (let k = 0; k < 60; k++) { // random palette rectangles of 1-6 cells
     const w = 1 + Math.floor(r() * 6), h = 1 + Math.floor(r() * 6), x0 = margin + Math.floor(r() * (N - 2 * margin - w)), y0 = margin + Math.floor(r() * (M - 2 * margin - h)), col = 1 + Math.floor(r() * (PALETTE.length - 1))
     for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) logical[y * N + x] = col
   }
-  const W = Math.round(N * c), H = Math.round(M * c), raw = new Float64Array(W * H * 4)
+  const W = Math.round(N * c), H = Math.round(M * c), raw = new Float64Array(W * H * 4), cellOf = new Int32Array(W * H)
+  const cellNoise = Int8Array.from({ length: N * M }, () => Math.floor(r() * 7) - 3)
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const sx = slip * c * ((2 * (y + 0.5)) / H - 1), sy = slip * c * ((2 * (x + 0.5)) / W - 1)
     const i = Math.min(N - 1, Math.max(0, Math.floor((x + 0.5 - sx) / c))), j = Math.min(M - 1, Math.max(0, Math.floor((y + 0.5 - sy) / c)))
     const k = logical[j * N + i], o = (y * W + x) * 4
+    cellOf[y * W + x] = j * N + i
     if (k >= 0) { raw[o] = PALETTE[k][0]; raw[o + 1] = PALETTE[k][1]; raw[o + 2] = PALETTE[k][2]; raw[o + 3] = 255 }
   }
   const data = new Uint8ClampedArray(W * H * 4)
@@ -40,9 +43,11 @@ function drifting(seed, { N = 40, M = 40, c = 11.3, slip = 0.45, margin = 0 } = 
       for (let ch = 0; ch < 3; ch++) acc[ch] += raw[q + ch] * a
       acc[3] += a; n++
     }
-    const a = acc[3] / n, noise = Math.floor(r() * 7) - 3
+    const a = acc[3] / n, noise = cellNoise[cellOf[y * W + x]]
+    // blur 'jitter': each pixel mixes the box-blurred and the sharp colour by a random weight (soft, uneven edges)
+    const w = blur === 'jitter' ? r() : 1, sharp = raw[o + 3] > 0
     data[o + 3] = a < 128 ? 0 : 255
-    for (let ch = 0; ch < 3; ch++) data[o + ch] = acc[3] > 0 ? acc[ch] / acc[3] + noise : 0
+    for (let ch = 0; ch < 3; ch++) data[o + ch] = acc[3] > 0 ? w * (acc[ch] / acc[3]) + (1 - w) * (sharp ? raw[o + ch] : acc[ch] / acc[3]) + noise : 0
   }
   return { img: { width: W, height: H, data }, logical, N, M }
 }
@@ -94,7 +99,9 @@ it('D78: a warp whose bands all equal the global cuts samples exactly like the s
 })
 
 it('D78: Trim crops the band-local cuts with the lattice (exact size, deterministic)', () => {
-  const { img, N, M } = drifting(6, { margin: 6, slip: 0.8 })
+  // jittered edges: the pipeline keeps the drift fallback off smooth-upscale ramps, and a plain 3 x 3 box blur on
+  // 11 px cells reads as one (ramp share 0.18; the real AI images measured <= 0.07)
+  const { img, N, M } = drifting(6, { margin: 6, slip: 0.8, blur: 'jitter' })
   const a = convert(img, { targetW: N - 12, targetH: M - 12, trim: true }), b = convert(img, { targetW: N - 12, targetH: M - 12, trim: true })
   expect(a.report.route).toBe("grid")
   expect(a.report.grid.warp).toBeTruthy()

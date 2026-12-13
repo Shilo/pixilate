@@ -123,7 +123,12 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
     if (wm) for (let i = 0; i < mask.length; i++) mask[i] |= wm[i]
   }
   lap('background')
-  let grid, ramp = null // ramp: the d2 fallback's rampShare, kept for recommend(); null when not computed
+  // Ramp evidence of a smooth (bilinear/bicubic) upscale, kept for recommend(). It drives the second-difference
+  // fallback below and keeps detection's drift fallback off (D78): ramp share >= 0.15 or noisy ramp share >=
+  // DRIFT_NOISY. OBSERVED: tuning AI images <= 0.07 and <= 0.18; smooth-upscale bench cases the drift lattice
+  // mis-sampled >= 0.33 or >= 0.23 (local-only, not rights-cleared, plus procedural).
+  const ramp = rampShare(img), noisy = ramp >= 0.15 ? null : rampShareNoisy(img) // noisy: D57, only when the exact share fails
+  let grid
   let solveD2 // the second-difference lattice for the smooth-upscale fallback, detected or (manual period) locked
   if (o.manualPeriod) {
     // D65: only the period is imposed; the profile choice (d1 vs d2), phase and cell deconvolution stay the engine's
@@ -133,7 +138,7 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   } else {
     // with Trim the target sizes the trimmed basis, so it is no prior for the full canvas, and the canvas
     // count is not refined over its margins (D52)
-    const dopts = { targetW: o.trim ? undefined : o.targetW ?? undefined, targetH: o.trim ? undefined : o.targetH ?? undefined, mask, preset: gen.preset, noRefine: o.trim, edges }
+    const dopts = { targetW: o.trim ? undefined : o.targetW ?? undefined, targetH: o.trim ? undefined : o.targetH ?? undefined, mask, preset: gen.preset, noRefine: o.trim, edges, noDrift: ramp >= 0.15 || noisy! >= DRIFT_NOISY }
     grid = detectGrid(img, dopts)
     solveD2 = () => detectGrid(img, { ...dopts, profile: 'd2' })
   }
@@ -144,8 +149,6 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   // Ramp share (OBSERVED, procedural + local-only samples): natives 0-0.03, gridded AI 0.03-0.06,
   // smooth upscales 0.25-0.89; noisy smooth upscales fall to ~0.06 and pass on rampShareNoisy (D57).
   if (grid.class === 'none' || grid.class === 'weak' || grid.class === 'grid' || (grid.class === 'exact' && grid.confidence < 1)) {
-    ramp = rampShare(img)
-    const noisy = ramp >= 0.15 ? null : rampShareNoisy(img) // D57: noise-tolerant ramp share, only when the exact one fails
     if (ramp >= 0.15 || noisy! >= RAMP_NOISY) {
       const g2 = solveD2(), c2 = minCoherence(g2), lattice = grid.class === 'weak' || grid.class === 'grid'
       const c1 = lattice ? minCoherence(grid) : 0
@@ -196,7 +199,7 @@ export function rampShare(img: Image) {
 // exact-line test (0.66 -> 0.06). A pixel then counts only where its neighbours really change (some channel
 // |L - R| > RAMP_CHANGE) and lies on the ramp when every channel has |L + R - 2v| <= RAMP_TOL. OBSERVED
 // (synthetic): noisy smooth upscales >= 0.39, gridded AI-like presets <= 0.36, real AI samples <= 0.25.
-const RAMP_TOL = 6, RAMP_CHANGE = 12, RAMP_NOISY = 0.45
+const RAMP_TOL = 6, RAMP_CHANGE = 12, RAMP_NOISY = 0.45, DRIFT_NOISY = 0.2
 export function rampShareNoisy(img: Image) {
   const { width: W, height: H, data: d } = img
   let n = 0, r = 0
