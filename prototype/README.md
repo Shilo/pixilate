@@ -18,6 +18,7 @@ node scripts/stroke-eval.mjs                 # raw reduction and Clean stroke co
 npm run bench   # synthetic-degradation benchmark
 npm run build   # production build into dist/
 node scripts/score.mjs out.png --target 32x32   # hard checks + intrinsic metrics for one output
+node scripts/style-judge.mjs --engine current=. --engine old=git:887e3e3  # every style, all engine versions
 node scripts/live-batch.mjs   # convert every image in ../.local/live/ into ../.local/live-out/
 ```
 

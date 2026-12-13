@@ -60,6 +60,10 @@ Comparison with reference tools: cd prototype && node scripts/compare.mjs --seed
 
 Score one output: cd prototype && node scripts/score.mjs out.png --target 32x32
 
+Multi-engine style judge (all editor styles, gt + raster, current vs a git revision): cd prototype && node scripts/style-judge.mjs --engine current=. --engine old=git:887e3e3 --jobs 8
+
+Style judge quick smoke: cd prototype && node scripts/style-judge.mjs --engine current=. --engine old=git:887e3e3 --quick
+
 Live AI-image batch (.local/live/ to .local/live-out/): cd prototype && node scripts/live-batch.mjs
 
 Rewrite baseline: cd prototype && node scripts/update-baseline.mjs
@@ -135,6 +139,8 @@ Engine design and Deviations log: docs/planning/prototype-algorithm-design.md
 Engine results and limitations: docs/reviews/prototype-v1-test-results.md
 
 App test results and gaps: docs/reviews/mvp-app-test-results.md
+
+Multi-engine style judge (method, corpus, current-vs-887e3e3): docs/reviews/style-judge.md
 
 Requirements and owner decisions (§25): docs/planning/product-requirements.md
 
