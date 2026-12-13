@@ -86,8 +86,10 @@ for (const seed of [43, 47, 821, 1491, 4105, 4113]) for (const vertical of [fals
       const { candidates } = editorCandidates(source, { ...size, fit: 'stretch' })
       const clean = candidates.find(c => c.id === 'clean')
       const faithful = candidates.find(c => c.id === 'grid')
-      expect(clean.report.cleanup.changed.reduceBridge).toBe(cut ? 0 : 2)
-      expect(faithful.report.cleanup.changed.reduceBridge).toBe(0)
+      expect(clean.report.recipe.profile).toBe('ai-sprite-crisp/2')
+      expect(clean.report.cleanup.changed.reduceBridge).toBe(0)
+      expect(clean.report.cleanup.changed.restored ?? 0).toBe(cut ? 0 : 2)
+      expect(faithful.report.cleanup.changed.restored ?? 0).toBe(0)
       expect(clean.image.data).toEqual(convert(source, { ...size, fit: 'stretch', route: 'grid', cleanup: true }).image.data)
     }
   })
@@ -98,7 +100,7 @@ it('does not infer a stroke from a gap collapsed by palette mapping', () => {
   img.data.set([31, 48, 67, 255], (10 * img.width + 22) * 4)
   for (const options of [{ colors: 2 }, { palette: new Uint8Array([...INK.slice(0, 3), ...CASE.slice(0, 3)]) }]) {
     const { report } = convert(img, { targetW, targetH, route: 'grid', cleanup: true, ...options })
-    expect(report.cleanup.changed.reduceBridge).toBe(0)
+    expect(report.cleanup.changed.restored ?? 0).toBe(0)
   }
 })
 

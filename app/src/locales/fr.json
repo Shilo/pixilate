@@ -212,6 +212,10 @@
   "reasonSame": "Le style « Net » n’a rien modifié. Le style « Fidèle » donne donc la même image.",
   "reasonRestore": "Le style « Fidèle » rétablit la grille de pixels d’origine.",
   "reasonDetail": "Le style « Fidèle » conserve les détails que le nettoyage pourrait effacer.",
+  "restoredPixels": {
+    "one": "{count} pixel de trait restauré.",
+    "other": "{count} pixels de trait restaurés."
+  },
   "cleanPixels": {
     "one": "Le style « Net » a corrigé {count} pixel.",
     "other": "Le style « Net » a corrigé {count} pixels."

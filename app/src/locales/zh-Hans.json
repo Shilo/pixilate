@@ -212,6 +212,9 @@
   "reasonSame": "“纯净”未改动任何像素，因此与“保真”的效果相同。",
   "reasonRestore": "“保真”会恢复原图的像素网格。",
   "reasonDetail": "“保真”会保留清除杂点时可能丢失的细节。",
+  "restoredPixels": {
+    "other": "已恢复线条中缺失的 {count} 个像素。"
+  },
   "cleanPixels": {
     "other": "“纯净”已调整 {count} 个像素。"
   },

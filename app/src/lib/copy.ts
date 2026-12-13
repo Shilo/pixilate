@@ -64,8 +64,12 @@ export function reason(rec: Pick<Recommendation, 'rule' | 'evidence'> | null, gr
 }
 
 export function cleanLine(report: Report | null) {
-  const count = Object.values(report?.cleanup?.changed ?? {}).reduce((a, b) => a + b, 0)
-  return count ? t('cleanPixels', { count }) : t('cleanNone')
+  const { restored = 0, ...changes } = report?.cleanup?.changed ?? {}
+  const count = Object.values(changes).reduce((a, b) => a + b, 0)
+  const lines = []
+  if (count) lines.push(t('cleanPixels', { count }))
+  if (restored) lines.push(t('restoredPixels', { count: restored }))
+  return lines.join(' ') || t('cleanNone')
 }
 
 // First match wins. Only Details includes unrecognised technical warnings.

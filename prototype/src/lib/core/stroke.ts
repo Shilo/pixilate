@@ -13,20 +13,22 @@ interface Bridge {
   conflict: boolean
 }
 
-/** Restore short breaks in isolated strokes. Both images must share palette indices. */
+/** Restore short breaks in isolated strokes. Compare original palette indices strictly,
+ * even when the reducer grouped similar tones under one representative. */
 export function repair(source: Indexed, output: Indexed): Int16Array {
   const { w, h, index } = output
   const result = index.slice()
   if (source.w < w || source.h < h || (source.w === w && source.h === h)) return result
 
-  // Keep conflicting claims in the neighbourhood map so a third claim can't
+  // Keep conflicting claims in the neighborhood map so a third claim can't
   // win by scan order. Even a partial collision vetoes the entire bridge.
   const owners = new Map<number, Bridge>()
   function propose(cells: number[], ink: number, from: number, to: number): void {
     const bridge: Bridge = { ink, from, to, first: cells[0], conflict: false }
     for (const p of cells) {
-      // Missing cells are interior on both axes, so offsets cannot wrap.
+      const x = p % w
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (x + dx < 0 || x + dx >= w) continue
         const other = owners.get(p + dy * w + dx)
         if (other && other !== bridge) other.conflict = bridge.conflict = true
       }
@@ -42,8 +44,8 @@ export function repair(source: Indexed, output: Indexed): Int16Array {
 
     function check(x: number, y: number, span: number, dy: number, ink: number, bg: number): void {
       const end = y + dy
-      const lo = Math.min(y, end) - 1, hi = Math.max(y, end) + 1
-      if (lo < 0 || hi >= height) return
+      if (end < 0 || end >= height) return
+      const lo = Math.max(0, Math.min(y, end) - 1), hi = Math.min(height - 1, Math.max(y, end) + 1)
       const p = x * step + y * row, q = p + span * step + dy * row
       if (index[q] !== ink) return
       // Include a one-cell margin on either side. A new pixel may only
@@ -53,7 +55,7 @@ export function repair(source: Indexed, output: Indexed): Int16Array {
         if (at !== p && at !== q && index[at] !== bg) return
       }
 
-      // Include both samples when an anchor centre lies on a pixel edge.
+      // Include both samples when an anchor center lies on a pixel edge.
       const first = Math.ceil((2 * x + 1) * sw / (2 * width)) - 1
       const last = Math.floor((2 * (x + span) + 1) * sw / (2 * width))
       const top = Math.floor(lo * sh / height), bottom = Math.ceil((hi + 1) * sh / height)
@@ -80,12 +82,12 @@ export function repair(source: Indexed, output: Indexed): Int16Array {
           continue
         }
 
-        // A monotone centre moving at most one source pixel per column
+        // A monotone center moving at most one source pixel per column
         // guarantees 8-connectivity even as the run changes thickness.
-        const centre = a + b
-        const advance = (centre - previous) * dy
+        const center = a + b
+        const advance = (center - previous) * dy
         if (u > first && (advance < 0 || advance > 2)) return
-        previous = centre
+        previous = center
         const start = a * height, stop = (b + 1) * height
         const balance = overlap(start, stop, end, sh) - overlap(start, stop, y, sh)
         for (let i = 0; i <= span; i++) {
@@ -104,7 +106,7 @@ export function repair(source: Indexed, output: Indexed): Int16Array {
       propose(cells, ink, p, q)
     }
 
-    for (let y = 1; y < height - 1; y++) for (let x = 0; x < width - 2; x++) {
+    for (let y = 0; y < height; y++) for (let x = 0; x < width - 2; x++) {
       const p = x * step + y * row
       const ink = index[p], bg = index[p + step]
       if (ink < 0 || ink === bg) continue

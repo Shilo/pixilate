@@ -212,6 +212,9 @@
   "reasonSame": "Gaya Bersih tidak mengubah apa pun, jadi gaya Akurat memberikan hasil yang sama.",
   "reasonRestore": "Gaya Akurat mengembalikan kisi piksel asli.",
   "reasonDetail": "Gaya Akurat mempertahankan detail yang mungkin hilang saat piksel dibersihkan.",
+  "restoredPixels": {
+    "other": "{count} piksel garis yang hilang dipulihkan."
+  },
   "cleanPixels": {
     "other": "Gaya Bersih merapikan {count} piksel."
   },

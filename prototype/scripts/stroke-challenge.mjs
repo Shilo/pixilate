@@ -5,8 +5,29 @@ import assert from 'node:assert/strict'
 import { srgbToOklab } from '../src/lib/core/color.ts'
 
 const scale = 3
-const colors = { '.': [235, 229, 211], X: [34, 47, 71], Y: [149, 62, 39], x: [47, 56, 75] }
+const colors = { b: [234, 228, 211], '.': [235, 229, 211], X: [34, 47, 71], Y: [149, 62, 39], x: [47, 56, 75] }
 const cases = [
+  {
+    name: 'continuous strand at the frame edge',
+    output: ['.XX.XX.', '.......', '.......'],
+    sourceTiles: [[3, 0, ['...', 'XXX', '...']]],
+    repairs: [[3, 0, 'X']],
+  },
+  {
+    name: 'intentional gap at the frame edge',
+    output: ['.XX.XX.', '.......', '.......'],
+    sourceTiles: [[3, 0, ['...', 'X.X', '...']]],
+  },
+  {
+    name: 'do not split a closed ring with a new middle bar',
+    output: ['.......', '.XXXXX.', '.X...X.', '.XX.XX.', '.X...X.', '.XXXXX.', '.......'],
+    sourceTiles: [[3, 3, ['...', 'XXX', '...']]],
+  },
+  {
+    name: 'reject a second background shade even when tones are close',
+    output: ['.......', '.XX.XX.', '.......'],
+    sourceTiles: [[3, 1, ['.b.', 'XXX', '...']]],
+  },
   {
     name: 'do not seal a ring when the reducer has moved its opening',
     output: ['.......', '.XX.XX.', '.X...X.', '.XXXXX.', '.......'],

@@ -345,5 +345,10 @@ test('Clean exports a continuous antenna and respects an intentional source cut'
       const p = (3 * img.width + x) * 4
       expect([...img.data.slice(p, p + 4)]).toEqual(cut ? CLEAR : INK)
     }
+    await openDetails(page)
+    const dialog = page.getByRole('dialog')
+    if (cut) await expect(dialog).not.toContainText('missing stroke pixels')
+    else await expect(dialog).toContainText('Restored 2 missing stroke pixels.')
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
   }
 })

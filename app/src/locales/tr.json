@@ -212,6 +212,10 @@
   "reasonSame": "“Temiz” stili hiçbir değişiklik yapmadığı için “Aslına sadık” stili de aynı sonucu verir.",
   "reasonRestore": "“Aslına sadık” stili orijinal piksel ızgarasını geri getirir.",
   "reasonDetail": "“Aslına sadık” stili temizleme sırasında kaybolabilecek ayrıntıları korur.",
+  "restoredPixels": {
+    "one": "Çizgide eksik olan {count} piksel geri getirildi.",
+    "other": "Çizgide eksik olan {count} piksel geri getirildi."
+  },
   "cleanPixels": {
     "one": "“Temiz” stili {count} pikseli düzeltti.",
     "other": "“Temiz” stili {count} pikseli düzeltti."

@@ -212,6 +212,10 @@
   "reasonSame": "Clean made no changes, so Faithful is the same picture.",
   "reasonRestore": "Faithful restores the original pixel grid.",
   "reasonDetail": "Faithful keeps details that cleaning could remove.",
+  "restoredPixels": {
+    "one": "Restored {count} missing stroke pixel.",
+    "other": "Restored {count} missing stroke pixels."
+  },
   "cleanPixels": {
     "one": "Clean tidied {count} pixel.",
     "other": "Clean tidied {count} pixels."

@@ -90,3 +90,9 @@ test('the grid sentence shows the real fractional block size and no rounded divi
   const s = C.derivation({ width: 1254, height: 1154, grid: { class: 'grid', suggestedSize: [126, 116], period: [9.95, 9.95] } })
   expect(s).toBe('Found a pixel grid of about 9.95 px blocks, 126 wide and 116 high.')
 })
+
+test('stroke recovery is reported separately from other cleanup', () => {
+  expect(C.cleanLine({ cleanup: { changed: { restored: 1 } } })).toBe('Restored 1 missing stroke pixel.')
+  expect(C.cleanLine({ cleanup: { changed: { restored: 2, reduceBridge: 1 } } }))
+    .toBe('Clean tidied 1 pixel. Restored 2 missing stroke pixels.')
+})

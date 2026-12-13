@@ -212,6 +212,10 @@
   "reasonSame": "El estilo Limpio no hizo cambios, así que Fiel da el mismo resultado.",
   "reasonRestore": "El estilo Fiel recupera la cuadrícula de píxeles original.",
   "reasonDetail": "El estilo Fiel conserva detalles que podrían perderse con la limpieza.",
+  "restoredPixels": {
+    "one": "Se restauró {count} píxel del trazo.",
+    "other": "Se restauraron {count} píxeles del trazo."
+  },
   "cleanPixels": {
     "one": "El estilo Limpio corrigió {count} píxel.",
     "other": "El estilo Limpio corrigió {count} píxeles."

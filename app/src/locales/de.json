@@ -212,6 +212,10 @@
   "reasonSame": "„Sauber“ hat nichts geändert. „Getreu“ liefert deshalb dasselbe Bild.",
   "reasonRestore": "„Getreu“ stellt das ursprüngliche Pixelraster wieder her.",
   "reasonDetail": "„Getreu“ erhält Details, die bei der Bereinigung verloren gehen könnten.",
+  "restoredPixels": {
+    "one": "{count} fehlendes Linienpixel wiederhergestellt.",
+    "other": "{count} fehlende Linienpixel wiederhergestellt."
+  },
   "cleanPixels": {
     "one": "„Sauber“ hat {count} Pixel korrigiert.",
     "other": "„Sauber“ hat {count} Pixel korrigiert."

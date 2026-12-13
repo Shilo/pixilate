@@ -212,6 +212,10 @@
   "reasonSame": "O estilo Limpo não fez alterações, então o estilo Fiel dá o mesmo resultado.",
   "reasonRestore": "O estilo Fiel recupera a grade de pixels original.",
   "reasonDetail": "O estilo Fiel preserva detalhes que a limpeza poderia remover.",
+  "restoredPixels": {
+    "one": "Foi restaurado {count} pixel do traço.",
+    "other": "Foram restaurados {count} pixels do traço."
+  },
   "cleanPixels": {
     "one": "O estilo Limpo corrigiu {count} pixel.",
     "other": "O estilo Limpo corrigiu {count} pixels."
