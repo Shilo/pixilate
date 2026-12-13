@@ -4,6 +4,8 @@ Turn AI-generated or handmade images into real pixel art at the exact size you c
 
 The [Pixelwing artwork](../docs/brand.md) includes the logo, compact mark and app icons. The [web app manifest](public/manifest.webmanifest) uses relative paths so an installed shortcut opens in the same deployment directory.
 
+[Algorithm reference](../docs/algorithm-reference.md) covers all five styles, recommendation rules, research sources and reproducible comparisons.
+
 ## From image to PNG
 
 1. **Start in the editor.** Lighthouse is a working example. Open a file or paste or drop a copied image, file or direct Discord image link anywhere in the app. Choose the image name in the top bar to try another example. The three sprites demonstrate grid recovery. Mountain lake demonstrates choosing a size when the grid is uncertain.

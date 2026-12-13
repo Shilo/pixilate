@@ -1,0 +1,122 @@
+# Pixilate algorithm reference
+
+Engine 0.14.8 · Clean profile `ai-sprite-crisp/2` · December 13, 2026
+
+## Which style should I use?
+
+| Key | Style | Start here when… | Check before saving |
+| --- | --- | --- | --- |
+| 1 | [Original](#1-original) | You need the decoded source at its own size. | The PNG uses the source dimensions. |
+| 2 | [Nearest](#2-nearest) | You want a plain resize or an exact block reduction. | Look for skipped lines and uneven pixel widths. |
+| 3 | [Faithful](#3-faithful) | You see a regular pixel grid, even through blur. | Inspect the detected size and one-pixel details. |
+| 4 | [Clean](#4-clean) | You see stray dots, jagged corners or broken thin strokes. | Compare eyes, lettering, texture and intentional gaps with Faithful. |
+| 5 | [Smooth](#5-smooth) | You have a photo, painting or irregular pseudo-pixel art. | Check whether small shapes survived the reduction. |
+
+The [picker and keyboard shortcuts](../app/src/lib/copy.ts) follow a fixed comparison sequence. First inspect the source and a simple resize. Then compare grid recovery with and without cleanup. Finally try a fresh raster conversion. Smooth takes a different route, so the sequence does **not** rank quality or filter strength. The recommendation star moves while the keys stay fixed. Shortcuts work with the preview focused.
+
+**Before** is a viewing mode. **Original** selects pixels for export. If the app needs a target size, it offers Original and **Choose a size**. Picking a size enables the comparison. Equal results keep separate labels in the editor. [Preview crops](../app/src/lib/stylePreview.ts) magnify a shared detail and can miss changes elsewhere. Check the full canvas at 1× or higher.
+
+## What the engine does
+
+**CODE-DERIVED** from the [conversion pipeline](../prototype/src/lib/core/pipeline.ts). All work runs locally. [Decoding](../prototype/src/lib/decode.ts) produces RGBA pixels. [Canonicalization](../prototype/src/lib/core/canonical.ts) zeros hidden RGB where alpha is zero. The editor caches Original separately and requests the other styles from [the worker](../app/src/lib/jobs.ts).
+
+| Setting | Original | Nearest | Faithful, Clean and Smooth |
+| --- | --- | --- | --- |
+| Target dimensions and fit | Source size | Applied | Applied |
+| Manual grid | Ignored | Ignored | Guides grid recovery in Faithful and Clean. Smooth samples the raster. |
+| Color limit, background removal and subject crop | Ignored | Ignored | Applied when requested and supported |
+| Alpha | Decoded | Sampled | Binary transparent or opaque |
+
+Contain preserves proportions with padding, cover crops to fill, and stretch allows distortion. Preview zoom is independent of export. Save enlargement repeats output pixels by an integer factor after style selection. See [settings](../app/src/lib/opts.ts) and [export geometry](../app/src/lib/geometry.ts).
+
+### 1. Original
+
+`originalStyle` → `identity` → `directResult`. Copy canonical decoded pixels at the source dimensions. Partial transparency survives. A PNG export can differ from the input file in compression, format and metadata. A compatibility decoder can also affect colors. See the [PNG specification](https://www.w3.org/TR/png-3/) for sample and alpha semantics.
+
+**Check** [editor export tests](../app/e2e/editing.spec.ts) decode the download and compare pixels with the input.
+
+### 2. Nearest
+
+`nearest` computes the fitted rectangle and samples one source pixel per output pixel. For a crop starting at `x0`, compute `dx = cropWidth / fittedWidth` first. Output column `x` takes source column `x0 + floor(x × dx)`. Apply the same rule vertically. Coordinates are relative to the fitted image. There is no half-pixel offset or blending.
+
+For example, reducing five columns to three samples columns 0, 1 and 3. A detail confined to column 2 disappears. By contrast, reducing a 576 × 384 image made of perfectly uniform 4 × 4 blocks to 144 × 96 recovers every block color. A divisible image size alone cannot establish that the blocks are uniform.
+
+**Reference** [Aseprite resize implementation](https://github.com/aseprite/aseprite/blob/main/src/doc/algorithm/resize_image.cpp#L24-L39) informed the origin convention. Other editors can resolve boundaries differently. See [decision D69](planning/prototype-algorithm-design.md#deviations) and [pipeline tests](../prototype/test/pipeline.test.js).
+
+### 3. Faithful
+
+The internal ID is `grid`. [Grid detection](../prototype/src/lib/core/grid.ts) looks for exact repeated blocks, checks for native 1:1 art, and uses edge spacing and second differences to estimate less regular grids. [Cell sampling](../prototype/src/lib/core/sample.ts) reads inset interiors to avoid contaminated borders. [Kernel fitting](../prototype/src/lib/core/fitcells.ts) helps recover smoothly enlarged cells when supported by the evidence.
+
+The pipeline can use native cells, lock a nearby grid to the target, enlarge by repetition, or [reduce by fractional coverage](../prototype/src/lib/core/resample.ts). The reducer groups close tones, weighs their coverage and protects thin high-contrast features. Large reductions also use core continuity rules. Faithful skips the optional Clean profile. With no usable grid, the editor offers the same raster pixels as Smooth under Faithful.
+
+**Method sources** The [unfake.js review](research-spikes/products/unfake-js.md) traces the detector, grid lock, elastic boundaries and inset sampling to version 1.4.0. The [Retro Diffusion fixer review](research-spikes/products/retro-diffusion-pixel-art-fixer.md) documents the rule for preferring the smallest qualifying grid period. See the [detector design](planning/prototype-algorithm-design.md#approximate-grid-detector) for Pixilate’s thresholds and modifications.
+
+**Limit** Repeating patterns, inconsistent block spacing and flattened backgrounds can mislead detection. A manual grid changes the sampling hypothesis. It cannot restore detail already lost in the source. See [grid tests](../prototype/test/grid.test.js) and [grid research](research-spikes/algorithms/state-of-the-art.md#5-detecting-a-real-or-approximate-pixel-grid).
+
+### 4. Clean
+
+Clean applies [indexed cleanup](../prototype/src/lib/core/cleanup.ts) to grid recovery or, without a grid, to raster conversion. It evaluates isolated colors, pinholes, small islands and staircase corners. Strong source evidence and texture checks protect some intentional details. An isolated eye or highlight can still resemble noise.
+
+**Thin strokes.** When shrinking an exact grid with its original automatic palette and no axis enlarged, [stroke recovery](../prototype/src/lib/core/stroke.ts) runs after reduction and before final cleanup.
+
+1. Find two matching endpoints separated by one or two missing cells. Inspect both axes, including the image borders.
+2. Require a single thin, uninterrupted source run through the local band. Reject third colors, forks and ambiguous area votes. For a slope, use the overlap between source pixels and destination cells to place each step.
+3. Reject touching proposals and groups that would close a loop. The engine checks eight-direction connections across the entire output so two simultaneous repairs cannot seal an opening together.
+4. Reuse the endpoint color and report restored cells separately in `cleanup.changed.restored`. The earlier reducer bridge has its own counter.
+
+This conservative rule can leave a missing bar inside a closed frame. Even one nearby shade can veto a repair, including a shade grouped with the background during reduction. The pass does not infer continuity through JPEG noise or color remapping. See [decisions D71 and D72](planning/prototype-algorithm-design.md#deviations), [radio antenna tests](../prototype/test/stroke.test.js) and [exact-pixel challenges](../prototype/scripts/stroke-challenge.mjs).
+
+**Related research** [Cartesian Resizing of Line Drawing Pictures for Pixel Line Arts](https://www.jstage.jst.go.jp/article/transinf/E97.D/4/E97.D_1008/_article) explores the tradeoff between connectivity and shape. Pixilate uses its own local tests and loop guard.
+
+### 5. Smooth
+
+`resampleToTarget` in [resample.ts](../prototype/src/lib/core/resample.ts) area-samples premultiplied linear-light colors at four times the fitted width and height. An alpha-weighted Kuwahara filter favors low-variance regions. For each output cell, a [PixelOE](https://github.com/KohakuBlueleaf/PixelOE) contrast rule can favor a light or dark extreme. Otherwise the selector chooses the sample closest to the center-weighted perceptual mean. On thin light or dark ridges it uses an extreme from the unfiltered samples to keep contrast. Palette selection and binary alpha produce the final pixels.
+
+Smooth can discard fine texture or simplify an intentional outline. Compare it with Faithful when a source grid seems plausible. [Content-Adaptive Image Downscaling](https://johanneskopf.de/publications/downscaling/) studies feature-aligned sampling using optimized kernels. Pixilate uses a different, deterministic sequence. See [resampling tests](../prototype/test/resample.test.js).
+
+### Shared color processing
+
+[Palette construction](../prototype/src/lib/core/palette.ts) can retain up to 256 distinct colors on qualifying exact art with Auto. Otherwise it uses variance-based box splits, weighted cluster refinement, merging and representative colors. A supplied palette constrains output colors. See [Oklab by Björn Ottosson](https://bottosson.github.io/posts/oklab/), [color math](../prototype/src/lib/core/color.ts) and the [algorithm research survey](research-spikes/algorithms/state-of-the-art.md).
+
+## Why a style is recommended
+
+**CODE-DERIVED.** Read `buildCandidates` and `recommend` in [pipeline.ts](../prototype/src/lib/core/pipeline.ts) in that order. A manual selection stays separate from the automatic choice.
+
+- **Nearest** gets priority for an unedited resize that exactly recovers aligned, uniform square blocks at the detected dimensions, or an eligible whole-number enlargement of unambiguous, limited-palette pixel art.
+- **Original** can win at unchanged size when no conversion settings require processing.
+- **Smooth** usually wins for absent or weak grids without a manual override. It can also win when smooth enlargement evidence is strong and the requested size is far from the inferred grid.
+- **Faithful** is preferred for a confident exact grid after the direct cases. It is also the usual choice for substantial grid reductions. Choose Clean manually to inspect stroke recovery on those images.
+- **Clean** can win when it differs from Faithful, agrees on at least 97% of evaluated pixels and passes the outline check. A noisy-grid exception allows 90% agreement with at least 12 noise pixels covering at least 4% of opaque pixels. These rules exclude second-difference grids and reductions of at least 1.25× on both axes.
+
+These percentages use a color tolerance. They differ from the exact-match metric below. The engine can fall back when a candidate fails. The editor preserves equivalent styles even when the lower-level API deduplicates their pixels.
+
+## Reproducible comparison
+
+**OBSERVED · December 13, 2026 · Node 24.22.1.** The [comparison script](../prototype/scripts/style-comparison.mjs) runs six project-owned procedural sprites through each of five [synthetic presets](../prototype/test/synth.js). It requests the known native canvas size, stretch fit, automatic colors and no background removal. Original matched the canonical decoded input in all 30 checks. Its dimensions differ from the target, so it has no resize score.
+
+Each cell reports **exact foreground RGBA match % / mean Oklab error**. Higher match and lower error are better. Each sprite has equal weight. Pixels transparent in the reference are excluded to avoid scoring the synthetic backdrop. The [G2 error](../prototype/test/metrics.js) counts a missing opaque pixel as an error of 1. Rounded values can hide small differences.
+
+| Input preset | Nearest | Faithful | Clean | Smooth |
+| --- | ---: | ---: | ---: | ---: |
+| Uniform integer blocks | 100.0 / 0.000 | 100.0 / 0.000 | 100.0 / 0.000 | 100.0 / 0.000 |
+| Fractional nearest | 70.6 / 0.086 | 100.0 / 0.000 | 100.0 / 0.000 | 77.9 / 0.026 |
+| Fractional bilinear | 69.9 / 0.080 | 97.8 / 0.008 | 97.8 / 0.008 | 87.2 / 0.021 |
+| Heavy grid drift | 0.0 / 0.111 | 0.0 / 0.032 | 0.0 / 0.033 | 0.0 / 0.045 |
+| Heavy JPEG damage | 0.0 / 0.135 | 8.3 / 0.003 | 8.3 / 0.003 | 0.0 / 0.018 |
+
+The JPEG row illustrates why both numbers matter. Few colors match byte for byte, yet the average error for Faithful and Clean is small. The table cannot measure unwanted background pixels, visual preference, automatic size detection or performance on arbitrary artwork.
+
+**Stroke benchmark.** On the Clean subset of [stroke-eval.mjs](../prototype/scripts/stroke-eval.mjs), the helper restored 145 of 908 broken synthetic lines and introduced zero new end-to-end closures in 2,464 gap cases. This isolates the helper. It bypasses the editor’s routing checks. All 640 separate sprite reductions stayed unchanged. The [integration tests](../prototype/test/stroke.test.js) demonstrate the narrower benefit on straight and slanted antennas with intact and deliberately cut variants.
+
+Run from the repository root with the pinned Node version. Install dependencies once with `npm ci` inside `prototype`.
+
+```sh
+cd prototype
+node scripts/style-comparison.mjs
+node scripts/stroke-challenge.mjs
+node scripts/stroke-challenge.mjs --identity
+node scripts/stroke-eval.mjs
+npm test -- --no-file-parallelism
+```
+
+The identity control should miss every required repair. For release checks, use the [regression gates](../prototype/test/regression.test.js), [benchmark methodology](research-spikes/evaluation/benchmark-methodology.md) and [decision log](planning/prototype-algorithm-design.md#deviations). Local-only suites can skip when their fixtures are unavailable. Update this reference and rerun the comparison when changing a style, threshold or fixture.

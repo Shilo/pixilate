@@ -2,6 +2,8 @@
 
 An exploratory research prototype (`OWN-002`) of Pixilate's conversion algorithm: it turns an image (often AI "pseudo-pixel art") into pixel art at an exact, user-chosen width and height, fully client-side and deterministically. It is not the product implementation, passes no gate, and selects no production default. The UI is a plain test harness for the algorithm.
 
+[Algorithm reference](../docs/algorithm-reference.md) covers all five styles, recommendation rules, research sources and reproducible comparisons.
+
 ## Run
 
 Use Node.js **24.22.1** and npm **11.19.1**. Engine, worker and harness source use strict TypeScript **6.0.3**; JavaScript fixtures, tests and benchmark scripts retain their existing runtime checks.
