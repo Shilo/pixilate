@@ -76,3 +76,5 @@ node scripts/letter-probe.mjs
 ```
 
 The last command verifies the original Smooth probe. The adaptive probes run outside production. The [follow-up validation](style-validation.md) covers local bend corrections and the separate editor recommendation change in 0.14.10.
+
+The [transparent icon and lettering study](adaptive-mask.md) tests kernel sampling against simpler alpha-grid alignment and documents a remaining placement ambiguity.
