@@ -185,6 +185,7 @@
   "style_nearest": "Nächster Nachbar",
   "desc_nearest": "Kopiert beim Skalieren den nächsten Bildpunkt ohne Farbmischung.",
   "reasonNearest": "Bei ganzzahliger Vergrößerung bleibt jeder Bildpunkt erhalten.",
+  "reasonBlocks": "Jeder einfarbige Block wird ohne Detailverlust zu einem Pixel.",
   "style_original": "Original",
   "style_grid": "Getreu",
   "style_clean": "Sauber",

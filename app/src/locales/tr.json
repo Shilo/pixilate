@@ -185,6 +185,7 @@
   "style_nearest": "En yakın komşu",
   "desc_nearest": "Renkleri karıştırmadan en yakın pikseli kopyalar.",
   "reasonNearest": "Tam sayı katında büyütme her pikseli korur.",
+  "reasonBlocks": "Her tek renkli blok, ayrıntı kaybı olmadan bir piksele dönüşür.",
   "style_original": "Orijinal",
   "style_grid": "Aslına sadık",
   "style_clean": "Temiz",

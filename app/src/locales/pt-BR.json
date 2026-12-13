@@ -185,6 +185,7 @@
   "style_nearest": "Vizinho mais próximo",
   "desc_nearest": "Copia o pixel mais próximo sem misturar cores.",
   "reasonNearest": "A ampliação por um fator inteiro preserva cada pixel.",
+  "reasonBlocks": "Cada bloco de cor uniforme vira um pixel sem perder detalhes.",
   "style_original": "Original",
   "style_grid": "Fiel",
   "style_clean": "Limpo",

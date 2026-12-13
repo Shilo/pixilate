@@ -45,6 +45,7 @@ export function reason(rec: Pick<Recommendation, 'rule' | 'evidence'> | null, gr
   const ev = rec?.evidence ?? ''
   switch (rec?.rule) {
     case 'integer-scale': return t('reasonNearest')
+    case 'exact-blocks': return t('reasonBlocks')
     case 'identity': return t('reasonIdentity')
     case 'exact': return t('reasonExact')
     case 'no-grid': return gridClass === 'weak' ? t('reasonWeak') : t('reasonNoGrid')

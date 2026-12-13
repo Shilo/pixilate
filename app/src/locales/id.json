@@ -185,6 +185,7 @@
   "style_nearest": "Tetangga terdekat",
   "desc_nearest": "Menyalin piksel terdekat tanpa mencampur warna.",
   "reasonNearest": "Pembesaran dengan faktor bilangan bulat mempertahankan setiap piksel.",
+  "reasonBlocks": "Setiap blok berwarna seragam menjadi satu piksel tanpa kehilangan detail.",
   "style_original": "Asli",
   "style_grid": "Akurat",
   "style_clean": "Bersih",

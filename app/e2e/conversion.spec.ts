@@ -22,7 +22,8 @@ function fixture() {
   }, png)
   expect(result.candidates, 'the fixture intentionally deduplicates every style to one output').toHaveLength(1)
   const candidate = result.candidates.find(c => c.id === result.alias.grid)
-  if (!candidate) throw new Error('Procedural smoke fixture must produce a Faithful candidate')
+  expect(result.recommended).toBe('nearest')
+  if (!candidate) throw new Error('Exact block recovery must match the grid candidate')
   return { png: Buffer.from(png), expected: candidate.image, expectedPng: Buffer.from(encodePng(candidate.image)) }
 }
 
@@ -40,12 +41,7 @@ async function openAt16(page: Page, input: Buffer): Promise<void> {
   if (!await page.getByRole('spinbutton', { name: 'Width' }).isVisible()) await page.getByRole('button', { name: /^Size,/ }).click()
   await page.getByRole('button', { name: 'Presets', exact: true }).click()
   await presets.getByRole('button', { name: '16 × 16', exact: true }).click()
-  const faithful = page.getByRole('radio', { name: /^Faithful/ })
-  // The phone's style panel closes when a preset is applied. The bytes also verify the chosen output.
-  if (await faithful.count()) {
-    await faithful.locator('..').click()
-    await expect(faithful).toBeChecked()
-  }
+  await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels, .*Nearest Neighbor/ })).toBeVisible()
   await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels/ })).toBeVisible()
   await expect(page.locator('#save')).toHaveAttribute('aria-disabled', 'false')
 }
@@ -101,6 +97,7 @@ test('production import, worker conversion and PNG/recipe downloads match the en
   await page.getByRole('button', { name: 'Save recipe (.json)', exact: true }).click()
   const recipe: unknown = JSON.parse((await bytes(await recipeDownload)).toString('utf8'))
   expect(recipe).toMatchObject({
+    style: { chosen: 'nearest', recommended: 'nearest', rule: 'exact-blocks' },
     options: { targetW: 16, targetH: 16, cleanup: false, background: false },
     output: { width: 16, height: 16, hash: await canonicalHash(input.expected) },
   })

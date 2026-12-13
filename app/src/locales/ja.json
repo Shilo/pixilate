@@ -185,6 +185,7 @@
   "style_nearest": "ニアレストネイバー",
   "desc_nearest": "色を混ぜず、最も近いピクセルをコピーします。",
   "reasonNearest": "整数倍の拡大で各ピクセルをそのまま保ちます。",
+  "reasonBlocks": "同じ色のブロックをそれぞれ1ピクセルに戻し、細部を保ちます。",
   "style_original": "元画像",
   "style_grid": "忠実",
   "style_clean": "すっきり",

@@ -675,16 +675,29 @@ describe('convertCandidates', () => {
     }
   })
 
-  it('keeps direct reduction manual, sampling pixel centres with source alpha', () => {
+  it('keeps inexact reduction manual and samples from the origin with source alpha', () => {
     const img = gradient(32, 16)
-    img.data[4 * 33 + 3] = 85
+    img.data[4 * 66 + 3] = 85
     const r = convertCandidates(img, { targetW: 16, targetH: 8 })
     expect(r.recommended).not.toBe('nearest')
     const c = r.candidates.find(c => c.id === 'nearest')
     expect(c.report.recipe.alphaPolicy).toBe('Preserve')
     for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) {
-      const i = 4 * (16 * y + x), j = 4 * (32 * (2 * y + 1) + 2 * x + 1)
+      const i = 4 * (16 * y + x), j = 4 * (32 * (2 * y) + 2 * x)
       expect(c.image.data.slice(i, i + 4)).toEqual(img.data.slice(j, j + 4))
+    }
+  })
+
+  it('matches Aseprite sample positions at fractional scales on both axes', () => {
+    const img = gradient(8, 8)
+    for (const indices of [[0, 1, 3, 4, 6], [0, 0, 1, 2, 3, 4, 4, 5, 6, 7]]) {
+      const n = indices.length
+      const r = convertCandidates(img, { targetW: n, targetH: n })
+      const c = r.candidates.find(c => c.id === r.alias.nearest)
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        const i = 4 * (n * y + x), j = 4 * (8 * indices[y] + indices[x])
+        expect(c.image.data.slice(i, i + 4)).toEqual(img.data.slice(j, j + 4))
+      }
     }
   })
 
@@ -725,11 +738,27 @@ describe('convertCandidates', () => {
     }
   })
 
-  it('exact input: grid and clean are identical and deduped, grid recommended', () => {
-    const r = convertCandidates(nn(BLOB, 8), { targetW: BX, targetH: BY })
-    expect(ids(r)[0]).toBe('grid')
-    expect(ids(r)).not.toContain('clean')
-    expect(r.recommended).toBe('grid')
+  it('recovers exact integer blocks losslessly and preserves the grid overlay', () => {
+    for (const k of [2, 3, 4, 8]) {
+      const r = convertCandidates(nn(BLOB, k), { targetW: BX, targetH: BY })
+      expect(r.recommended).toBe('nearest')
+      expect(r.recommendation.rule).toBe('exact-blocks')
+      expect(r.alias.grid).toBe('nearest')
+      expect(ids(r)).not.toContain('clean')
+      expect(r.candidates[0].image).toEqual(BLOB)
+      expect(r.candidates[0].report.grid.cuts.x[1]).toBe(k)
+    }
+  })
+
+  it('rejects divisibility alone, partial blocks, smaller targets and processing overrides', () => {
+    const img = nn(BLOB, 4), opts = { targetW: BX, targetH: BY }
+    for (const extra of [{ targetW: BX / 2, targetH: BY / 2 }, { colors: 4 }, { manualPeriod: [4, 4] }, { trim: true }]) {
+      expect(convertCandidates(img, { ...opts, ...extra }).recommended).not.toBe('nearest')
+    }
+    const shifted = { ...img, data: img.data.slice(4, -4 * (img.width - 1)), height: img.height - 1 }
+    expect(convertCandidates(shifted, opts).recommended).not.toBe('nearest')
+    img.data.set([155, 120, 80, 255], 4 * (img.width + 1))
+    expect(convertCandidates(img, opts).recommended).not.toBe('nearest')
   })
 
   describe('recommendation rule', () => {

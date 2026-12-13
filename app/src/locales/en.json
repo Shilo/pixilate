@@ -185,6 +185,7 @@
   "style_nearest": "Nearest Neighbor",
   "desc_nearest": "Resizes by copying the closest source pixel, without blending.",
   "reasonNearest": "Whole-number enlargement keeps every pixel intact.",
+  "reasonBlocks": "Each uniform block becomes one pixel without losing detail.",
   "style_original": "Original",
   "style_grid": "Faithful",
   "style_clean": "Clean",

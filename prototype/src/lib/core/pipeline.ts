@@ -25,7 +25,7 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.4', constants: 35 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.5', constants: 36 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/1' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -615,24 +615,26 @@ function identity(img: Image, o: NormalizedOptions) {
   return directResult(img, o, { width: img.width, height: img.height, data: new Uint8ClampedArray(canonicalize(img).data) })
 }
 
-// Sample each destination pixel's centre. No blending, palette conversion or cleanup.
-function nearest(img: Image, o: NormalizedOptions) {
+// Aseprite convention: map from the origin, multiplying by the source step
+// before flooring. Do not add a half-pixel offset or blend neighbouring samples.
+function nearest(img: Image, o: NormalizedOptions, grid?: Grid) {
   const width = o.targetW!, height = o.targetH!, data = new Uint8ClampedArray(width * height * 4)
   const geo = fitBox(img.width, img.height, width, height, o.fit)
   const { fw, fh } = geo, [x0, y0, x1, y1] = geo.crop ?? [0, 0, img.width, img.height]
   const ox = (width - fw) >> 1, oy = (height - fh) >> 1
+  const dx = (x1 - x0) / fw, dy = (y1 - y0) / fh
   for (let y = 0; y < fh; y++) {
-    const sy = y0 + Math.floor((2 * y + 1) * (y1 - y0) / (2 * fh))
+    const sy = y0 + Math.floor(y * dy)
     for (let x = 0; x < fw; x++) {
-      const sx = x0 + Math.floor((2 * x + 1) * (x1 - x0) / (2 * fw))
+      const sx = x0 + Math.floor(x * dx)
       const src = 4 * (sy * img.width + sx), dst = 4 * ((y + oy) * width + x + ox)
       for (let k = 0; k < 4; k++) data[dst + k] = img.data[src + k]
     }
   }
-  return directResult(img, o, { width, height, data }, geo)
+  return directResult(img, o, { width, height, data }, geo, grid)
 }
 
-function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: ReturnType<typeof fitBox>) {
+function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: ReturnType<typeof fitBox>, grid?: Grid) {
   const fw = geo?.fw ?? img.width, fh = geo?.fh ?? img.height
   let transparent = false
   for (let p = 3; p < image.data.length && !transparent; p += 4) transparent = image.data[p] < 255
@@ -640,8 +642,11 @@ function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: Retu
     image, indexed: null,
     report: {
       input: inputReport(img.width, img.height, o),
-      generator: null, grid: null, route: null, path: geo ? 'nearest' : 'noop', trim: { enabled: false, tau: 0, comparison: '>', box: null } as ReturnType<typeof run>['report']['trim'],
-      fit: { mode: o.fit, anchor: 'center', basis: [img.width, img.height], basisUnit: 'px', crop: geo?.crop ?? null, resized: [fw, fh], offset: [(image.width - fw) >> 1, (image.height - fh) >> 1] },
+      generator: null,
+      // Keep the source grid overlay when Faithful deduplicates into Nearest.
+      ...(grid ? { grid: gridReport(grid, grid, [0, 0]), route: 'grid' as const } : { grid: null, route: null }),
+      path: geo ? 'nearest' : 'noop', trim: { enabled: false, tau: 0, comparison: '>', box: null } as ReturnType<typeof run>['report']['trim'],
+      fit: { mode: o.fit, anchor: 'center', basis: grid ? [fw, fh] : [img.width, img.height], basisUnit: grid ? 'cells' : 'px', crop: geo?.crop ?? null, resized: [fw, fh], offset: [(image.width - fw) >> 1, (image.height - fh) >> 1] },
       background: { mode: false, estimate: null, applied: false, reason: 'off', removed: 0, specks: 0, connectivity: null, metric: null, tolerance: null, comparison: null, halo: { enabled: false, changed: 0 } },
       cleanup: { profile: null, changed: {} as Record<string, number> }, alphaPolicy: null,
       output: { width: image.width, height: image.height, colors: null, colorsAllowed: null, transparent },
@@ -783,7 +788,7 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
  * Shared analysis once; opts as convert (route and cleanup are set per candidate):
  * original (identity, only when the noop rule holds), grid (grid route, cleanup off; grid found),
  * clean (Clean profile on the grid route, else the raster route), smooth (raster route, cleanup off).
- * Nearest is available for direct resizing, preferred for exact integer pixel-art enlargements.
+ * Nearest is preferred for integer pixel-art enlargements and exact block recovery.
  * Identical outputs are deduped (the earlier id survives). Recommendation (recommend(), first match):
  * original when present; class none/weak -> smooth, unless the user set the grid (manualPeriod: rule manual-grid,
  * the grid/Clean choice below without the off-target rule; D66); exact at confidence 1 -> grid; grid failed -> clean
@@ -804,14 +809,24 @@ export function convertCandidates(img: Image, opts: Options = {}, bytes: Uint8Ar
   const scale = o.targetW! / img.width
   const integerArt = resize && cls === 'exact' && !A.grid.ambiguous && scale > 1 &&
     Number.isInteger(scale) && o.targetH === img.height * scale && limitedPalette(A.img)
+  // Exact factorization checks every transition. Several factors can be valid
+  // (e.g. 2 and 4), but the requested dimensions must match one in full.
+  const { x, y } = A.grid
+  const recover = resize && cls === 'exact' && A.grid.confidence === 1 &&
+    x.period > 1 && x.period === y.period && x.phase === 0 && y.phase === 0 &&
+    x.count === o.targetW && y.count === o.targetH &&
+    x.count * x.period === img.width && y.count * y.period === img.height
   // Put the preferred direct resize first so identical processed results alias it.
-  if (integerArt) specs.unshift(['nearest', null])
+  if (integerArt || recover) specs.unshift(['nearest', null])
   else if (resize) specs.push(['nearest', null])
   const candidates: Candidate[] = [], alias: Record<string, string> = {}, failed: { id: string; code: string; message: string }[] = []
   let firstError = null
   for (const [id, over] of specs) {
     let r
-    try { r = id === 'nearest' ? nearest(A.img, o) : over ? run(A, { ...o, ...over }) : identity(img, o) } catch (e) {
+    try {
+      r = id === 'nearest' ? nearest(A.img, o, recover ? A.grid : undefined)
+        : over ? run(A, { ...o, ...over }) : identity(img, o)
+    } catch (e) {
       if (!(e instanceof PixilateError)) throw e
       failed.push({ id, code: e.code, message: e.message }); firstError ??= e
       continue
@@ -822,7 +837,8 @@ export function convertCandidates(img: Image, opts: Options = {}, bytes: Uint8Ar
     candidates.push({ id, ...r })
   }
   if (!candidates.length) throw firstError
-  let rule = integerArt ? { id: 'nearest', rule: 'integer-scale', evidence: 'recommended nearest: integer enlargement of exact pixel art' }
+  let rule = recover ? { id: 'nearest', rule: 'exact-blocks', evidence: `recommended nearest: one pixel per uniform ${x.period}x${y.period} block` }
+    : integerArt ? { id: 'nearest', rule: 'integer-scale', evidence: 'recommended nearest: integer enlargement of exact pixel art' }
     : recommend(A, cls, candidates, alias, specs[0][0] === 'original', !!o.manualPeriod)
   if (o.manualPeriod && (cls === 'none' || cls === 'weak') && rule.rule !== 'identity' && rule.rule !== 'grid-failed') // D66
     rule = { id: rule.id, rule: 'manual-grid', evidence: `recommended ${rule.id}: your pixel grid (${A.grid.x.count}×${A.grid.y.count})` }

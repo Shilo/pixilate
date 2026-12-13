@@ -59,7 +59,7 @@ describe('live-batch.mjs', () => {
       expect(outs).toContain('sheet-live-001.png')
       expect(outs.some((f) => f.endsWith('-rec.png'))).toBe(true)
       const log = readFileSync(join(dir, 'out', 'results-log.md'), 'utf8')
-      expect(log).toMatch(/\| live-001 \|.*\| 24×28 \| default \| grid \| yes \|/)
+      expect(log).toMatch(/\| live-001 \|.*\| 24×28 \| default \| nearest \| yes \|/)
     } finally { rmSync(dir, { recursive: true, force: true }) }
   }, 60000)
 })

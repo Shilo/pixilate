@@ -185,6 +185,7 @@
   "style_nearest": "最近邻",
   "desc_nearest": "复制最近的源像素，不混合颜色。",
   "reasonNearest": "整数倍放大可完整保留每个像素。",
+  "reasonBlocks": "将每个纯色块还原为一个像素，保留所有细节。",
   "style_original": "原样",
   "style_grid": "保真",
   "style_clean": "纯净",

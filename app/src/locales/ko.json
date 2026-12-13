@@ -185,6 +185,7 @@
   "style_nearest": "최근접 이웃",
   "desc_nearest": "색을 섞지 않고 가장 가까운 픽셀을 복사합니다.",
   "reasonNearest": "정수 배율로 확대하면 모든 픽셀이 그대로 유지됩니다.",
+  "reasonBlocks": "단색 블록마다 하나의 픽셀로 복원해 세부 묘사를 유지합니다.",
   "style_original": "원본",
   "style_grid": "충실하게",
   "style_clean": "깔끔하게",
