@@ -18,5 +18,5 @@ export async function loadEngine(revision) {
   })
   return await import(`../src/lib/core/pipeline.ts${tag}`).finally(() => hook.deregister())
 }
-export const previous = await loadEngine('887e3e3')
+export const previous = await loadEngine(process.env.PIXILATE_REFERENCE ?? '887e3e3') // any revision that has prototype/src/lib/core
 export const historical = loadEngine
