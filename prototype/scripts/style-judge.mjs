@@ -1204,7 +1204,7 @@ async function main() {
       if (engines.some((e) => agg.scores[suite][e.name][s]?.n)) console.log(`  ${suite} ${s.padEnd(9)} ${cells.join('  ')}`)
     }
   }
-  console.log(`\nWrote ${OUT}results.json, cases.jsonl, summary.md${NO_SHEETS ? '' : ', sheets/'}`)
+  console.log(`\nWrote ${join(OUT, "results.json")}, cases.jsonl, summary.md${NO_SHEETS ? '' : ', sheets/'}`)
   if (errs.length) process.exitCode = 4
 }
 
