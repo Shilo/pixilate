@@ -19,7 +19,7 @@ import { analyzeBackground, cleanup, removeBackground, surfaceAt } from './clean
 import { areaCells, resampleToTarget, reduceToTarget, upscaleInteger } from './resample.ts'
 import { detectGenerator } from './detect.ts'
 import { deconvolveCells, fitKernel } from './fitcells.ts'
-import { createImage, oklabToSrgb, srgbToOklab, toe, toeL } from './color.ts'
+import { createImage, dist2, oklabToSrgb, srgbToOklab, toe, toeL } from './color.ts'
 import { PixilateError, canonicalize, roundHalfEven } from './canonical.ts'
 import { indexImage, q4 } from './orphans.ts'
 import { resizeImage } from './resize.ts'
@@ -27,8 +27,8 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.14', constants: 44 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/5' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.15', constants: 45 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/6' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -428,7 +428,7 @@ function run(A: Analysis, o: NormalizedOptions) {
     // A smaller Auto palette joins nearby shades before Clean removes isolated pixels.
     // Keep it out of the shared cache so Smooth always sees its full palette.
     let ix: Indexed = continuous && o.cleanup && o.colors === 'auto' && !o.palette
-      ? buildPalette(cells, { colors: 6 })
+      ? posterPalette(cells)
       : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms }))
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
@@ -599,11 +599,13 @@ function run(A: Analysis, o: NormalizedOptions) {
     if (geo.crop) box = [box[0] + geo.crop[0], box[1] + geo.crop[1], box[0] + geo.crop[2], box[1] + geo.crop[3]]
     const src = box[0] || box[1] || box[2] < W || box[3] < H ? cropImage(img, ...box as Box) : img
     fw = geo.fw; fh = geo.fh
-    // Background keying needs unmixed colors. Avoid blending through alpha edges
-    // or treating compression noise on a limited palette as continuous shading.
-    const continuous = !hasGrid && !B && !o.trim && src.width >= 6 * fw && src.height >= 6 * fh &&
-      memo('continuous', () => !limitedPalette(src) && richOpaque(src))
-    const blend = continuous ? (o.cleanup ? 0.25 : 0.5) : 0
+    // Keying and trim need unmixed colors. Require a larger footprint for cutouts
+    // so near-native sprite reductions retain their original selector.
+    const large = src.width >= 12 * fw && src.height >= 12 * fh
+    const kind = !hasGrid && !B && !o.trim && src.width >= 6 * fw && src.height >= 6 * fh &&
+      memo('continuous', () => !limitedPalette(src) && rasterKind(src))
+    const continuous = kind === 'opaque' || (large && kind === 'cutout')
+    const blend = continuous ? (o.cleanup ? 0.9 : kind === 'cutout' ? 0.75 : 0.5) : 0
     const cells = noteBg(memo(`raster ${box} ${fw}x${fh} ${blend}`, () => dropBg(resampleToTarget(src, fw, fh, blend), boxUV(box, fw, fh))))
     lap('sample')
     out = clean(cells, continuous)
@@ -757,7 +759,7 @@ function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: Retu
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center), route = 'auto' | 'grid' | 'raster', cleanup = false (true = the
- *       Clean profile `ai-sprite-crisp/3`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       Clean profile `ai-sprite-crisp/6`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).
@@ -833,15 +835,31 @@ function outlineCoverage(img: Image) {
   return nb ? ol / nb : null
 }
 
-function richOpaque({ data }: Image) {
+// Ignore transparent padding. Expand Auto if more than 5% of visible cells
+// shifted by over 0.1 OKLab before isolated-shade cleanup.
+function posterPalette(cells: Cells) {
+  const ix = buildPalette(cells, { colors: 8 })
+  let visible = 0, misses = 0
+  for (let p = 0; p < ix.index.length; p++) {
+    const i = ix.index[p]
+    if (i < 0) continue
+    visible++
+    if (dist2(cells.lab, 3 * p, ix.palette, 3 * i) > 0.1 * 0.1) misses++
+  }
+  return misses * 20 > visible ? buildPalette(cells, { colors: 16 }) : ix
+}
+
+function rasterKind({ data }: Image) {
   const bins = new Uint8Array(4096)
-  let count = 0
+  let count = 0, clear = 0, opaque = true
   for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] !== 255) return false
+    if (data[i + 3] !== 255) opaque = false
+    if (data[i + 3] < 128) { clear++; continue }
     const key = (data[i] >> 4) * 256 + (data[i + 1] >> 4) * 16 + (data[i + 2] >> 4)
     if (!bins[key]) { bins[key] = 1; count++ }
   }
-  return count > 64
+  if (count <= 64) return false
+  return opaque ? 'opaque' : clear * 4 >= data.length * 0.05 && 'cutout'
 }
 
 function limitedPalette(img: Image) {

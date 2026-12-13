@@ -1,5 +1,65 @@
 # Raster style evaluation, December 13, 2026
 
+## Iteration 3
+
+**CODE-DERIVED.** A transparent cutout could lose its midtones before the palette stage. Both earlier versions excluded it from the continuous-tone branch. In a large reduction the selector could pick alternating highlights and outline ink, then Clean could spread the ink into isolated highlights. Increasing the six-color limit alone would leave this failure unchanged. Engine 0.14.15 weights the unfiltered samples by coverage and keeps the selector’s mask. It extends the isolated-shade passes to rich cutouts at 12× and above. Clean uses 90% mean and starts with eight colors. It retries with sixteen when over 5% of visible cells exceed .10 OKLab quantization error. This is a global threshold before cleanup. A small face can still lose detail. See the [algorithm reference](../algorithm-reference.md) for route exclusions.
+
+### Repeated gallery
+
+**OBSERVED, local-only, not rights-cleared.** Same 100 trials as iteration 2. The gallery informed development and is unsuitable for independent evaluation. Area error and isolated pixels fell, with some loss of strong edges. Against 719a31f, Clean had 69 wins and zero losses for area error and 68 wins and zero losses for orphans. Against 887e3e3 those counts were 75/4 and 68/1. Clean still has isolated pixels, including protected accents and dither.
+
+| Revision | Style | Area error ↓ | Orphans | Noise | Colors | Edge recall | G8 proxy | Distinctness |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 719a31f | Smooth | .06217 | 158.78 | 73.38 | 20.40 | .79174 | .46155 | 6.60% |
+| 9168055 | Smooth | .04546 | 122.75 | 52.80 | 18.15 | .81090 | .53706 | 18.07% |
+| Iteration 3 | Smooth | .04546 | 122.75 | 52.80 | 18.15 | .81090 | .53706 | 19.54% |
+| 719a31f | Clean | .06346 | 45.17 | 11.35 | 18.39 | .68027 | .46301 | 6.60% |
+| 9168055 | Clean | .05758 | 35.99 | 7.36 | 10.60 | .74745 | .44279 | 18.07% |
+| Iteration 3 | Clean | .03902 | 31.06 | 6.77 | 11.94 | .74171 | .57764 | 19.54% |
+
+### Independent checks
+
+**OBSERVED.** On eight generated scenes at fresh seeds 3701 and 3702, Clean area error fell from .06621 at 719a31f and .05934 at 9168055 to .03145. Orphans fell from 20.125 and 3.000 to 2.125. G8 rose from .42606 and .34413 to .54848. Strong-edge recall fell from .50060 and .53113 to .47033. Six area comparisons improved versus 9168055, with two ties. Against 719a31f four improved and two worsened. Smooth tied 9168055 on every scene. Both styles tied both baselines and 9168055 on snapped match for all 48 generated sprite trials.
+
+**VERIFIED** on 89 committed cases and **OBSERVED, local-only, not rights-cleared** on 86 showcase cases. Against 719a31f and 887e3e3 each ground-truth case tied on snapped match, mean error and G8, giving zero D40 losses. Area-reference measures have no ground truth and are outside D40.
+
+### Shuffled review method
+
+**OBSERVED, local-only, not rights-cleared.** The review used 26 previously seen sources and 40 fresh sources at widths 64, 47 and 32 with proportional heights. All three engines used editor defaults and stretch fit. Each triplet showed the source and two unlabeled outputs. Revision order and left/right placement were shuffled. Identical pairs for a given source and width shared a judgment. One reviewer recorded flatter appearance and subject loss before decoding the key. Subject loss includes illegible lettering and severe loss of a defining material color even if the outline is still recognizable. This is a stricter test than iteration 2. Prior exposure makes some earlier outputs recognizable. Use only the fresh subset for held-out evidence.
+
+**OBSERVED, local-only, not rights-cleared.** There were 291 distinct triplets for 594 revision trials. Counts include losses shared by both styles. One identical Smooth output appeared beside different Clean outputs and received opposite loss judgments. Keep this uncertainty in mind for differences of one case.
+
+| Set | Revision | Clean flatter | Smooth flatter | Tie | Clean lost | Smooth lost |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Previously seen, 78 | 719a31f | 59 | 12 | 7 | 12 | 10 |
+| Previously seen, 78 | 9168055 | 59 | 13 | 6 | 13 | 10 |
+| Previously seen, 78 | Iteration 3 | 65 | 10 | 3 | 10 | 9 |
+| Fresh, 120 | 719a31f | 100 | 7 | 13 | 21 | 14 |
+| Fresh, 120 | 9168055 | 104 | 8 | 8 | 21 | 15 |
+| Fresh, 120 | Iteration 3 | 113 | 3 | 4 | 21 | 16 |
+| All, 198 | 719a31f | 159 | 19 | 20 | 33 | 24 |
+| All, 198 | 9168055 | 163 | 21 | 14 | 34 | 25 |
+| All, 198 | Iteration 3 | 178 | 13 | 7 | 31 | 25 |
+
+**OBSERVED, local-only, not rights-cleared.** The previously seen failures in material color at 32 and 47 px improved. The second character retained more midtones but had softer facial features. On fresh sources Clean recovered a small detail at 32 px and lost definition in a complex interior at 64 px. The held-out subject-loss count tied both earlier revisions. Small lettering, complex scenes and texture remain difficult.
+
+### Fresh batch metrics
+
+**OBSERVED, local-only, not rights-cleared.** The same 120 fresh trials using the gallery measures. The editor may choose a grid, so these figures include unchanged cases. Against 9168055, Clean improved area error on 42 trials and tied on 78. It reduced orphans on 29 trials and increased them on 12. Smooth improved area error on 18 and tied on 102. Its orphan count improved on nine trials and worsened on nine. Smooth’s mean noise count increased slightly.
+
+| Revision | Style | Area error ↓ | Orphans | Noise | Colors | Edge recall | G8 proxy | Distinctness |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 719a31f | Smooth | .11552 | 201.83 | 111.41 | 28.93 | .80266 | .29798 | 18.96% |
+| 9168055 | Smooth | .10666 | 178.71 | 94.32 | 28.48 | .81593 | .31688 | 23.77% |
+| Iteration 3 | Smooth | .09198 | 177.04 | 95.06 | 29.37 | .82402 | .35019 | 25.88% |
+| 719a31f | Clean | .13553 | 28.11 | 7.75 | 23.47 | .63662 | .30289 | 18.96% |
+| 9168055 | Clean | .13148 | 21.57 | 4.92 | 19.70 | .65152 | .29784 | 23.77% |
+| Iteration 3 | Clean | .10531 | 16.65 | 3.73 | 18.75 | .67036 | .33617 | 25.88% |
+
+### Verification
+
+**VERIFIED.** Node 24.22.1, npm 11.19.1. Type checking reported zero errors and warnings. The serial suite passed all 19 files with 420 passes, two expected failures and 22 skips. The first run flagged the old profile version in the stroke test. Its profile expectation now matches version 6. Both ratchets passed with unchanged baselines.
+
 ## Iteration 2
 
 **CODE-DERIVED.** Engine 0.14.14 keeps the existing eligibility checks for opaque, large reductions without a grid. Smooth mixes the selected shade equally with the footprint mean. It joins an isolated shade only to a similar neighbor. Clean takes one quarter of the mean and three quarters of the selector, then builds a palette of at most six colors on Auto. It joins unprotected singletons regardless of dominance. Both passes preserve interior light or dark accents and dither. Neither guarantees zero isolated pixels. The [algorithm reference](../algorithm-reference.md) details the guards, explicit color controls and separate grid behavior.
@@ -118,7 +178,7 @@ The remaining results refer to 2a3e7da before merging the separate direct color-
 
 ## Reproduction
 
-Use Node 24.22.1 and npm 11.19.1 from prototype with Git history for all three earlier revisions. Set PIXILATE_LOCAL to the private .local directory for the optional showcase crops, baseline and gallery. Run the benchmarks at low priority with no more than eight processes. Reference comparisons cache cases, so start with an empty comparison cache.
+Use Node 24.22.1 and npm 11.19.1 from prototype with history for 887e3e3, 719a31f and 9168055. The fresh command uses seeds 3701 and 3702. Use the script at 9168055 to reproduce the earlier seed pair. Set PIXILATE_LOCAL to the private .local directory for the optional showcase crops, baseline and gallery. Run the benchmarks at low priority with no more than eight processes. Reference comparisons cache cases, so start with an empty comparison cache.
 
 ~~~sh
 npm run check
@@ -133,6 +193,8 @@ node scripts/raster-metrics.mjs gates
 node scripts/raster-sheets.mjs
 ~~~
 
-For shuffled sheets, pass the argument `blind` to the sheet script followed by additional PNG paths in the desired input order. This uses the first 38 gallery items and all showcase crops, then each additional input at three widths. Read the triplets across each row. Record judgments before opening the separately written key. The gallery metrics command uses the last 20 items at all five widths.
+For the three-revision review, run the sheet script with the argument `compare` followed by source PNG paths. Each row contains four triplets. The separate key uses zero-based input indices. For matching metrics pass `batch` and the same paths to the metrics script.
+
+For the older shuffled sheets, pass the argument `blind` to the sheet script followed by additional PNG paths in the desired input order. This uses the first 38 gallery items and all showcase crops, then each additional input at three widths. Read the triplets across each row. Record judgments before opening the separately written key. The gallery metrics command uses the last 20 items at all five widths.
 
 The measurement script writes JSON lines. Group by set, style and engine version and average each metric, omitting nulls. Pair by set, image ID, width and style to count wins and losses. Sheets go to the private raster-sheets directory. Names use the set, target width and zero-based first row. Each page contains up to five rows with a source thumbnail, current Nearest, Smooth and Clean, then the same three editor slots at 887e3e3. Widths are 16, 24, 32, 48 and 64 px. The fixed sheet layout uses a gray backing for transparency.

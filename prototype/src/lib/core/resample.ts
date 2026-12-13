@@ -281,14 +281,18 @@ export function resampleToTarget(img: Image, targetW: number, targetH: number, b
   const { lab, A } = areaResample(linearPremul(img), img.width, img.height, targetW * 4, targetH * 4)
   const cells = select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab)
   // On continuous-tone reductions a single glint can dominate the entire cell.
-  // Smooth takes half the unfiltered mean. Clean keeps more contrast before posterization.
+  // Weight each unfiltered sample by coverage so clear pixels cannot darken a rim.
   if (blend) {
     for (let p = 0; p < cells.alpha.length; p++) {
-      const start = (Math.floor(p / targetW) * 4 * targetW + p % targetW) * 12
+      const start = (Math.floor(p / targetW) * 4 * targetW + p % targetW) * 4
       for (let k = 0; k < 3; k++) {
-        let sum = 0
-        for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) sum += lab[start + y * targetW * 12 + x * 3 + k]
-        cells.lab[p * 3 + k] = cells.lab[p * 3 + k] * (1 - blend) + (sum / 16) * blend
+        let sum = 0, weight = 0
+        for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+          const q = start + y * targetW * 4 + x
+          sum += lab[q * 3 + k] * A[q]
+          weight += A[q]
+        }
+        if (weight) cells.lab[p * 3 + k] = cells.lab[p * 3 + k] * (1 - blend) + (sum / weight) * blend
       }
     }
   }

@@ -3,6 +3,7 @@ import { convert, editorCandidates, indexedToImage } from '../src/lib/core/pipel
 import { buildPalette } from '../src/lib/core/palette.ts'
 import { cleanup } from '../src/lib/core/cleanup.ts'
 import { resampleToTarget } from '../src/lib/core/resample.ts'
+import { createImage } from '../src/lib/core/color.ts'
 import { noGrid } from './synth.js'
 
 const img = noGrid('shapes', 1)
@@ -49,18 +50,47 @@ it('keeps Clean’s smaller automatic palette separate from Smooth and Faithful'
   expect(smooth.image).not.toEqual(sampled(img, false))
   expect(get('grid').image).toEqual(smooth.image)
   expect(smooth.report.output.colors).toBeGreaterThan(24)
-  expect(clean.report.output.colors).toBeLessThanOrEqual(6)
-  const poster = resampleToTarget(img, opts.targetW, opts.targetH, 0.25)
-  const ix = buildPalette(poster, { colors: 6 })
+  expect(clean.report.output.colors).toBeLessThanOrEqual(8)
+  const poster = resampleToTarget(img, opts.targetW, opts.targetH, 0.9)
+  const ix = buildPalette(poster, { colors: 8 })
   expect(clean.image).toEqual(indexedToImage(cleanup(ix, poster, { continuous: 'poster' })))
   expect(convert(img, { ...opts, cleanup: true }).image).toEqual(clean.image)
   expect(convert(img, { ...opts, cleanup: true, colors: 8 }).report.output.colors).toBeLessThanOrEqual(8)
 })
 
-it('keeps the original selector for alpha edges and explicit color keying', () => {
+it('keeps the original selector for sparse alpha defects and explicit color keying', () => {
   const alpha = { ...img, data: img.data.slice() }
   alpha.data[3] = 0
   expect(convert(alpha, opts).image).toEqual(sampled(alpha, false))
   const background = { mode: 'key', key: [255,0,255], tolerance: 0 }
   expect(convert(img, { ...opts, background }).image).toEqual(sampled(img, false))
+})
+
+it('weights visible samples without mixing transparent padding into the subject', () => {
+  const cutout = noGrid('texture', 1)
+  for (let i = 0; i < cutout.width * cutout.height; i++) {
+    if (i % cutout.width < cutout.width / 5) cutout.data[i * 4 + 3] = 0
+  }
+  const targetW = 16, targetH = Math.round(targetW * cutout.height / cutout.width)
+  const cells = resampleToTarget(cutout, targetW, targetH, 0.75)
+  const result = convert(cutout, { targetW, targetH, fit: 'stretch' })
+  expect(result.image).toEqual(indexedToImage(cleanup(buildPalette(cells), cells, { continuous: 'shading' })))
+  const solid = { ...cutout, data: cutout.data.slice() }
+  for (let i = 0; i < solid.data.length; i += 4) solid.data.fill(255, i, i + 3)
+  const rim = resampleToTarget(solid, targetW, targetH, 0.9)
+  expect(rim.alpha[3]).toBe(255)
+  expect(rim.lab[9]).toBeCloseTo(1, 5)
+})
+
+it('expands Auto for a broad color ramp without exceeding explicit limits', () => {
+  const ramp = createImage(251, 247)
+  for (let y = 0; y < ramp.height; y++) for (let x = 0; x < ramp.width; x++) {
+    ramp.data.set([x, y, 255 - x, x < 51 ? 0 : 255], 4 * (y * ramp.width + x))
+  }
+  const settings = { targetW: 16, targetH: 16, fit: 'stretch', cleanup: true }
+  const auto = convert(ramp, settings)
+  expect(auto.report.grid.class).toBe('none')
+  expect(auto.report.output.colors).toBeGreaterThan(8)
+  expect(auto.report.output.colors).toBeLessThanOrEqual(16)
+  expect(convert(ramp, { ...settings, colors: 8 }).report.output.colors).toBeLessThanOrEqual(8)
 })

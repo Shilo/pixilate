@@ -305,7 +305,7 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
     }
   }
   changed.orphan = diff(old, cur)
-  // Opaque raster cells need no alpha repair. Stop here so later passes
+  // Keep the sampled silhouette. Stop here so later passes
   // cannot separate the pairs just formed or remove a protected accent.
   if (continuous) return { ...indexed, index: cur, changed }
   // 1b. lone 4-connected pixels of rare colors

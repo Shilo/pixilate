@@ -9,7 +9,7 @@ import { readPng, repoPath, proceduralSprites, committedCases, showcaseCases } f
 import { degrade, PRESETS, noGrid, NO_GRID } from '../test/synth.js'
 import { g2, g7, g8, scoreCase, runCase } from '../test/metrics.js'
 
-const engines = [previous, await historical('719a31f'), await historical('2a3e7da'), current]
+const engines = [previous, await historical('719a31f'), await historical('9168055'), current]
 function area(img, w, h) {
   const {lab,alpha} = areaCells(img,w,h), ref = createImage(w,h)
   for (let i = 0; i < w*h; i++) {
@@ -70,6 +70,11 @@ if (process.argv[2] === 'gates') {
       }
     }
   }
+} else if (process.argv[2] === 'batch') {
+  for (const [id, file] of process.argv.slice(3).entries()) {
+    const img = readPng(file)
+    for (const w of [64, 47, 32]) trial('batch', id, img, w)
+  }
 } else if (process.argv[2] === 'gallery') {
   const dir = repoPath('.local/style-study/')
   for (const [i,file] of readdirSync(dir).filter(f=>f.endsWith('.png')).sort().entries()) {
@@ -78,7 +83,7 @@ if (process.argv[2] === 'gates') {
     for (const w of [16,24,32,48,64]) trial('gallery-test',i,img,w)
   }
 } else {
-  const seeds = process.argv[2] === 'fresh' ? [2701,2702] : [1,2,1201,1202,1203,1204]
+  const seeds = process.argv[2] === 'fresh' ? [3701,3702] : [1,2,1201,1202,1203,1204]
   for (const seed of seeds) {
     const split = seed < 900 ? 'dev' : 'test'
     for (const kind of Object.keys(NO_GRID)) trial('scene-'+split,kind+seed,noGrid(kind,seed),24)
