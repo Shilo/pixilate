@@ -15,7 +15,7 @@ const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
 const BINS = 32, S1 = BINS + 1, LO = [0, -0.25, -0.33], HI = [1, 0.28, 0.21]
 
-function nearest(P: Numbers, k: number, x: number, y: number, z: number) {
+export function nearest(P: Numbers, k: number, x: number, y: number, z: number) {
   let best = 0, bd = Infinity
   for (let q = 0; q < k; q++) {
     let dd = x - P[q * 3]

@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.14.11 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
+Engine 0.14.12 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
 
 ## Which style should I use?
 
@@ -28,7 +28,7 @@ The [picker and keyboard shortcuts](../app/src/lib/copy.ts) follow a fixed compa
 | Background removal and subject crop | Ignored | Ignored | Applied when requested and supported |
 | Alpha | Decoded; binary with a color limit | Sampled; binary with a color limit | Binary transparent or opaque |
 
-**Color limit on Original and Nearest** (CODE-DERIVED, [decision D76](planning/prototype-algorithm-design.md#deviations)). Auto leaves both styles byte-identical. With a number N, alpha becomes binary first, as in the other styles: alpha 128 or more is opaque and anything lower is transparent. If the visible pixels already use N colors or fewer, they keep their exact colors. Otherwise the shared [palette construction](../prototype/src/lib/core/palette.ts) runs with one cell per pixel, and every entry is one of the source colors. Above 262,144 pixels (512 × 512), a regular lattice of pixels builds the palette and the remaining pixels snap to the nearest entry. A small detail between lattice points can therefore lose its own color on a large Original. The export has at most N visible colors, and Details reports the exact count.
+**Color limit on Original and Nearest** (CODE-DERIVED, [decisions D76 and D77](planning/prototype-algorithm-design.md#deviations)). Auto leaves both styles byte-identical. With a number N, alpha becomes binary first, as in the other styles: alpha 128 or more is opaque and anything lower is transparent. If the visible pixels already use N colors or fewer, they keep their exact colors. Otherwise the shared [palette construction](../prototype/src/lib/core/palette.ts) runs with one cell per pixel, and every entry is one of the source colors. Above 262,144 visible pixels, the engine divides them in scan order into 262,144 groups of nearly equal size and takes one pixel at a varying offset from each. All visible pixels then snap to the nearest palette entry. This avoids sampling only one phase of a repeating pattern. Very small details can still miss the sample. The export has at most N visible colors, and Details reports the exact count.
 
 Contain preserves proportions with padding, cover crops to fill, and stretch allows distortion. Preview zoom is independent of export. Save enlargement repeats output pixels by an integer factor after style selection. See [settings](../app/src/lib/opts.ts) and [export geometry](../app/src/lib/geometry.ts).
 

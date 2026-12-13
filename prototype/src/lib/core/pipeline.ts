@@ -14,19 +14,19 @@ type UV = [(i: number) => number, (j: number) => number]
 // Pure and synchronous; the worker calls convert() or convertCandidates().
 import { detectGrid, lockGrid } from './grid.ts'
 import { sampleCells } from './sample.ts'
-import { buildPalette } from './palette.ts'
+import { buildPalette, nearest as nearestEntry } from './palette.ts'
 import { analyzeBackground, cleanup, removeBackground, surfaceAt } from './cleanup.ts'
 import { areaCells, resampleToTarget, reduceToTarget, upscaleInteger } from './resample.ts'
 import { detectGenerator } from './detect.ts'
 import { deconvolveCells, fitKernel } from './fitcells.ts'
-import { createImage, oklabToSrgb, srgbToOklab } from './color.ts'
+import { createImage, oklabToSrgb, srgbToOklab, toe, toeL } from './color.ts'
 import { PixilateError, canonicalize, roundHalfEven } from './canonical.ts'
 import { indexImage, q4 } from './orphans.ts'
 
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.11', constants: 41 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.12', constants: 42 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/3' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -654,34 +654,52 @@ function nearest(img: Image, o: NormalizedOptions, grid?: Grid) {
   return directResult(img, o, { width, height, data }, geo, grid)
 }
 
-const LIMIT_SHAPE = 1 << 18 // D76: at most this many pixels shape a direct style's palette; the rest snap to it
+const LIMIT_SHAPE = 1 << 18
 
-/** D76: a colour limit on the direct styles (Original, Nearest). Alpha becomes Binary(128) as on every other
- * style, then the shared palette (buildPalette, one cell per pixel) limits the visible colours. An image
- * already within the limit keeps its own colours. Above LIMIT_SHAPE pixels only a regular lattice (every
- * s-th pixel on both axes) shapes the palette and the other pixels are masked cells that snap to it. */
+/** D76/D77: identity and nearest both own their output buffer. Apply Binary(128) in place.
+ * Sample visible pixels in scan order, varying the offset within each equal-population
+ * interval so periodic textures cannot lock the sampler onto one row or column. */
 function limitColors(image: Image, limit: number) {
-  const { width: w, height: h, data: d } = image, n = w * h
-  const lab = new Float32Array(n * 3), alpha = new Uint8Array(n), rgb = new Int32Array(n).fill(-1)
-  const seen = new Map<number, number>(), ulab: number[] = [], t = new Float64Array(3)
-  const s = n > LIMIT_SHAPE ? Math.ceil(Math.sqrt(n / LIMIT_SHAPE)) : 1, masked = s > 1 ? new Uint8Array(n) : undefined
-  let shaping = 0
-  for (let p = 0; p < n; p++) {
-    const q = p * 4
-    if (d[q + 3] < 128) continue
-    const key = (d[q] << 16) | (d[q + 1] << 8) | d[q + 2]
-    let u = seen.get(key)
-    if (u === undefined) { u = seen.size; seen.set(key, u); srgbToOklab(d[q], d[q + 1], d[q + 2], t, 0); ulab.push(t[0], t[1], t[2]) }
-    lab[p * 3] = ulab[u * 3]; lab[p * 3 + 1] = ulab[u * 3 + 1]; lab[p * 3 + 2] = ulab[u * 3 + 2]
-    alpha[p] = 1; rgb[p] = key
-    if (masked && ((p % w) % s || ((p / w) | 0) % s)) masked[p] = 1
-    else shaping++
+  const d = image.data, seen = new Set<number>()
+  let visible = 0
+  for (let q = 0; q < d.length; q += 4) {
+    if (d[q + 3] < 128) { d[q] = d[q + 1] = d[q + 2] = d[q + 3] = 0; continue }
+    d[q + 3] = 255
+    visible++
+    if (seen.size <= limit) seen.add((d[q] << 16) | (d[q + 1] << 8) | d[q + 2])
   }
-  const within = seen.size <= limit
-  const cells: Cells = { w, h, lab, alpha, rgb, dominance: new Float32Array(0), ...(masked && shaping && !within ? { masked } : {}) }
-  const ix: Indexed = buildPalette(cells, within ? { exact: true } : { colors: limit })
-  const out = indexedToImage(ix)
-  return { image: out, colors: validate(out, ix, limit), warnings: ix.warnings ?? [] }
+  if (seen.size <= limit) return { image, colors: seen.size, warnings: [] }
+
+  const n = Math.min(visible, LIMIT_SHAPE)
+  const lab = new Float32Array(n * 3), rgb = new Int32Array(n)
+  // The high bits of a multiplicative hash give a deterministic fraction in [0,1).
+  const pick = (i: number) => {
+    const start = Math.floor(i * visible / n), end = Math.floor((i + 1) * visible / n)
+    return start + Math.floor((Math.imul(i, 0x9e3779b1) >>> 0) / 2 ** 32 * (end - start))
+  }
+  let next = pick(0), rank = 0
+  for (let q = 0, i = 0; q < d.length && i < n; q += 4) {
+    if (!d[q + 3] || rank++ !== next) continue
+    srgbToOklab(d[q], d[q + 1], d[q + 2], lab, i * 3)
+    rgb[i] = (d[q] << 16) | (d[q + 1] << 8) | d[q + 2]
+    next = pick(++i)
+  }
+  const cells: Cells = { w: n, h: 1, lab, alpha: new Uint8Array(n).fill(1), rgb, dominance: new Float32Array(0) }
+  const ix = buildPalette(cells, { colors: limit })
+  // Keep the shared palette's cluster assignments on unsampled (small) images.
+  // For larger images snap all pixels alike, including repeats of the sampled colours.
+  const P = toe(ix.palette), t = new Float32Array(3)
+  for (let q = 0, i = 0; q < d.length; q += 4) {
+    if (!d[q + 3]) continue
+    let k: number
+    if (visible === n) k = ix.index[i++]
+    else {
+      srgbToOklab(d[q], d[q + 1], d[q + 2], t)
+      k = nearestEntry(P, P.length / 3, toeL(t[0]), t[1], t[2])
+    }
+    d[q] = ix.rgb[3 * k]; d[q + 1] = ix.rgb[3 * k + 1]; d[q + 2] = ix.rgb[3 * k + 2]
+  }
+  return { image, colors: validate(image, ix, limit), warnings: ix.warnings ?? [] }
 }
 
 function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: ReturnType<typeof fitBox>, grid?: Grid) {

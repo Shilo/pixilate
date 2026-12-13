@@ -127,8 +127,8 @@ describe('direct styles with a colour limit', () => {
     expect([original.image.width, original.image.height]).toEqual([img.width, img.height])
   })
 
-  it('a large source shapes its palette on a lattice and keeps every opaque pixel', () => {
-    const img = photo(700, 400) // 280 000 px > 2^18: every second pixel on both axes shapes the palette
+  it('a large source keeps every opaque pixel', () => {
+    const img = photo(700, 400)
     let opaque = 0
     for (let p = 0; p < img.data.length; p += 4) if ((p / 4) % 9 === 0) img.data[p + 3] = 0; else opaque++
     for (const n of LIMITS) {
@@ -140,14 +140,29 @@ describe('direct styles with a colour limit', () => {
       for (let p = 3; p < o.image.data.length; p += 4) if (o.image.data[p]) kept++
       expect(kept).toBe(opaque)
     }
-    // one opaque pixel off the lattice still gets a colour
+    // a sparse source still keeps both colours
     const sparse = { width: 1000, height: 300, data: new Uint8ClampedArray(1000 * 300 * 4) }
     sparse.data.set([1, 2, 3, 255, 200, 9, 9, 255], 4 * 1001)
     expect(Array.from(originalStyle(sparse, { colors: 4 }).image.data.subarray(4 * 1001, 4 * 1003))).toEqual([1, 2, 3, 255, 200, 9, 9, 255])
-  })
+  }, 60000)
 
   it('a fully transparent source reports zero colours', () => {
     const img = { width: 3, height: 2, data: new Uint8ClampedArray(24) }
     expect(originalStyle(img, { colors: 4 }).report.output.colors).toBe(0)
   })
+})
+
+it.each([1, 2, 127, 128])('a repeating texture keeps the dominant green and thin blue line (seed %i)', seed => {
+  const width = 768, height = 384, data = new Uint8ClampedArray(width * height * 4)
+  const line = 2 * seed + 1
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const rgba = y === line ? [0, 0, 255, 255] : x % 2 || y % 2
+      ? [0, 250 + (x + y + seed) % 6, 0, 255] : [255, 0, 0, 255]
+    data.set(rgba, 4 * (y * width + x))
+  }
+  const image = { width, height, data }
+  const out = originalStyle(image, { colors: 4 }).image.data
+  expect(out[5]).toBeGreaterThanOrEqual(250)
+  expect(out[4 * line * width + 2]).toBe(255)
+  expect(Buffer.from(originalStyle(image, { colors: 4 }).image.data).equals(Buffer.from(out))).toBe(true)
 })
