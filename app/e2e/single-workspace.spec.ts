@@ -242,7 +242,7 @@ test('native pixels stay aligned when switching to Before at Fit', async ({ page
   if (!await widthInput.isVisible()) await page.getByRole('button', { name: /^Size,/ }).click()
   await widthInput.fill('256')
   await expect(page.locator('#save')).toHaveAccessibleName(/256\s*×\s*256/)
-  await expect(page.getByRole('status').first()).toContainText('Nearest Neighbor, best match')
+  await expect(page.getByRole('status').first()).toContainText('Nearest, best match')
   const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
   const { img } = await decodeImage(await readFile(await file.path()), 'image/png')
   expect([img.width, img.height]).toEqual([256, 256])

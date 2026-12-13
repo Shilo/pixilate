@@ -49,7 +49,7 @@ async function openAt16(page: Page, input: Buffer): Promise<void> {
   if (!await page.getByRole('spinbutton', { name: 'Width' }).isVisible()) await page.getByRole('button', { name: /^Size,/ }).click()
   await page.getByRole('button', { name: 'Presets', exact: true }).click()
   await presets.getByRole('button', { name: '16 × 16', exact: true }).click()
-  await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels, .*Nearest Neighbor/ })).toBeVisible()
+  await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels, .*Nearest/ })).toBeVisible()
   await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels/ })).toBeVisible()
   await expect(page.locator('#save')).toHaveAttribute('aria-disabled', 'false')
 }

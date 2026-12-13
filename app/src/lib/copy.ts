@@ -94,12 +94,7 @@ export function warningSentence(w: string) {
   const key = WARN.find(([p]) => w.startsWith(p))?.[1]
   return key ? t(key) : w
 }
-/** The one warning line under the reason (mapped warnings only, first in table order). */
-export function warningLine(warnings: string[] = []) {
-  for (const [p, s] of WARN) if (warnings.some((w) => !hidden(w) && w.startsWith(p))) return t(s)
-  return null
-}
-/** Every warning for Details › Notes, deduplicated. */
+/** Every visible warning for style and image notes, deduplicated. */
 export const warningSentences = (warnings: string[] = []) => [...new Set(warnings.map(warningSentence).filter(Boolean))]
 
 const BG = [

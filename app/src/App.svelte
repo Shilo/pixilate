@@ -19,11 +19,11 @@
   import { canDrop, fetchDiscordImage, transferredImage } from './lib/transfer.ts'
   import icons from './lib/icons.svg?no-inline'
   import {
-    decimal, dims, reason, styleLabel, styleDesc, detectedSize, warningLine, errorCopy, fileError, derivation, needsHeading,
+    decimal, dims, reason, styleLabel, styleDesc, detectedSize, warningSentences, errorCopy, fileError, derivation, needsHeading,
     readyStatus, bgLine, trimCaption, savedToast, copiedToast, coloursUsed, toolsButton, sizeName, zoomTip, artLabel, topDims, STYLE_ORDER,
   } from './lib/copy.ts'
   import {
-    DEFAULT_TOOLS, chips, prefill, needsCase, isValid, showsFit, toEngineOpts, baseName, fileName, recipe, deriveH, deriveW,
+    DEFAULT_TOOLS, prefill, needsCase, isValid, showsFit, toEngineOpts, baseName, fileName, recipe, deriveH, deriveW,
     clampScale, recoverJob, detectedGrid, manualPeriodOf, sizeForGrid, sizeAfterReset,
   } from './lib/opts.ts'
   import { countColours, paletteSwatches, zoomLimit } from './lib/geometry.ts'
@@ -120,8 +120,7 @@
   const saveWhy = $derived(ready ? null : dirty ? t('fixDraft') : status === 'failed' ? t('failedSave') : status === 'needs' ? t('chooseFirst') : t('wait'))
   const errInfo = $derived(error ? errorCopy(error.code) : null)
   // panel warning line: the "Also fits" hint only when such a chip exists; the colour-metadata note lives in Details
-  const warnLine = $derived(report ? warningLine(report.warnings.filter((w) => !w.startsWith('colour metadata') &&
-    (!w.startsWith('ambiguous') || chips(info, prefilled).some((c) => c.key.startsWith('also-'))))) : null)
+  const styleWarnings = $derived(warningSentences(report?.warnings))
   const colours = $derived(report ? report.output.colors ?? countColours(cand!.rgba) : null) // Original: counted here
   const swatches = $derived(cand && report?.output.colors != null ? paletteSwatches(cand.rgba) : [])
   const stagingSample = $derived((loadingStarter && !fileErr) || (file?.sample === starter && !cand && (status === 'analysing' || status === 'converting')))
@@ -456,16 +455,19 @@
     document.body.append(a); a.click(); a.remove()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
+  async function focusSize() {
+    if (side && !inspectorOpen) {
+      inspectorOpen = true
+      await tick()
+    } else if (!side && openSection !== 'size') await toggleSection('size')
+    const field = document.querySelector<HTMLInputElement>('.sizing input.glass-input--error') ?? document.getElementById('size-w')
+    field?.focus()
+  }
   async function save() {
     if (!ready) {
       say(saveWhy!)
       if (dirty || status === 'needs') {
-        if (side && !inspectorOpen) {
-          inspectorOpen = true
-          await tick()
-        } else if (!side && openSection !== 'size') await toggleSection('size')
-        const field = document.querySelector<HTMLInputElement>('.sizing input.glass-input--error') ?? document.getElementById('size-w')
-        field?.focus()
+        await focusSize()
       }
       return
     }
@@ -568,6 +570,7 @@
   }
   function onTransfer(e: ClipboardEvent | DragEvent) {
     clearDrag()
+    if ('dataTransfer' in e && e.dataTransfer?.types.includes(internalDrag)) return
     const data = 'clipboardData' in e ? e.clipboardData : e.dataTransfer
     const source = transferredImage(data) ?? (e.type === 'drop' ? data?.files[0] : null)
     // A regular paste, including a number in a focused size field, stays native.
@@ -581,8 +584,11 @@
     if (source instanceof URL) void openLink(source)
     else void openFile(source, e.type === 'paste' ? null : source.name)
   }
+  // Drag payloads are protected until drop, but their MIME types stay visible.
+  const internalDrag = 'application/x-pixilate-internal'
+  function markInternal(e: DragEvent) { e.dataTransfer?.setData(internalDrag, '1') }
   function onDragOver(e: DragEvent) {
-    if (!canDrop(e.dataTransfer)) return
+    if (e.dataTransfer?.types.includes(internalDrag) || !canDrop(e.dataTransfer)) return
     e.preventDefault()
     e.dataTransfer!.dropEffect = 'copy'
     dragging = true
@@ -591,7 +597,7 @@
   function onDragLeave(e: DragEvent) { if (!e.relatedTarget) clearDrag() }
 </script>
 
-<svelte:window onkeydown={onKey} onpaste={onTransfer} ondragover={onDragOver} ondragenter={onDragOver}
+<svelte:window onkeydown={onKey} onpaste={onTransfer} ondragstart={markInternal} ondragover={onDragOver} ondragenter={onDragOver}
   ondragleave={onDragLeave} ondrop={onTransfer} ondragend={clearDrag} onblur={clearDrag} />
 
 <input bind:this={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onchange={onPick} />
@@ -601,7 +607,7 @@
 <Header sample={stagingSample ? starter : file?.sample ?? null} name={documentName} {filename} detailsEnabled={!!info}
   inspectorOpen={side ? inspectorOpen : null} oninspector={() => (inspectorOpen = !inspectorOpen)}
   onpick={() => picker.click()} onexample={example} ondetails={() => (detailsOpen = true)}>
-  <Export w={cand?.width} h={cand?.height} {scale} disabled={saveWhy} primary={!!file && !file.sample}
+  <Export w={cand?.width} h={cand?.height} {scale} disabled={saveWhy} primary={ready}
     onscale={(s) => (exportScale = s)} onsave={save} oncopy={copyPng} onshare={share} {canCopy} {canShare} />
 </Header>
 
@@ -704,28 +710,25 @@
     <section class="block style-choice" id="panel-style" hidden={!side && openSection !== 'style'} aria-labelledby="h-style">
       {@render sectionHead('style', t('style'), 'layers')}
       {#if display}
-        <StylePicker source={file!.url} result={display} {shown} onchoose={choose} />
-        <div class="notes">
-          {#if stoppedFlash}<p>{t('stopped')}</p>{/if}
-          {#if status !== 'failed'}
-            {#if shown === 'original'}
-              <p>{dims(cand!.width, cand!.height)} px · {t('desc_original')}</p>
-            {:else if shown === 'nearest'}
-              <p>{t('desc_nearest')}</p>
-            {:else if !result}
-              <p>{t('chooseFirst')}</p>
-            {:else if overridden}
-              <p>{styleDesc(shownStyle, report!.route)}</p>
-            {/if}
-            {#if result && shown === result.recommended}
-              <p>{reason(result.recommendation, info!.grid.class)}</p>
-            {/if}
-            {#if warnLine}<p>{warnLine}</p>{/if}
-          {/if}
-        </div>
+        <StylePicker result={display} {shown} onchoose={choose} onsize={focusSize} />
+        {#if stoppedFlash}<p class="notes">{t('stopped')}</p>{/if}
+        {#if status !== 'failed' && result}
+          <details class="style-info">
+            <summary>{styleLabel(shownStyle)} · {t('dNotes')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg></summary>
+            <div class="notes">
+              <p>{#if shown === 'original'}{dims(cand!.width, cand!.height)} px · {/if}{styleDesc(shownStyle, report!.route)}</p>
+              {#if shown === result.recommended}
+                <p>{reason(result.recommendation, info!.grid.class)}</p>
+              {/if}
+              {#each styleWarnings as warning (warning)}
+                <p>{warning}</p>
+              {/each}
+            </div>
+          </details>
+        {/if}
       {:else if stagingSample}
         <div class="style-loading" aria-busy="true" aria-label={t('analysing')}>
-          <span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span>
         </div>
       {/if}
     </section>
@@ -806,9 +809,15 @@
   }
   .file-banner p { flex: 1 1 220px; overflow-wrap: anywhere; }
   .placeholder { position: absolute; inset: 0; display: grid; place-items: center; }
-  .style-loading { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; min-height: 117px; }
+  .style-loading { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; min-height: 117px; }
   .style-loading span { border-radius: 7px; background: var(--field); height: 62px; }
-  .recommended { font-size: .8125rem; font-weight: 450; color: var(--gl-color-text-muted); }
+  .style-info summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; list-style: none; font-size: .8125rem; min-height: 36px; color: var(--gl-color-text-muted); }
+  .style-info summary::-webkit-details-marker { display: none; }
+  .style-info summary:hover { color: var(--gl-color-text-heading); }
+  .style-info[open] svg { transform: rotate(180deg); }
+  @media (pointer: coarse) { .style-info summary { min-height: 44px; } }
+  @media (pointer: coarse) { .style-choice .recommended { min-height: 44px; } }
+  .recommended { display: flex; align-items: center; min-height: 24px; font-size: .8125rem; font-weight: 450; color: var(--gl-color-text-muted); }
   .close-panel { margin-inline-start: 8px; }
   .presets-toggle { gap: 4px; }
   .presets-toggle svg { width: 14px; height: 14px; }

@@ -1,29 +1,31 @@
 <script lang="ts">
+  import { detail, preview } from '../lib/stylePreview.ts'
   import icons from '../lib/icons.svg?no-inline'
   import { t } from '../lib/i18n.ts'
   import type { Candidate, ResultReply } from '../lib/types.ts'
-  interface Props { source: string; result: ResultReply; shown: string | null; onchoose: (id: string) => void }
+  interface Props { onsize: () => void; result: ResultReply; shown: string | null; onchoose: (id: string) => void }
   import { STYLE_ORDER, styleLabel, styleName } from '../lib/copy.ts'
 
-  let { source, result, shown, onchoose }: Props = $props()
+  let { onsize, result, shown, onchoose }: Props = $props()
 
-  // Draw from the same RGBA buffer as the main canvas, including transparent margins.
+  const waiting = $derived(result.candidates.length === 1 && result.candidates[0].id === 'original')
+  const area = $derived(detail(result.candidates))
   function thumb(c: Candidate) {
     return (node: HTMLCanvasElement) => {
-      node.width = c.width
-      node.height = c.height
-      node.getContext('2d')!.putImageData(new ImageData(c.rgba as Uint8ClampedArray<ArrayBuffer>, c.width, c.height), 0, 0)
+      const { data, edge } = preview(c, result.candidates[0], area)
+      node.width = node.height = edge
+      node.getContext('2d')!.putImageData(new ImageData(data, edge, edge), 0, 0)
     }
   }
 </script>
 
 <fieldset class="styles">
   <legend class="sr-only">{t('style')}</legend>
-  <div class="opts">
-    {#each STYLE_ORDER as sid (sid)}
+  <div class="opts" class:waiting>
+    {#each (waiting ? STYLE_ORDER.slice(0, 1) : STYLE_ORDER) as sid (sid)}
       {@const c = result.candidates.find(item => item.id === sid)}
       {@const best = sid === result.recommended}
-      <label class:on={sid === shown} class:direct={sid === 'original' || sid === 'nearest'} class:off={!c}>
+      <label class:on={sid === shown} class:off={!c}>
         <input
           type="radio" name="style" class="sr-only" value={sid} checked={sid === shown} disabled={!c}
           aria-label={styleName(sid, c?.report.route ?? null, best)}
@@ -31,43 +33,45 @@
           onchange={() => { if (shown !== sid) onchoose(sid) }}
         />
         <span class="swatch">
-          {#if c && sid === 'original'}
-            <img class="thumb" class:opaque={!c.report.output.transparent} src={source} alt="" draggable="false" />
-          {:else if c}
-            <canvas class="thumb" class:opaque={!c.report.output.transparent} {@attach thumb(c)} aria-hidden="true"></canvas>
+          {#if c}
+            <canvas class="thumb" {@attach thumb(c)} aria-hidden="true"></canvas>
           {/if}
           {#if sid === shown}<svg viewBox="-5 -5 34 34" class="selected" aria-hidden="true"><use href="{icons}#check" width="24" height="24" /></svg>{/if}
-          {#if best && sid !== shown}
-            <svg viewBox="-6 -6 36 36" class="best" aria-hidden="true"><title>{t('recommended')}</title><use href="{icons}#star" width="24" height="24" /></svg>
+          {#if best}
+            <svg viewBox="-6 -6 36 36" class="best" aria-hidden="true"><use href="{icons}#star" width="24" height="24" /></svg>
           {/if}
         </span>
         <span class="name">{styleLabel(sid)}</span>
       </label>
     {/each}
+    {#if waiting}
+      <button class="text-action" onclick={onsize}>{t('chooseSize')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-right" /></svg></button>
+    {/if}
   </div>
 </fieldset>
 
 <style>
   fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-  .opts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 10px; }
-  label { grid-column: span 2; }
-  label.direct { grid-column: span 3; flex-direction: row; min-height: 44px; }
-  .direct .swatch { flex: none; width: 42px; height: 38px; }
+  .opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 8px; }
+  label { width: calc((100% - 32px) / 5); min-width: 44px; }
   .off { opacity: .48; cursor: default; }
-  .name { overflow-wrap: anywhere; line-height: 1.25; }
-  @container (max-width: 15rem) {
-    label.direct { flex-direction: column; }
-    .name { text-align: center; }
+  .name { text-align: center; line-height: 1.25; hyphens: auto; overflow-wrap: anywhere; }
+  .opts:not(:lang(en), :lang(zh), :lang(ko)) label { width: calc((100% - 16px) / 3); }
+  @container (max-width: 18.75rem) {
+    label { width: calc((100% - 16px) / 3); }
   }
   label { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .swatch { display: block; position: relative; width: 100%; height: 62px; background: var(--seg-track); border-radius: 7px; }
-  .thumb { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; padding: 4px; border-radius: inherit; }
-  .opaque { object-fit: cover; padding: 0; }
-  .name { font-size: .8125rem; color: var(--gl-color-text-muted); font-weight: 520; }
+  .swatch { display: block; position: relative; width: 100%; height: 56px; background: var(--seg-track); border-radius: 7px; }
+  .thumb { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; border-radius: inherit; }
+  .name { font-size: .8125rem; color: var(--gl-color-text-muted); font-weight: 560; }
+  .opts.waiting { align-items: center; justify-content: space-between; }
+  .opts.waiting label { flex: 1; width: auto; flex-direction: row; gap: 12px; min-height: 44px; }
+  .waiting .swatch { flex: none; width: 44px; height: 44px; }
+  .waiting button { min-height: 44px; max-width: 52%; }
   .on .swatch { outline: 2px solid var(--ring); outline-offset: 2px; }
-  .on .name { color: var(--ring); font-weight: 620; }
+  .on .name { color: var(--ring); }
   .best {
-    position: absolute; bottom: 4px; right: 4px; width: 18px; height: 18px; border-radius: 50%;
+    position: absolute; top: 2px; left: 2px; width: 16px; height: 18px; border-radius: 50%;
     background: var(--seg-track); color: var(--ring); fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
   }
   .selected {

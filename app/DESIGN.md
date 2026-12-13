@@ -158,11 +158,11 @@ Pixilate opens directly on Lighthouse, an editable example. Choose another examp
 
 ## Colors
 
-Dark is the default. Choose light with the theme button. The app remembers the choice when storage is available. Unsuffixed tokens describe dark mode. Each `-light` partner replaces the same role. In [app.css](src/app.css), `text`, `text-heading`, `text-muted`, `primary` and `on-primary` take the `--gl-color-` prefix. Borders use `--gl-`. All other colour keys take `--`.
+Dark is the default. Choose light with the theme button. The app remembers the choice when storage is available. Unsuffixed tokens describe dark mode. Each `-light` partner replaces the same role. In [app.css](src/app.css), `text`, `text-heading`, `text-muted`, `primary` and `on-primary` take the `--gl-color-` prefix. Borders use `--gl-`. All other color keys take `--`.
 
 Use charcoal for the dotted stage and a lighter solid surface for the header and inspector. Light mode pairs a cool grey stage with white panels. Mint becomes deep green. Give the main action a solid fill, selected presets and dock buttons a tint, and selected segments a raised neutral fill.
 
-**Keyboard focus.** Keep focus distinct from selection. Use the theme ring (3px with a 2px offset), tightening it inside segments (2px with a 1px offset). Honour system highlights in forced colours.
+**Keyboard focus.** Keep focus distinct from selection. Use the theme ring (3px with a 2px offset), tightening it inside segments (2px with a 1px offset). Honor system highlights in forced colors.
 
 ## Typography
 
@@ -172,7 +172,7 @@ Use the system sans serif for controls and copy. Reserve system monospace for ha
 
 - **Header.** Centre the document name and Details between the file actions. On narrow screens, move help, language and theme into the document menu, shorten the actions to Open and Save, and show final dimensions under Save.
 - **Right inspector.** At widths of at least 860px and heights of at least 560px, use 25vw bounded by 320–368px. Stack the four sections above the output dimensions and Reset edits. Tighten spacing as height falls and allow scrolling. The header toggle gives the canvas the inspector’s width over 200ms. Keep drafts mounted and hidden controls inert. Skip the transition for reduced motion. In short landscape (at least 560px wide, at most 559px tall, aspect ratio at least 3:2), use 40vw bounded by 270–326px.
-- **Bottom dock.** Elsewhere, give Size, Style, Colours and Tools an equal share of the width, allowing a longer translated label to take extra space. Open one scrollable section above them. Done collapses it and returns focus. Start with Style open at heights of 700px or more. Show Details as a sheet in this layout and a centred dialog in the side layout. Respect safe areas and bring focused fields above the keyboard.
+- **Bottom dock.** Elsewhere, give Size, Style, Colors and Tools an equal share of the width, allowing a longer translated label to take extra space. Open one scrollable section above them. Done collapses it and returns focus. Start with Style open at heights of 700px or more. Show Details as a sheet in this layout and a centered dialog in the side layout. Respect safe areas and bring focused fields above the keyboard.
 - **Tight spaces.** At 18rem wide or less, move the document menu to a second row and use two columns for dock buttons and presets. As the stage shrinks, drop the toolbar frames, then hide the bars during numeric entry if the stage is 220px tall or less.
 
 ## Elevation & Depth
@@ -187,11 +187,11 @@ Keep artwork corners square. Repeat stage dots every 20px and the transparency c
 
 GlassKit supplies the fields, badges, segments, switches, dock and dialogs. Use solid surfaces and enlarge touch targets (44px) for coarse pointers.
 
-- **File actions.** Emphasise Open image on examples. Move the accent to Save PNG when a user image is ready. Keep Save unavailable until the result matches the settings. Save at 1× by default. The arrow opens enlargement options and final dimensions. Keep Save PNG beside Copy inside this menu. Offer Copy and Share where supported.
+- **File actions.** Keep Open image neutral. Apply the primary color to Save PNG whenever an export is ready. Keep Save unavailable until the result matches the settings. Save at 1× by default. The arrow opens enlargement options and final dimensions. Keep Save PNG beside Copy inside this menu. Offer Copy and Share where supported.
 - **Preview.** Show the Lighthouse thumbnail while the example loads. Before, Split and After share one frame. Hold to peek at the source. Keep the converted canvas unchanged in Split and clip the checker-backed original above it. Click or tap the image to position the divider, drag the line or use the arrow keys. Keep status text with the top controls and allow two rows on very narrow screens. Fit centres the entire image with an 8px inset in compact spaces and 12px on larger canvases. It may use a fractional scale. Wheel zoom follows the pointer. Pinches scale continuously around the midpoint. Drag with one finger or any of the three mouse buttons to pan. Outside Split, double-tap to zoom in or return to Fit. Zoom buttons use whole steps and the readout returns to 1×.
 - **Output size.** Link Width and Height by default. Show presets in three columns when space permits and errors below the fields. Reveal Fit, Fill and Stretch for a shape mismatch. Expand the pixel grid row to correct the source grid manually.
-- **Style.** Show Original and Nearest Neighbor together above Faithful, Clean and Smooth. Preserve this order for shortcuts 1–5. Keep separate controls for identical results. Until a size is chosen, only Original is available. Mark the selection with a ring and check. After a manual choice, mark the recommendation with a star and offer Use recommended.
-- **Colours.** Start on Auto. Offer limits of 4, 8, 16, 32 or 64. Pair the actual count with a read-only strip of up to 16 swatches when available.
+- **Style.** Show matching tiles for Original, Nearest, Faithful, Clean and Smooth. Preserve this order for shortcuts 1–5. Keep separate controls for identical results. When a size is required, show Original beside Choose a size and omit unavailable previews. Mark the selection with a ring and check. Keep a star on the recommendation. Offer Use recommended after manual selection. Magnify the same detail across tiles and put explanations in a full-width disclosure.
+- **Colors.** Start on Auto. Offer limits of 4, 8, 16, 32 or 64. Pair the actual count with a read-only strip of up to 16 swatches when available.
 - **Tools.** Right-align the Remove background and Crop to subject switches. Both start off. Cropping requires transparency or background removal.
 
 ## Do's and Don'ts

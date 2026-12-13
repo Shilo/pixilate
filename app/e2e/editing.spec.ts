@@ -237,17 +237,31 @@ test('animated input uses the same still for comparison and conversion', async (
 
 async function showStyles(page: Page) {
   if (!await page.locator('.styles').isVisible()) await page.getByRole('button', { name: 'Style', exact: true }).click()
-  await expect(page.locator('.styles .name')).toHaveText(['Original', 'Nearest Neighbor', 'Faithful', 'Clean', 'Smooth'])
+  await expect(page.locator('.styles .name')).toHaveText(['Original', 'Nearest', 'Faithful', 'Clean', 'Smooth'])
 }
 
 test('five styles remain selectable for identical outputs and save the selected pixels', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('#save')).toBeEnabled()
   await showStyles(page)
+  const tiles = page.locator('.styles .swatch')
+  await expect(tiles.locator('canvas')).toHaveCount(5)
+  const sizes = await tiles.evaluateAll(nodes => nodes.map(n => [n.clientWidth, n.clientHeight]))
+  expect(sizes.every(([w, h]) => w === sizes[0][0] && h === sizes[0][1])).toBe(true)
+  await expect(page.locator('.styles .on .best')).toBeVisible()
+  const summary = page.locator('.style-info summary')
+  await expect(page.locator('.export-bar')).toHaveClass(/primary/)
+  await expect(page.locator('header .open')).not.toHaveClass(/primary/)
+  await expect(summary).toContainText('Faithful · Notes')
+  await expect(page.locator('.style-info .notes')).toBeHidden()
+  await summary.click()
+  await expect(page.locator('.style-info .notes')).toContainText("Keeps the picture's own pixels")
   const original = page.locator('.styles input[value=original]')
   const best = page.getByRole('radio', { name: /^Faithful, best match/ })
   await original.locator('..').click()
   await expect(original).toBeChecked()
+  await expect(page.locator('.style-info .notes')).toContainText('Original size')
+  await summary.click()
   await expect(best).not.toBeChecked()
   await expect(page.locator('#save')).toHaveAccessibleName(/576\s*×\s*384/)
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
@@ -271,7 +285,8 @@ test('five styles remain selectable for identical outputs and save the selected 
 
 test('direct styles bypass a manual grid without clearing it or changing the recommendation', async ({ page }) => {
   const { width } = await openRaster(page)
-  await showStyles(page)
+  if (!await page.locator('.styles').isVisible()) await page.getByRole('button', { name: 'Style', exact: true }).click()
+  await expect(page.locator('.styles .name')).toHaveText(['Original'])
   await page.locator('.styles input[value=original]').locator('..').click()
   expect(await savePng(page, 64, 64)).toContain('-original-')
   if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click()

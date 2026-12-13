@@ -79,7 +79,7 @@
         <img src="{import.meta.env.BASE_URL}brand/inline{dark ? '' : '-light'}.svg" alt={T.app} />
       </picture>
     </h1>
-    <button class={['open', { primary: !!sample || !name }]} title={t('openImage')} aria-label={t('openImage')} onclick={onpick}>
+    <button class="open" title={t('openImage')} aria-label={t('openImage')} onclick={onpick}>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#folder-open" /></svg>
       <span>{t('openImage')}</span><span class="brief">{t('open')}</span>
     </button>
@@ -166,7 +166,6 @@
   }
   .open { padding: 0 15px; font-weight: 600; flex: none; background: var(--button-bg); }
   .open .icon, .info .icon { width: 18px; height: 18px; }
-  .open.primary { background: var(--gl-color-primary); color: var(--gl-color-on-primary); }
   .document { min-width: 0; }
   .filename { min-width: 0; gap: 7px; }
   .example { color: var(--gl-color-text-muted); font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -202,7 +201,6 @@
   .guide-body a { min-height: 44px; gap: 6px; }
   @media (hover: hover) {
     .open:hover, .filename:hover, .samples button:hover { background: var(--hover); }
-    .open.primary:hover { background: var(--primary-hover); }
   }
   @media (any-pointer: coarse) {
     .open, .filename { min-height: 44px; }

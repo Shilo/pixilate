@@ -40,8 +40,8 @@ describe('every engine string maps to copy', () => {
   })
   test('only the bare "approximate" warning is hidden; non-integer ratio shows', () => {
     expect(C.warningSentence('approximate')).toBeNull()
-    expect(C.warningLine(['approximate', 'non-integer ratio, approximate'])).toMatch(/divide/)
-    expect(C.warningLine(['approximate'])).toBeNull()
+    expect(C.warningSentences(['approximate', 'non-integer ratio, approximate', 'non-strict browser decode', 'non-strict browser decode'])).toEqual([en.warnRatio, en.warnCompat])
+    expect(C.warningSentences(['approximate'])).toEqual([])
   })
 })
 
@@ -77,8 +77,11 @@ test('UI strings never use the banned words', () => {
   for (const s of strings) for (const b of C.BANNED) expect(s.toLowerCase(), `"${s}" uses "${b}"`).not.toMatch(new RegExp(`\\b${b}`))
 })
 
-test('British spelling and thin-spaced dimensions', () => {
-  expect(en.colours).toBe('Colours')
+test('American spelling and thin-spaced dimensions', () => {
+  expect(en.colours).toBe('Colors')
+  for (const value of Object.values(en)) {
+    expect(JSON.stringify(value)).not.toMatch(/colour|analysing|neighbour/i)
+  }
   expect(C.dims(32, 16)).toBe('32 × 16')
   expect(C.srDims(32, 16)).toBe('32 by 16')
 })

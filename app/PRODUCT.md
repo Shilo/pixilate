@@ -16,7 +16,7 @@ Open an image, choose or confirm its dimensions, inspect a recommended result an
 
 ## Capabilities and constraints
 
-The browser runs the conversion locally through a worker using the shared engine. No upload, generative processing or account is required. Grid detection can be uncertain. Explain the evidence and let the user choose. Keep all five styles visible, including identical results. Original and Nearest Neighbor give people a consistent comparison against the processed styles without discarding grid or tool settings. Background removal, cropping, colour limits and manual grid correction are opt-in. Preserve the engine bytes and the separate recipe.
+The browser runs the conversion locally through a worker using the shared engine. No upload, generative processing or account is required. Grid detection can be uncertain. Explain the evidence and let the user choose. Show Original and a size action while waiting for a target. Once converted, keep all five styles visible, including identical results. Original and Nearest give people a consistent comparison against the processed styles without discarding grid or tool settings. Background removal, cropping, color limits and manual grid correction are opt-in. Preserve the engine bytes and the separate recipe.
 
 ## Product principles
 

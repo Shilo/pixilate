@@ -133,3 +133,23 @@ test('rich drops use the image inside a link and embedded pixels stay local', as
   expect(await savedSize(page)).toEqual([36, 34])
   expect(requests).toEqual([media])
 })
+
+test('dragging a selection inside the editor never advertises an image import', async ({ page }) => {
+  const selection = page.locator('header h1')
+  await selection.evaluate(el => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.setData('text/plain', 'Pixilate')
+    const drag = (type: string) => new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer })
+    el.dispatchEvent(drag('dragstart'))
+    document.body.dispatchEvent(drag('dragenter'))
+    document.body.dispatchEvent(drag('dragover'))
+  })
+  await expect(page.locator('.drop')).toHaveCount(0)
+  await page.dispatchEvent('body', 'dragend')
+  await page.evaluate(() => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File(['test'], 'photo.png', { type: 'image/png' }))
+    document.body.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }))
+  })
+  await expect(page.locator('.drop')).toBeVisible()
+})
