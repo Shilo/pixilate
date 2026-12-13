@@ -7,6 +7,8 @@ import { dist2 as d2, srgbToOklab, toe, toeL } from './color.ts'
 
 const NB8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
 const ACCENT_L = 0.1125 // D58, D63: toe-L contrast of a protected 1-px accent against each 4-neighbour
+const ORPHAN_AGREE = 5, ORPHAN_NEAR = 0.15 // D91: a mixed grid-cell orphan goes when this many neighbours share one colour, or within this ΔE of them
+const TIDY_TAU = 0.08, TIDY_COH = 2, TIDY_HUE = 2, TIDY_FRAG = 10, TIDY_VALLEY = 0.25, TIDY_AREA = 100 // D92: Clean palette on grid cells (see tidyPalette)
 const SPECK_AREA = 0.005, SPECK_DE = 0.09 // background-speck rule: share of opaque cells, ΔE to a bg color
 
 /** Squared distance from point P[p..] to segment A[a..]-B[b..] in OKLab. */
@@ -232,11 +234,133 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
 }
 
 /**
+ * tidyPalette(indexed, cells?) -> Indexed + `merged` (colours folded away) and `recoloured` (cells changed).
+ * D92, the Clean palette on grid cells: a sprinkled near-duplicate shade takes the larger colour it
+ * resembles. Nothing folds unless the drawing holds at least TIDY_AREA opaque cells per palette colour in use:
+ * below that every colour has too few cells to tell a scattered shade from drawn texture (small sprites).
+ * Colour i folds into colour j when all of these hold:
+ *  - j covers at least as many cells (ties: the lower index is the larger);
+ *  - i is sprinkled: its cells average fewer than TIDY_COH 8-neighbours of their own colour, and it lies in at
+ *    least TIDY_FRAG 8-connected pieces (a small detail drawn in one or a few pieces is not noise);
+ *  - i, and every colour already folded into i, lies within TIDY_TAU of j. The distance is toe-OKLab with the
+ *    a and b differences times TIDY_HUE, so a lightness step folds before a hue step of the same size;
+ *  - with `cells`: fewer than half of i's cells are pure (exact cells are the art itself), and the sampled
+ *    cell colours of i and j form a continuum (see `continuum` below).
+ * The closest pair goes first (ties: lowest i, then lowest j) and the counts follow each fold. j keeps its own
+ * colour: no entry is averaged and no cell moves further than TIDY_TAU. Colours in solid areas or lines,
+ * distinct hues, contrasting accents and two colours with a gap between them stay.
+ */
+export function tidyPalette(indexed: Indexed, cells: { lab: Float32Array; dominance?: Float32Array; pure?: Uint8Array } | null = null, { tau = TIDY_TAU, coh = TIDY_COH, hue = TIDY_HUE, frag = TIDY_FRAG, valley = TIDY_VALLEY, area = TIDY_AREA, dom = 0.6 }: { tau?: number; coh?: number; hue?: number; frag?: number; valley?: number; area?: number; dom?: number } = {}) {
+  const { w, h, index, palette, rgb } = indexed, n = w * h, K = palette.length / 3, P = toe(palette)
+  const N = new Float64Array(K), Np = new Float64Array(K), A = new Float64Array(K * K) // A[i * K + j]: ordered 8-neighbour pairs (cell of i, neighbour of j)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = index[y * w + x]
+    if (v < 0) continue
+    N[v]++
+    if (cells?.pure?.[y * w + x]) Np[v]++
+    for (const [dx, dy] of NB8) {
+      const nx = x + dx, ny = y + dy
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+      const u = index[ny * w + nx]
+      if (u >= 0) A[v * K + u]++
+    }
+  }
+  let opaque = 0, inUse = 0
+  for (let q = 0; q < K; q++) if (N[q]) { opaque += N[q]; inUse++ }
+  if (opaque < area * inUse) return { ...indexed, merged: 0, recoloured: 0 }
+  const dd = (i: number, j: number) => { const dL = P[i * 3] - P[j * 3], da = hue * (P[i * 3 + 1] - P[j * 3 + 1]), db = hue * (P[i * 3 + 2] - P[j * 3 + 2]); return dL * dL + da * da + db * db }
+  const into = Int32Array.from({ length: K }, (_, q) => q), members: number[][] = Array.from({ length: K }, (_, q) => [q])
+  // F[q]: 8-connected pieces of colour q (with everything folded into it); all colours, or only `only`
+  const F = new Int32Array(K), seen = new Uint8Array(n), stack = new Int32Array(n)
+  const pieces = (only: number) => {
+    seen.fill(0)
+    if (only < 0) F.fill(0); else F[only] = 0
+    for (let s0 = 0; s0 < n; s0++) {
+      if (seen[s0] || index[s0] < 0) continue
+      const v = into[index[s0]]
+      if (only >= 0 && v !== only) continue
+      F[v]++
+      let top = 0
+      stack[top++] = s0; seen[s0] = 1
+      while (top) {
+        const p = stack[--top], x = p % w, y = (p - x) / w
+        for (const [dx, dy] of NB8) {
+          const nx = x + dx, ny = y + dy, q = ny * w + nx
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[q] || index[q] < 0 || into[index[q]] !== v) continue
+          seen[q] = 1; stack[top++] = q
+        }
+      }
+    }
+  }
+  pieces(-1)
+  // Continuum test on the sampled cell colours: along the axis from j's colour (t = 0) to i's (t = 1), the
+  // cells of both in the valley [1/3, 2/3) against those around i [2/3, 4/3). Two drawn colours leave a
+  // valley; one noisy colour cut in two does not. Mixed cells (dominance < dom) straddle an edge and are skipped.
+  const C = cells && valley > 0 ? toe(cells.lab) : null, refused = new Set<number>()
+  const continuum = (i: number, j: number) => {
+    if (!C) return true
+    const u = [P[i * 3] - P[j * 3], hue * (P[i * 3 + 1] - P[j * 3 + 1]), hue * (P[i * 3 + 2] - P[j * 3 + 2])], uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2]
+    let V = 0, O = 0
+    for (let p = 0; p < n; p++) {
+      const v = index[p]
+      if (v < 0 || (into[v] !== i && into[v] !== j) || (cells!.dominance && cells!.dominance[p] < dom)) continue
+      const t = ((C[p * 3] - P[j * 3]) * u[0] + hue * (C[p * 3 + 1] - P[j * 3 + 1]) * u[1] + hue * (C[p * 3 + 2] - P[j * 3 + 2]) * u[2]) / uu
+      if (t >= 1 / 3 && t < 2 / 3) V++
+      else if (t >= 2 / 3 && t < 4 / 3) O++
+    }
+    return V >= valley * O
+  }
+  let merged = 0
+  for (;;) {
+    let bi = -1, bj = -1, bd = tau * tau
+    for (let i = 0; i < K; i++) {
+      if (into[i] !== i || !N[i] || A[i * K + i] >= coh * N[i] || F[i] < frag || 2 * Np[i] >= N[i]) continue
+      for (let j = 0; j < K; j++) {
+        if (j === i || into[j] !== j || N[j] < N[i] || (N[j] === N[i] && j > i)) continue
+        const d = dd(i, j)
+        if (d >= bd || refused.has(i * K + j) || members[i].some((m) => dd(m, j) >= tau * tau)) continue
+        bd = d; bi = i; bj = j
+      }
+    }
+    if (bi < 0) break
+    if (!continuum(bi, bj)) { refused.add(bi * K + bj); continue }
+    A[bj * K + bj] += A[bi * K + bi] + A[bi * K + bj] + A[bj * K + bi]
+    for (let q = 0; q < K; q++) {
+      if (q === bi || q === bj) continue
+      A[bj * K + q] += A[bi * K + q]; A[q * K + bj] += A[q * K + bi]
+    }
+    N[bj] += N[bi]; N[bi] = 0; Np[bj] += Np[bi]
+    for (const m of members[bi]) into[m] = bj
+    members[bj].push(...members[bi]); merged++
+    pieces(bj)
+    for (let q = 0; q < K; q++) { refused.delete(bj * K + q); refused.delete(q * K + bj) }
+  }
+  if (!merged) return { ...indexed, merged: 0, recoloured: 0 }
+  const slot = new Int32Array(K).fill(-1)
+  let k = 0
+  for (let q = 0; q < K; q++) if (into[q] === q) slot[q] = k++
+  const pal = new Float32Array(k * 3), bytes = new Uint8Array(k * 3), out = new Int16Array(n)
+  for (let q = 0; q < K; q++) if (slot[q] >= 0) for (let a = 0; a < 3; a++) { pal[slot[q] * 3 + a] = palette[q * 3 + a]; bytes[slot[q] * 3 + a] = rgb[q * 3 + a] }
+  let recoloured = 0
+  for (let p = 0; p < n; p++) {
+    const v = index[p]
+    if (v < 0) { out[p] = v; continue }
+    if (into[v] !== v) recoloured++
+    out[p] = slot[into[v]]
+  }
+  return { ...indexed, index: out, palette: pal, rgb: bytes, merged, recoloured }
+}
+
+/**
  * cleanup(indexed, cells, { pixelPerfect = true }) -> Indexed + `changed` (cells changed per rule:
  * orphan, rareLone, pinhole, island, pixelPerfect).
  * 1. orphans (no same-index 8-neighbor) -> opaque-neighbor mode only if dominance < 0.6 or
- *    ΔE(pixel, mode) < 0.08; never inside a 3x3 checker dither. Then lone 4-connected pixels of a
- *    color used ≤ 2 times with dominance < 0.5.
+ *    ΔE(pixel, mode) < 0.08. With `lattice` (cells sampled on a detected grid, D91) instead: dominance
+ *    < 0.6 and either ORPHAN_AGREE neighbours hold the mode or ΔE < ORPHAN_NEAR (a mixed cell in a calm
+ *    spot or close to its surroundings), or ΔE < 0.08 with all 8 neighbours one colour (a near-shade dot
+ *    in a flat field); full cells and contrasting cells in busy texture are drawn details.
+ *    Never inside a 3x3 checker dither. Then lone
+ *    4-connected pixels of a color used ≤ 2 times with dominance < 0.5.
  * 2. alpha pinholes enclosed by one index unless confirmed by the native grid; opaque islands with dominance < 0.6.
  * No pass changes a dither cell or a pure cell (`cells.pure`: every inset pixel identical).
  * 3. pixel-perfect: L-corner middle pixel on a 1 px stroke -> mode of its non-stroke neighbors,
@@ -244,7 +368,7 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
  *    of 8-adjacent candidates only the lowest raster.
  */
 export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pure?: Uint8Array },
-  { pixelPerfect = true, native, continuous }: { pixelPerfect?: boolean; native?: Indexed; continuous?: 'poster' | 'shading' | 'sprite' } = {}) {
+  { pixelPerfect = true, native, continuous, lattice = false }: { pixelPerfect?: boolean; native?: Indexed; continuous?: 'poster' | 'shading' | 'sprite'; lattice?: boolean } = {}) {
   const { w, h, palette } = indexed, n = w * h, dom = cells.dominance!, P = toe(palette)
   const prot = ditherMask(indexed.index, w, h)
   if (cells.pure) for (let p = 0; p < n; p++) prot[p] |= cells.pure[p] // exact cells are content, not noise
@@ -300,9 +424,15 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
       if (m === 0) continue // island: alpha step
       if (m === 8 && accent(old, x, y, v)) continue
       const md = shade(v, m)
-      const limit = continuous === 'sprite' ? 0.18 : 0.08
-      const close = d2(P, v * 3, P, md * 3) < limit * limit
-      if (close || (continuous ? continuous === 'poster' : dom[p] < 0.6)) cur[p] = md
+      if (continuous) {
+        const limit = continuous === 'sprite' ? 0.18 : 0.08
+        if (continuous === 'poster' || d2(P, v * 3, P, md * 3) < limit * limit) cur[p] = md
+      } else if (lattice) {
+        let agree = 0
+        for (let i = 0; i < m; i++) if (vals[i] === md) agree++
+        const de2 = d2(P, v * 3, P, md * 3)
+        if ((dom[p] < 0.6 && (agree >= ORPHAN_AGREE || de2 < ORPHAN_NEAR * ORPHAN_NEAR)) || (agree === 8 && de2 < 0.08 * 0.08)) cur[p] = md
+      } else if (dom[p] < 0.6 || d2(P, v * 3, P, md * 3) < 0.08 * 0.08) cur[p] = md
     }
   }
   changed.orphan = diff(old, cur)
