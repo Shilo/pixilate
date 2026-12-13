@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { registerHooks } from 'node:module'
-const revision = '887e3e3'
+const revision = process.env.PIXILATE_REFERENCE ?? '887e3e3' // any revision that has prototype/src/lib/core
 const hook = registerHooks({
   resolve(name, context, next) {
     const result = next(name, context)
