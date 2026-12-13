@@ -264,7 +264,7 @@
   function key(e: KeyboardEvent) {
     if (e.target !== el || e.ctrlKey || e.metaKey || e.altKey || !candidate) return
     const k = e.key
-    if (k >= '1' && k <= '4') onstyle(+k - 1)
+    if (k >= '1' && k <= '5') onstyle(+k - 1)
     else if (k === ' ') { e.preventDefault(); if (!e.repeat) { peeking = true; onpeek(true) } }
     else if (k === 'b' || k === 'B') ontoggle()
     else if (k === 'g' || k === 'G') ongrid()

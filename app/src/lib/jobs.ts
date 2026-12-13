@@ -4,13 +4,19 @@ interface ErrorDetails { code?: string; message?: string }
 // Worker job handler (spec §9), pure enough to run in Node tests: decode once, cache, analyse, convert,
 // export. The engine is imported in place from the prototype ($engine); nothing here changes pixels.
 import { decodeImage, encodePng, sniffFormat } from '$engine/decode.ts'
-import { analyze, canonicalHash, convertCandidates, PixilateError } from '$engine/core/pipeline.ts'
+import { analyze, canonicalHash, editorCandidates, originalStyle, PixilateError } from '$engine/core/pipeline.ts'
 import { upscale } from './geometry.ts'
 
 function decodeCode(e: ErrorDetails | null, u8: Uint8Array) {
   if (/Image too large/.test((e as ErrorDetails)?.message!)) return 'decode-too-large'
   const f = sniffFormat(u8) // magic bytes only: a renamed text file is 'other', not the MIME hint
   return f === 'png' || f === 'jpeg' ? 'decode-damaged' : 'decode-unsupported'
+}
+
+async function pack({ id, image, report }: ReturnType<typeof originalStyle>): Promise<Candidate> {
+  const png = encodePng(image).slice()
+  const hash = globalThis.crypto?.subtle ? await canonicalHash(image) : null
+  return { id, width: image.width, height: image.height, rgba: image.data, png, hash, report }
 }
 
 /** One handler per worker; it keeps the decoded image between messages. post(msg, transfer?) replies. */
@@ -32,22 +38,26 @@ export function createJobs() {
         let hasAlpha = false
         for (let p = 3; p < d.length && !hasAlpha; p += 4) hasAlpha = d[p] < 255
         const a = analyze(img, {}, u8)
+        const original = await pack(originalStyle(img, meta))
         // An animated <img> would compare unrelated frames. Only these inputs need a still.
         const still = meta.warnings.some(w => w.startsWith('animated '))
-          ? new Blob([encodePng(img).slice()], { type: 'image/png' }) : undefined
-        return post({ type: 'analysis', jobId, still, width: img.width, height: img.height, format: meta.format, decode: meta.decode, warnings: meta.warnings, hasAlpha, ...a })
+          ? new Blob([original.png], { type: 'image/png' }) : undefined
+        return post({ type: 'analysis', jobId, still, width: img.width, height: img.height, format: meta.format, decode: meta.decode, warnings: meta.warnings, hasAlpha, original, ...a }, [original.rgba.buffer, original.png.buffer])
       }
       if (type === 'convert') {
         if (!ready) throw Object.assign(new Error('no image open'), { code: 'invalid-input' })
         const { u8, img, meta } = await ready
-        const res = convertCandidates(img, { ...msg.opts, ...meta }, u8)
+        const res = editorCandidates(img, { ...msg.opts, ...meta }, u8)
         const candidates: Candidate[] = [], transfer: Transferable[] = []
-        for (const { id, image, report } of res.candidates) {
-          const png = encodePng(image).slice() // own buffer, exact length
-          // the hash needs crypto.subtle, which plain-HTTP pages (a phone on the LAN) lack: then null, shown as unavailable
-          const hash = globalThis.crypto?.subtle ? await canonicalHash(image) : null
-          candidates.push({ id, width: image.width, height: image.height, rgba: image.data, png, hash, report })
-          transfer.push(image.data.buffer, png.buffer)
+        for (const style of res.candidates) {
+          const shared = candidates.find(c => c.rgba === style.image.data)
+          if (shared) {
+            candidates.push({ ...shared, id: style.id, report: style.report })
+            continue
+          }
+          const c = await pack(style)
+          candidates.push(c)
+          transfer.push(c.rgba.buffer, c.png.buffer)
         }
         return post({ type: 'result', jobId, candidates, recommended: res.recommended, recommendation: res.recommendation, alias: res.alias, analysis: res.analysis, failed: res.failed }, transfer)
       }

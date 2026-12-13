@@ -25,7 +25,7 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.5', constants: 36 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.6', constants: 36 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/1' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -611,6 +611,14 @@ function run(A: Analysis, o: NormalizedOptions) {
 const isNoop = (img: Image, o: NormalizedOptions, perCandidate = false) => o.targetW === img.width && o.targetH === img.height && !o.trim && !o.background &&
   o.colors === 'auto' && !o.palette && !o.manualPeriod && (perCandidate || (!o.cleanup && o.route === 'auto'))
 
+/** The unchanged decoded source is independent of the 1024 px conversion target limit. */
+export function originalStyle(img: Image, meta: Options = {}): Candidate {
+  checkImage(img)
+  const { format, decode, strict, orientation, warnings } = meta
+  const o = normalize({ format, decode, strict, orientation, warnings }, false)
+  return { id: 'original', ...identity(img, { ...o, targetW: img.width, targetH: img.height }) }
+}
+
 function identity(img: Image, o: NormalizedOptions) {
   return directResult(img, o, { width: img.width, height: img.height, data: new Uint8ClampedArray(canonicalize(img).data) })
 }
@@ -797,6 +805,18 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
  * the grid output is noisy (noise orphans >= 4 % of opaque pixels) and agreement >= 90 % (D55); else grid.
  */
 export function convertCandidates(img: Image, opts: Options = {}, bytes: Uint8Array | null = null) {
+  return buildCandidates(img, opts, bytes)
+}
+
+/** Keep the editor's style identities and reports, sharing identical pixel buffers.
+ * Original is cached separately at open time. Only normal candidates vote on the recommendation. */
+export function editorCandidates(img: Image, opts: Options, bytes: Uint8Array | null = null) {
+  const styles: Candidate[] = []
+  const result = buildCandidates(img, opts, bytes, styles)
+  return { ...result, candidates: styles }
+}
+
+function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, styles?: Candidate[]) {
   checkImage(img)
   const o = normalize(opts), A = analysis(img, o, bytes), cls = A.grid.class
   const specs: [string, Pick<NormalizedOptions, "route" | "cleanup"> | null][] = []
@@ -832,6 +852,11 @@ export function convertCandidates(img: Image, opts: Options = {}, bytes: Uint8Ar
       continue
     }
     const dup = candidates.find((c) => sameImage(c.image, r.image))
+    if (styles) {
+      const style: Candidate = { id, ...r }
+      if (dup) style.image = dup.image
+      styles.push(style)
+    }
     if (dup) { alias[id] = dup.id; continue }
     alias[id] = id
     candidates.push({ id, ...r })
@@ -842,7 +867,18 @@ export function convertCandidates(img: Image, opts: Options = {}, bytes: Uint8Ar
     : recommend(A, cls, candidates, alias, specs[0][0] === 'original', !!o.manualPeriod)
   if (o.manualPeriod && (cls === 'none' || cls === 'weak') && rule.rule !== 'identity' && rule.rule !== 'grid-failed') // D66
     rule = { id: rule.id, rule: 'manual-grid', evidence: `recommended ${rule.id}: your pixel grid (${A.grid.x.count}×${A.grid.y.count})` }
-  const id = alias[rule.id] ?? candidates[0].id
+  if (styles) {
+    if (!alias.nearest) {
+      const direct = nearest(A.img, { ...o, trim: false, trimBasis: 'pixels', background: false,
+        colors: 'auto', palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' })
+      const dup = candidates.find(c => sameImage(c.image, direct.image))
+      styles.push({ id: 'nearest', ...direct, image: dup?.image ?? direct.image })
+    }
+    // With no detected grid, Faithful uses the engine's uncleaned raster fallback.
+    const smooth = styles.find(c => c.id === 'smooth')
+    if (cls === 'none' && smooth) styles.push({ ...smooth, id: 'grid' })
+  }
+  const id = styles && alias[rule.id] ? rule.id : alias[rule.id] ?? candidates[0].id
   const rec = id === rule.id ? rule : { ...rule, id, evidence: `${rule.evidence} (identical output: ${id})` }
   const { cuts, ...grid } = gridReport(A.grid, A.grid, [0, 0])
   return { candidates, recommended: id, recommendation: rec, alias, analysis: { grid, generator: generatorReport(A.gen), suggestedSize: suggestedSizeOf(A.grid) }, failed }

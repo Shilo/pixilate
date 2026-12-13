@@ -1,12 +1,10 @@
 <script lang="ts">
   import { t } from '../lib/i18n.ts'
   import type { Candidate, ResultReply } from '../lib/types.ts'
-  interface Props { result: ResultReply; shown: string | null; onchoose: (id: string) => void }
+  interface Props { source: string; result: ResultReply; shown: string | null; onchoose: (id: string) => void }
   import { STYLE_ORDER, styleLabel, styleName } from '../lib/copy.ts'
-  import { styleIdOf } from '../lib/opts.ts'
 
-  let { result, shown, onchoose }: Props = $props()
-  const list = $derived(STYLE_ORDER.map((id) => result.candidates.find((c) => c.id === id)).filter((c): c is Candidate => !!c))
+  let { source, result, shown, onchoose }: Props = $props()
 
   // Draw from the same RGBA buffer as the main canvas, including transparent margins.
   function thumb(c: Candidate) {
@@ -20,20 +18,25 @@
 
 <fieldset class="styles">
   <legend class="sr-only">{t('style')}</legend>
-  <div class="opts" class:four={list.length === 4}>
-    {#each list as c (c.id)}
-      {@const best = c.id === result.recommended}
-      {@const sid = styleIdOf(c, result)}
-      <label class:on={c.id === shown}>
+  <div class="opts">
+    {#each STYLE_ORDER as sid (sid)}
+      {@const c = result.candidates.find(item => item.id === sid)}
+      {@const best = sid === result.recommended}
+      <label class:on={sid === shown} class:direct={sid === 'original' || sid === 'nearest'} class:off={!c}>
         <input
-          type="radio" name="style" class="sr-only" value={c.id} checked={c.id === shown}
-          aria-label={styleName(sid, c.report.route, best)}
-          onchange={() => onchoose(c.id)}
+          type="radio" name="style" class="sr-only" value={sid} checked={sid === shown} disabled={!c}
+          aria-label={styleName(sid, c?.report.route ?? null, best)}
+          onclick={() => onchoose(sid)}
+          onchange={() => { if (shown !== sid) onchoose(sid) }}
         />
         <span class="swatch">
-          <canvas class="thumb" class:opaque={!c.report.output.transparent} {@attach thumb(c)} aria-hidden="true"></canvas>
-          {#if c.id === shown}<svg viewBox="0 0 16 16" class="selected" aria-hidden="true"><path d="m4 8 3 3 5-6"/></svg>{/if}
-          {#if best && c.id !== shown}
+          {#if c && sid === 'original'}
+            <img class="thumb" class:opaque={!c.report.output.transparent} src={source} alt="" draggable="false" />
+          {:else if c}
+            <canvas class="thumb" class:opaque={!c.report.output.transparent} {@attach thumb(c)} aria-hidden="true"></canvas>
+          {/if}
+          {#if sid === shown}<svg viewBox="0 0 16 16" class="selected" aria-hidden="true"><path d="m4 8 3 3 5-6"/></svg>{/if}
+          {#if best && sid !== shown}
             <span class="best" aria-hidden="true" title={t('recommended')}>★</span>
           {/if}
         </span>
@@ -45,11 +48,15 @@
 
 <style>
   fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(4.4rem, 100%), 1fr)); gap: 12px; }
-  .opts.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-  .name { text-align: center; overflow-wrap: anywhere; line-height: 1.25; }
-  @container (max-width: 17rem) {
-    .opts.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .opts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 10px; }
+  label { grid-column: span 2; }
+  label.direct { grid-column: span 3; flex-direction: row; min-height: 44px; }
+  .direct .swatch { flex: none; width: 42px; height: 38px; }
+  .off { opacity: .48; cursor: default; }
+  .name { overflow-wrap: anywhere; line-height: 1.25; }
+  @container (max-width: 15rem) {
+    label.direct { flex-direction: column; }
+    .name { text-align: center; }
   }
   label { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .swatch { display: block; position: relative; width: 100%; height: 62px; background: var(--seg-track); border-radius: 7px; }
@@ -62,8 +69,6 @@
     position: absolute; bottom: 4px; right: 4px; width: 18px; height: 18px; text-align: center;
     background: var(--seg-track); color: var(--ring); font-size: 13px; line-height: 18px; border-radius: 50%;
   }
-  label:only-child { flex-direction: row; gap: 14px; }
-  label:only-child .swatch { width: 68px; height: 46px; }
   .selected {
     position: absolute; bottom: 4px; right: 4px; width: 17px; height: 17px; border-radius: 50%;
     background: var(--gl-color-primary); stroke: var(--gl-color-on-primary); stroke-width: 1.8; fill: none; stroke-linecap: round;

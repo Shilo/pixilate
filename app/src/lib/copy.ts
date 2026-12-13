@@ -29,17 +29,17 @@ export const T = {
     const mod = t('keyCtrl') + '/⌘'
     return [
       [mod + ' + O', t('keyOpen')], [mod + ' + V', t('keyPaste')], [mod + ' + S', t('keySave')],
-      [mod + ' + ' + t('keyShift') + ' + C', t('keyCopy')], ['Esc', t('keyClose')], ['1–4', t('keyStyle')],
+      [mod + ' + ' + t('keyShift') + ' + C', t('keyCopy')], ['Esc', t('keyClose')], ['1–5', t('keyStyle')],
       [t('keyHoldName'), t('keyHold')], ['B', t('keyBefore')], ['G', t('keyGrid')],
       ['+ / − / 0', t('keyZoom')], [t('keyPanName'), t('keyPan')],
     ]
   },
 }
 
-export const STYLE_ORDER = ['original', 'grid', 'clean', 'smooth', 'nearest'] as const
+export const STYLE_ORDER = ['original', 'nearest', 'grid', 'clean', 'smooth'] as const
 const knownStyle = (id?: string | null): id is typeof STYLE_ORDER[number] => STYLE_ORDER.some(style => style === id)
 export const styleLabel = (id?: string | null) => knownStyle(id) ? t(`style_${id}`) : id ?? ''
-export const styleDesc = (id: string | null, _route?: string | null) => knownStyle(id) ? t(`desc_${id}`) : ''
+export const styleDesc = (id: string | null, _route?: string | null) => id === 'grid' && _route === 'raster' ? t('gridFallback') : knownStyle(id) ? t(`desc_${id}`) : ''
 
 export function reason(rec: Pick<Recommendation, 'rule' | 'evidence'> | null, gridClass?: string | null) {
   const ev = rec?.evidence ?? ''

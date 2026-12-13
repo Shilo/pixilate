@@ -39,14 +39,20 @@ export function visibleSpan(size: number, viewport: number, scroll: number, padd
 }
 
 export const SCALES = [1, 2, 4, 8, 16]
-/** Export scales whose result stays within 4096 px on each side. */
-export const exportScales = (w: number, h: number) => SCALES.filter((s) => w * s <= 4096 && h * s <= 4096)
+/** Keep the unchanged source. Only enlargements need the 4096 px side limit. */
+export const exportScales = (w: number, h: number) => SCALES.filter((s) => s === 1 || (w * s <= 4096 && h * s <= 4096))
 
 /** Distinct visible colours of RGBA8 (for the Original style, which the engine does not palette-count). */
 export function countColours(rgba: Uint8ClampedArray) {
-  const seen = new Set()
-  for (let p = 0; p < rgba.length; p += 4) if (rgba[p + 3]) seen.add((rgba[p] << 16) | (rgba[p + 1] << 8) | rgba[p + 2])
-  return seen.size
+  // A full-size photo can have millions of distinct colours. Bound memory at 2 MiB.
+  const seen = new Uint8Array(1 << 21)
+  let count = 0
+  for (let p = 0; p < rgba.length; p += 4) if (rgba[p + 3]) {
+    const rgb = (rgba[p] << 16) | (rgba[p + 1] << 8) | rgba[p + 2]
+    const byte = rgb >> 3, mask = 1 << (rgb & 7)
+    if (!(seen[byte] & mask)) { count++; seen[byte] |= mask }
+  }
+  return count
 }
 
 /** Read-only palette in first appearance order, bounded even on larger exact art. */

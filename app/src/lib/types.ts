@@ -35,6 +35,7 @@ export interface Info extends ReturnType<typeof analyze> {
   decode: string
   warnings: string[]
   hasAlpha: boolean
+  original: Candidate
   still?: Blob
 }
 export interface ResultReply extends Omit<ReturnType<typeof convertCandidates>, 'candidates'> {

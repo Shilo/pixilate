@@ -7,7 +7,6 @@
   import Dialog from './Dialog.svelte'
   import icons from '../lib/icons.svg?no-inline'
   import { T, dims, periodLabel, styleLabel, styleDesc, reason, warningSentences, bgLine, trimCaption, failedStyle, metaClaim, cleanLine, bestIs } from '../lib/copy.ts'
-  import { styleIdOf } from '../lib/opts.ts'
   import { countColours } from '../lib/geometry.ts'
 
   let { swatches, open, ready, toast, onclose, variant, info, result, shown, onrecipe, oncopyhash }: Props = $props()
@@ -15,7 +14,7 @@
   const c = $derived(result?.candidates.find((x) => x.id === shown) ?? null)
   const r = $derived(c?.report ?? null)
   const g0 = $derived(info?.grid ?? null)
-  const label = $derived(c ? styleLabel(styleIdOf(c, result)) : '')
+  const label = $derived(c ? styleLabel(c.id) : '')
   const best = $derived(!!c && c.id === result!.recommended)
   const bestCand = $derived(result?.candidates.find((x) => x.id === result.recommended) ?? null)
   const convGridDiffers = $derived(!!(r?.grid && g0 && (r.grid.native[0] !== g0.native[0] || r.grid.native[1] !== g0.native[1])))
@@ -23,7 +22,7 @@
   const notes = $derived(r ? warningSentences(r.warnings.filter((w) => !(info?.warnings ?? []).includes(w))) : [])
   const technical = $derived.by(() => {
     const out = []
-    if (result) out.push(`${t('technicalRec')}: ${result.recommendation.rule}: ${result.recommendation.evidence}`)
+    if (result?.recommended) out.push(`${t('technicalRec')}: ${result.recommendation.rule}: ${result.recommendation.evidence}`)
     if (r || g0) out.push(t('technicalGrid') + ':', ...(r?.grid?.evidence ?? g0!.evidence))
     if (r?.warnings.length) out.push(t('technicalWarnings') + ':', ...r.warnings)
     if (r) out.push(t('technicalStages') + ': ' + JSON.stringify({ background: r.background, trim: r.trim, cleanup: r.cleanup }))
@@ -61,8 +60,8 @@
         {#if best}
           <p>{reason(result!.recommendation, g0?.class)}</p>
         {:else}
-          <p>{label}: {styleDesc(styleIdOf(c, result), r.route)}</p>
-          {#if bestCand}<p class="muted">{bestIs(styleLabel(styleIdOf(bestCand, result)), reason(result!.recommendation, g0?.class))}</p>{/if}
+          <p>{label}: {styleDesc(c.id, r.route)}</p>
+          {#if bestCand}<p class="muted">{bestIs(styleLabel(bestCand.id), reason(result!.recommendation, g0?.class))}</p>{/if}
         {/if}
       </section>
     {/if}

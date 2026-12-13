@@ -3,7 +3,7 @@
 // decodes to the nearest-neighbour upscale.
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { canonicalHash, convert, convertCandidates } from '$engine/core/pipeline.ts'
+import { canonicalHash, convert, convertCandidates, editorCandidates } from '$engine/core/pipeline.ts'
 import { decodeImage, encodePng } from '$engine/decode.ts'
 import { committedCases, bboxCrop } from '../../prototype/test/fixtures.js'
 import { degrade, noGrid } from '../../prototype/test/synth.js'
@@ -67,9 +67,14 @@ describe('worker output equals the engine', () => {
 
     const u8 = new Uint8Array(bytes)
     const { format, decode, strict, orientation, warnings } = await decodeImage(u8, 'image/png')
-    const direct = convertCandidates(img, { ...opts, format, decode, strict, orientation, warnings }, u8)
+    const direct = editorCandidates(img, { ...opts, format, decode, strict, orientation, warnings }, u8)
     expect(r.candidates.map((x) => x.id)).toEqual(direct.candidates.map((x) => x.id))
     expect(r.recommended).toBe(direct.recommended)
+    const previous = convertCandidates(img, opts, u8)
+    const best = previous.candidates.find(c => c.id === previous.recommended)
+    expect(r.candidates.find(c => c.id === r.recommended).hash).toBe(await canonicalHash(best.image))
+    expect(a.original.rgba).toEqual(img.data)
+    expect(r.candidates.map(c => c.id)).toEqual(expect.arrayContaining(['nearest', 'grid', 'clean', 'smooth']))
     for (const [i, x] of r.candidates.entries()) {
       expect(x.hash).toBe(await canonicalHash(direct.candidates[i].image))
       expect(Buffer.from(x.png).equals(Buffer.from(encodePng(direct.candidates[i].image)))).toBe(true)
@@ -151,7 +156,7 @@ test('a grid override gives the engine output for the same manualPeriod', async 
   expect(r.type).toBe('result')
   const { format, decode, strict, orientation, warnings } = await decodeImage(u8, 'image/png')
   const meta = { format, decode, strict, orientation, warnings }
-  const direct = convertCandidates(img, { ...opts, ...meta }, u8)
+  const direct = editorCandidates(img, { ...opts, ...meta }, u8)
   expect(r.candidates.map((x) => x.hash)).toEqual(await Promise.all(direct.candidates.map((x) => canonicalHash(x.image))))
   expect(r.candidates[0].report.recipe.options.manualPeriod).toEqual(period)
   // the grid candidate is exactly engine convert() on the grid route with the same manualPeriod
@@ -159,3 +164,23 @@ test('a grid override gives the engine output for the same manualPeriod', async 
   const one = convert(img, { ...opts, ...meta, route: 'grid', cleanup: false }, u8)
   expect(g.hash).toBe(await canonicalHash(one.image))
 }, 60000)
+
+test('the source keeps its full dimensions and direct styles ignore all correction settings', async () => {
+  const width = 1200, height = 24, data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    data.set([x % 251, y * 8, x % 127, 255], 4 * (width * y + x))
+  }
+  const handle = createJobs()
+  const info = await ask(handle, { type: 'open', jobId: 1, bytes: encodePng({ width, height, data }).slice().buffer, mime: 'image/png', analyze: true })
+  expect(info.original.report.recipe.options).toMatchObject({ targetW: width, targetH: height, colors: 'auto', manualPeriod: null })
+  expect(Buffer.from(info.original.rgba).equals(Buffer.from(data))).toBe(true)
+  const opts = { targetW: 300, targetH: 6, manualPeriod: [4, 4], colors: 4, trim: true, background: 'auto' }
+  const r = await ask(handle, { type: 'convert', jobId: 2, opts })
+  const direct = r.candidates.find(c => c.id === 'nearest')
+  expect(direct.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 'auto', background: false, trim: false })
+  expect(r.candidates.find(c => c.id === 'grid').report.recipe.options).toMatchObject({ manualPeriod: [4, 4], colors: 4 })
+  for (let i = 0; i < direct.rgba.length; i++) {
+    const pixel = i >> 2
+    expect(direct.rgba[i]).toBe(data[4 * (4 * Math.floor(pixel / 300) * width + 4 * (pixel % 300)) + i % 4])
+  }
+})

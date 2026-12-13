@@ -226,3 +226,77 @@ test('animated input uses the same still for comparison and conversion', async (
   await page.getByRole('button', { name: 'Details', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('Only the first frame is used.')
 })
+
+async function showStyles(page: Page) {
+  if (!await page.locator('.styles').isVisible()) await page.getByRole('button', { name: 'Style', exact: true }).click()
+  await expect(page.locator('.styles .name')).toHaveText(['Original', 'Nearest Neighbor', 'Faithful', 'Clean', 'Smooth'])
+}
+
+test('five styles remain selectable for identical outputs and save the selected pixels', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('#save')).toBeEnabled()
+  await showStyles(page)
+  const original = page.locator('.styles input[value=original]')
+  const best = page.getByRole('radio', { name: /^Faithful, best match/ })
+  await original.locator('..').click()
+  await expect(original).toBeChecked()
+  await expect(best).not.toBeChecked()
+  await expect(page.locator('#save')).toHaveAccessibleName(/576\s*×\s*384/)
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
+  const { img } = await decodeImage(await readFile(await download.path()), 'image/png')
+  const { img: src } = await decodeImage(await readFile(new URL('../public/samples/lighthouse.png', import.meta.url)), 'image/png')
+  expect(Buffer.from(img.data).equals(Buffer.from(src.data))).toBe(true)
+  await page.getByRole('button', { name: 'Use recommended' }).click()
+  await expect(best).toBeChecked()
+
+  await page.locator('input[type=file]').setInputFiles(gradient('blocks.png', 4))
+  await expect(page.locator('#save')).toHaveAccessibleName(/16\s*×\s*16/)
+  await showStyles(page)
+  const stage = page.getByRole('group', { name: 'Preview', exact: true })
+  for (const [i, id] of ['original', 'nearest', 'grid', 'clean', 'smooth'].entries()) {
+    await stage.press(String(i + 1))
+    await expect(page.locator('.styles input').nth(i)).toBeChecked()
+    const n = i === 0 ? 64 : 16
+    expect(await savePng(page, n, n)).toContain('-' + (id === 'grid' ? 'faithful' : id) + '-')
+  }
+})
+
+test('direct styles bypass a manual grid without clearing it or changing the recommendation', async ({ page }) => {
+  const { width } = await openRaster(page)
+  await showStyles(page)
+  await page.locator('.styles input[value=original]').locator('..').click()
+  expect(await savePng(page, 64, 64)).toContain('-original-')
+  if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click()
+  await page.getByRole('button', { name: 'Adjust pixel grid' }).click()
+  const across = page.getByRole('spinbutton', { name: 'Across' })
+  const down = page.getByRole('spinbutton', { name: 'Down' })
+  await across.fill('16')
+  await down.fill('16')
+  await down.press('Enter')
+  await expect(width).toHaveValue('16')
+  await expect(page.locator('#save')).toBeEnabled()
+  await showStyles(page)
+  await expect(page.locator('.styles input[value=original]')).toBeChecked()
+  const best = page.getByRole('radio', { name: /best match/ })
+  const label = await best.getAttribute('aria-label')
+  await page.locator('.styles input[value=nearest]').locator('..').click()
+  await expect(best).toHaveAttribute('aria-label', label!)
+  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
+  const { img } = await decodeImage(await readFile(await file.path()), 'image/png')
+  expect([img.width, img.height]).toEqual([16, 16])
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const i = 4 * (y * 16 + x)
+    expect(Array.from(img.data.slice(i, i + 4))).toEqual([16*x, 16*y, 255 - 4*x - 4*y, 255])
+  }
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  const [recipe] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save recipe (.json)' }).click()])
+  expect(JSON.parse(await readFile(await recipe.path(), 'utf8'))).toMatchObject({
+    grid: null, options: { manualPeriod: null, colors: 'auto' }, style: { chosen: 'nearest' },
+  })
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'Use recommended' }).click()
+  await expect(best).toBeChecked()
+  if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click()
+  await expect(across).toHaveValue('16')
+  await expect(down).toHaveValue('16')
+})

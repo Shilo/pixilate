@@ -97,6 +97,7 @@ describe('split comparison follows the visible art', () => {
 })
 
 test('export scales stay within 4096', () => {
+  expect(exportScales(4800, 256)).toEqual([1])
   expect(exportScales(32, 32)).toEqual([1, 2, 4, 8, 16])
   expect(exportScales(300, 200)).toEqual([1, 2, 4, 8])
   expect(exportScales(1024, 1024)).toEqual([1, 2, 4])

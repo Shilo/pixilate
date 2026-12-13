@@ -24,7 +24,7 @@
   } from './lib/copy.ts'
   import {
     DEFAULT_TOOLS, chips, prefill, needsCase, isValid, showsFit, toEngineOpts, baseName, fileName, recipe, deriveH, deriveW,
-    clampScale, recoverJob, styleIdOf, detectedGrid, manualPeriodOf, sizeForGrid, sizeAfterReset,
+    clampScale, recoverJob, detectedGrid, manualPeriodOf, sizeForGrid, sizeAfterReset,
   } from './lib/opts.ts'
   import { countColours, paletteSwatches, zoomLimit } from './lib/geometry.ts'
 
@@ -77,37 +77,45 @@
   const client = createClient({ onReply, onFail })
 
   // ---- derived view state ----
-  const shown = $derived.by(() => {
-    if (!result) return null
-    const a = chosen && result.alias[chosen]
-    return a && result.candidates.some((c) => c.id === a) ? a : result.recommended
+  // The full source is transferred just once per open, independently of target edits.
+  const display = $derived.by((): Result | null => {
+    if (result) return { ...result, candidates: [info!.original, ...result.candidates.filter(c => c.id !== 'original')] }
+    if (!info || status !== 'needs') return null
+    return {
+      type: 'result', jobId: info.jobId, candidates: [info.original], failed: [], alias: {}, analysis: info,
+      recommended: '', recommendation: { id: '', rule: '', evidence: '' }, settings: { size, tools, grid, key: '' },
+    }
   })
-  const cand = $derived(result?.candidates.find((c) => c.id === shown) ?? null)
-  const shownStyle = $derived(styleIdOf(cand, result)) // the label the user sees (Clean that changed nothing is Smooth)
+  const shown = $derived(display?.candidates.some(c => c.id === chosen) ? chosen : display?.recommended || null)
+  const cand = $derived(display?.candidates.find(c => c.id === shown) ?? null)
+  const shownStyle = $derived(cand?.id ?? null)
   const report = $derived(cand?.report ?? null)
-  const gridReport = $derived(report?.route === 'grid' ? report : result?.candidates.find((c) => c.id === result!.alias.grid)?.report ?? null)
-  const overridden = $derived(!!result && shown !== result.recommended)
+  const direct = $derived(shown === 'original' || shown === 'nearest')
+  const processed = $derived(direct ? result?.candidates.find(c => c.id === 'grid')?.report ??
+    result?.candidates.find(c => c.id === 'clean')?.report : report)
+  const gridReport = $derived(processed?.route === 'grid' ? processed : result?.candidates.find(c => c.id === 'grid')?.report ?? null)
+  const overridden = $derived(!!result && !!chosen)
   const viewMode = $derived(peek && cand ? 'before' : mode)
   const z = $derived(zoom ?? fitz)
   const gridOk = $derived(viewMode === 'before' ? gridReport?.route === 'grid' : z / dpr >= 6)
   const hasResult = $derived(!!cand)
   const gridVisible = $derived(gridOk && (viewMode === 'before' ? sourceGrid : showGrid))
   const dirty = $derived(sizeDraft || gridDraft)
-  const ready = $derived(status === 'result' && !!cand && !dirty && !linkRequest)
+  const ready = $derived((status === 'result' || (status === 'needs' && shown === 'original')) && !!cand && !dirty && !linkRequest)
   const scale = $derived(clampScale(exportScale, cand?.width, cand?.height)) // the one scale every export path uses
   const toolCount = $derived([tools.background, tools.trim, tools.colors !== 'auto'].filter(Boolean).length)
-  const trimBox = $derived(tools.trim && report?.trim?.box ? report.trim.box : null)
+  const trimBox = $derived(tools.trim && processed?.trim?.box ? processed.trim.box : null)
   // What the size is fitted to: the lattice in cells (or the sprite's cells with Fit to sprite) when a grid is
   // used, else pixels. Fit/Fill/Stretch appear only when the size's shape differs from it.
-  const basis = $derived((gridReport ?? report)?.fit?.basis ?? (prefilled ? [prefilled.w, prefilled.h] : info ? [info.width, info.height] : [1, 1]))
-  const fitShown = $derived(isValid(size) && showsFit(size, basis[0]!, basis[1]!))
+  const basis = $derived((gridReport ?? processed)?.fit?.basis ?? (prefilled ? [prefilled.w, prefilled.h] : info ? [info.width, info.height] : [1, 1]))
+  const fitShown = $derived(isValid(size) && (showsFit(size, basis[0]!, basis[1]!) || (!!info && showsFit(size, info.width, info.height))))
   const match = $derived.by(() => {
-    if (!trimBox || !report || !isValid(size)) return null
+    if (!trimBox || !processed || !isValid(size)) return null
     const L = Math.max(size.w, size.h), bw = trimBox[2] - trimBox[0], bh = trimBox[3] - trimBox[1]
-    const m = report.route === 'grid' ? report.fit.basis : bw >= bh ? [L, deriveH(L, bw, bh)] : [deriveW(L, bw, bh), L]
+    const m = processed.route === 'grid' ? processed.fit.basis : bw >= bh ? [L, deriveH(L, bw, bh)] : [deriveW(L, bw, bh), L]
     return m[0] <= 1024 && m[1] <= 1024 && (m[0] !== size.w || m[1] !== size.h) ? m : null
   })
-  const caption = $derived((status === 'failed' || dirty) && cand ? t('previous') : trimBox
+  const caption = $derived((status === 'failed' || dirty) && cand ? t('previous') : !direct && trimBox
     ? `${t('subject')} · ${dims(trimBox[2] - trimBox[0], trimBox[3] - trimBox[1])} px` : null)
   const saveWhy = $derived(ready ? null : dirty ? t('fixDraft') : status === 'failed' ? t('failedSave') : status === 'needs' ? t('chooseFirst') : t('wait'))
   const errInfo = $derived(error ? errorCopy(error.code) : null)
@@ -238,24 +246,24 @@
 
   function onResult(m: ResultReply) {
     stopBusy()
-    const first = m.candidates[0], dimsChanged = !cand || first.width !== cand.width || first.height !== cand.height
+    const previous = cand
     result = { ...m, settings: pending! }
     error = null
     status = 'result'
     if (mode !== 'split') mode = 'after'
-    if (dimsChanged) zoom = null
+    if (previous?.width !== cand?.width || previous?.height !== cand?.height) zoom = null
     // A refused Remove background switches itself back off (the result would be the same) and says so.
-    if (pending!.tools.background && !report!.background.applied) {
-      refusedBackground = report!.background
+    if (pending!.tools.background && processed && !processed.background.applied) {
+      refusedBackground = processed.background
       tools = { ...tools, background: false, trim: info!.hasAlpha ? tools.trim : false }
       return run() // announced with the next result
     }
     // Crop to subject on a detected size: switch to the subject's own detected size (a size the user picked stays)
-    if (pending!.tools.trim && size.source === 'detected' && match && report!.route === 'grid') {
+    if (pending!.tools.trim && size.source === 'detected' && match && processed?.route === 'grid') {
       size = { ...size, w: match[0], h: match[1], source: 'sprite', chip: 'sprite', auto: true, derived: null }
       return run() // announced with the next result
     }
-    const extra = [bgKept, tools.background && bgLine(report!.background), tools.trim && trimCaption(report)].filter(Boolean).join(' ')
+    const extra = [bgKept, !direct && tools.background && bgLine(report!.background), !direct && tools.trim && trimCaption(report)].filter(Boolean).join(' ')
     announce(`${readyStatus(cand!.width, cand!.height, shownStyle, shown === result!.recommended)}${extra ? ' ' + extra : ''}`)
   }
 
@@ -494,7 +502,7 @@
   }
   function saveRecipe() {
     if (!ready) return
-    const j = recipe({ result: result!, shown: shown!, size: result!.settings.size, derivation: derivationText, info: info!, grid: result!.settings.grid })
+    const j = recipe({ result: display!, shown: shown!, size: display!.settings.size, derivation: derivationText, info: info!, grid: display!.settings.grid })
     download(new Blob([JSON.stringify(j, null, 2)], { type: 'application/json' }), `${file!.base}-recipe.json`)
     say(savedToast(`${file!.base}-recipe.json`))
   }
@@ -519,15 +527,17 @@
     if (viewMode === 'before') sourceGrid = !sourceGrid
     else showGrid = !showGrid
   }
-  function choose(id: string) {
+  function choose(id: string | null) {
+    if (id && !display?.candidates.some(c => c.id === id)) return
+    const previous = cand
     if (mode === 'before') mode = 'after'
-    chosen = id === result!.recommended ? null : id
-    if (cand) announce(readyStatus(cand.width, cand.height, shownStyle, shown === result!.recommended))
+    chosen = id
+    if (previous?.width !== cand?.width || previous?.height !== cand?.height) zoom = null
+    if (cand) announce(readyStatus(cand.width, cand.height, shownStyle, shown === result?.recommended))
   }
-  function useBest() { choose(result!.recommended); focusStage() }
+  function useBest() { choose(null); focusStage() }
   function styleN(n: number) {
-    const ids = STYLE_ORDER.filter((id) => result?.candidates.some((c) => c.id === id))
-    if (ids[n]) choose(ids[n])
+    if (STYLE_ORDER[n]) choose(STYLE_ORDER[n])
   }
   function zoomBy(dir: number, value?: number | null) {
     if (value !== undefined) { zoom = value; return }
@@ -657,7 +667,7 @@
       </button>
     {:else if id === 'style' && overridden}
       <button class="text-action" onclick={useBest}>{t('useBest')}</button>
-    {:else if id === 'style' && result && result.candidates.length > 1}
+    {:else if id === 'style' && result}
       <span class="recommended">{t('recommended')}</span>
     {:else if id === 'colours' && colours != null}
       <span class="small muted num" title={coloursUsed(colours, report?.output?.colorsAllowed ?? null)}>{coloursUsed(colours, null)}</span>
@@ -693,12 +703,23 @@
 
     <section class="block style-choice" id="panel-style" hidden={!side && openSection !== 'style'} aria-labelledby="h-style">
       {@render sectionHead('style', t('style'), 'layers')}
-      {#if result}
-        <StylePicker {result} {shown} onchoose={choose} />
+      {#if display}
+        <StylePicker source={file!.url} result={display} {shown} onchoose={choose} />
         <div class="notes">
           {#if stoppedFlash}<p>{t('stopped')}</p>{/if}
           {#if status !== 'failed'}
-            <p>{overridden ? styleDesc(shownStyle, report!.route) : reason(result.recommendation, info!.grid.class)}</p>
+            {#if shown === 'original'}
+              <p>{dims(cand!.width, cand!.height)} px · {t('desc_original')}</p>
+            {:else if shown === 'nearest'}
+              <p>{t('desc_nearest')}</p>
+            {:else if !result}
+              <p>{t('chooseFirst')}</p>
+            {:else if overridden}
+              <p>{styleDesc(shownStyle, report!.route)}</p>
+            {/if}
+            {#if result && shown === result.recommended}
+              <p>{reason(result.recommendation, info!.grid.class)}</p>
+            {/if}
             {#if warnLine}<p>{warnLine}</p>{/if}
           {/if}
         </div>
@@ -706,8 +727,6 @@
         <div class="style-loading" aria-busy="true" aria-label={t('analysing')}>
           <span></span><span></span><span></span>
         </div>
-      {:else if status === 'needs'}
-        <p class="notes">{t('chooseFirst')}</p>
       {/if}
     </section>
 
@@ -721,7 +740,7 @@
     <section class="block" id="panel-tools" hidden={!side && openSection !== 'tools'} aria-labelledby="h-tools">
       {@render sectionHead('tools', t('tools'), 'sliders-horizontal')}
       <fieldset disabled={!result}>
-        <Tools {tools} hasAlpha={!!info?.hasAlpha} report={result && status !== 'failed' ? report : null} {bgKept} onchange={setTools} />
+        <Tools {tools} hasAlpha={!!info?.hasAlpha} report={result && status !== 'failed' ? processed : null} {bgKept} onchange={setTools} />
       </fieldset>
       {#if !side && toolCount}<button class="text-action" onclick={() => setTools({ ...DEFAULT_TOOLS })}>{t('allOff')}</button>{/if}
     </section>
@@ -742,7 +761,7 @@
     <div class="mobile-tools" role="group" aria-label={t('settings')}>
       {#each compactSections as item (item.id)}
         <button aria-expanded={openSection === item.id} aria-controls="panel-{item.id}" bind:this={btns[item.id]} aria-label={item.label}
-          disabled={item.id === 'size' ? !info : !result} title={item.value ? `${item.title} · ${item.value}` : item.title} onclick={() => toggleSection(item.id)}>
+          disabled={item.id === 'size' ? !info : item.id === 'style' ? !display : !result} title={item.value ? `${item.title} · ${item.value}` : item.title} onclick={() => toggleSection(item.id)}>
           <span class="icon-wrap">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{item.icon}" /></svg>
             {#if (item.id === 'tools' && (tools.background || tools.trim)) || (item.id === 'colours' && tools.colors !== 'auto') || (item.id === 'size' && dirty)}
@@ -757,7 +776,7 @@
 </aside>
 
 <Details open={detailsOpen} onclose={() => (detailsOpen = false)} variant={side ? 'center' : 'sheet'}
-  {info} {result} {shown} {swatches} {ready} {toast} onrecipe={saveRecipe} oncopyhash={copyText} />
+  {info} result={display} {shown} {swatches} {ready} {toast} onrecipe={saveRecipe} oncopyhash={copyText} />
 
 <div class="toast" class:on={!!toast} aria-hidden="true"><span class="num">{toast}</span></div>
 {#if dragging}<div class="drop" aria-hidden="true"><p>{t('dropHere')}</p></div>{/if}

@@ -1,5 +1,5 @@
 import type { Options } from '$engine/core/types.ts'
-import type { Size, Tools, Info, GridOverride, Result, ResultReply, Candidate } from './types.ts'
+import type { Size, Tools, Info, GridOverride, Result } from './types.ts'
 // Size logic (GEO-002), engine options and the recipe (spec §8.1, §8.7). Pure; tested in test/opts.test.js.
 import { roundHalfEven } from '$engine/core/canonical.ts'
 import { MAX, derivedTooBig, derivedNote, gridError, gridNote, subjectNote } from './copy.ts'
@@ -160,8 +160,8 @@ export function recipe({ result, shown, size, derivation, info, grid = null }: {
     app: { name: 'pixilate-app', version },
     engine: r.recipe.engine, profile: r.recipe.profile, alphaPolicy: r.recipe.alphaPolicy,
     options: r.recipe.options,
-    size: { w: size.w, h: size.h, source: size.source, derivation, note: sizeNote(size, info.width, info.height) },
-    grid: grid ? { cols: grid.cols, rows: grid.rows, source: 'override' } : null, // options.manualPeriod holds the engine form
+    size: shown === 'original' ? { w: c.width, h: c.height, source: 'original', derivation: null, note: null } : { w: size.w, h: size.h, source: size.source, derivation, note: sizeNote(size, info.width, info.height) },
+    grid: grid && shown !== 'nearest' && shown !== 'original' ? { cols: grid.cols, rows: grid.rows, source: 'override' } : null, // options.manualPeriod holds the engine form
     style: { chosen: shown, recommended: result.recommended, rule: result.recommendation.rule, evidence: result.recommendation.evidence },
     input: { width: info.width, height: info.height, format: info.format, decode: info.decode },
     output: { width: c.width, height: c.height, colors: r.output.colors, hash: c.hash },
@@ -178,10 +178,3 @@ export function clampScale(scale: number, w?: number, h?: number) {
 
 /** After a failed open restores the previous image: which job must be posted again so nothing hangs. */
 export const recoverJob = (status: string) => (status === 'analysing' ? 'analyse' : status === 'converting' ? 'convert' : null)
-
-/** The style a candidate is shown as: Clean that changed nothing and absorbed Smooth is labelled Smooth. */
-export function styleIdOf(c: Candidate | null, result: ResultReply | null) {
-  if (c?.id !== 'clean' || result?.alias?.smooth !== 'clean') return c?.id ?? null
-  const n = Object.values(c.report?.cleanup?.changed ?? {}).reduce((a, b) => a + b, 0)
-  return n ? 'clean' : 'smooth'
-}

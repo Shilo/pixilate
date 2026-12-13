@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  DEFAULT_TOOLS, detectedGrid, gridOfPeriod, manualPeriodOf, sizeAfterReset, sizeForGrid, sizeNote, validateGrid, applyPreset, baseName, chips, clampScale, deriveH, deriveW, fileName, needsCase, prefill, recipe, recoverJob, showsFit, styleIdOf, toEngineOpts, typed, validate,
+  DEFAULT_TOOLS, detectedGrid, gridOfPeriod, manualPeriodOf, sizeAfterReset, sizeForGrid, sizeNote, validateGrid, applyPreset, baseName, chips, clampScale, deriveH, deriveW, fileName, needsCase, prefill, recipe, recoverJob, showsFit, toEngineOpts, typed, validate,
 } from '../src/lib/opts.ts'
 import pkg from '../package.json'
 import en from '../src/locales/en.json'
@@ -119,13 +119,6 @@ describe('export scale, recovery and labels', () => {
     expect(recoverJob('analysing')).toBe('analyse')
     expect(recoverJob('converting')).toBe('convert')
     expect(recoverJob('result')).toBeNull()
-  })
-  test('Clean that absorbed Smooth and changed nothing is labelled Smooth', () => {
-    const c = (n) => ({ id: 'clean', report: { cleanup: { changed: n ? { orphans: n } : {} } } })
-    expect(styleIdOf(c(0), { alias: { smooth: 'clean' } })).toBe('smooth')
-    expect(styleIdOf(c(3), { alias: { smooth: 'clean' } })).toBe('clean')
-    expect(styleIdOf(c(0), { alias: { smooth: 'smooth' } })).toBe('clean')
-    expect(styleIdOf({ id: 'grid' }, { alias: {} })).toBe('grid')
   })
   test('the recipe carries the package version', () => {
     const report = { recipe: { engine: {}, profile: null, alphaPolicy: 'Binary(128)', options: {} }, output: { colors: 1 }, warnings: [] }

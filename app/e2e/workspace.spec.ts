@@ -62,7 +62,7 @@ test('compare, zoom and style selection preserve the inspected area', async ({ p
   await preview.press('b')
   await expect(button(page, 'Before')).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(scroll).toBeCloseTo(x, 0)
-  await preview.press('1')
+  await preview.press('3')
   await expect(button(page, 'After')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('radio', { name: /^Faithful/ })).toBeChecked()
   await expect.poll(scroll).toBeCloseTo(x, 0)
