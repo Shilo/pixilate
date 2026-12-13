@@ -5,49 +5,88 @@ const catalog = async (id: string) => JSON.parse(await readFile(new URL('../src/
 const languages = ['en', 'de', 'es', 'fr', 'id', 'ja', 'ko', 'pt-BR', 'tr', 'zh-Hans']
 const stored = (page: Page) => page.evaluate(() => localStorage.getItem('pixilate.locale'))
 const current = (page: Page) => page.locator('html')
-const picker = (page: Page) => page.getByRole('combobox')
 const more = (page: Page) => page.locator('.more-btn')
+const languageRow = (page: Page) => page.locator('#more-menu [aria-haspopup="menu"]')
+const choices = (page: Page) => page.locator('#more-menu [role="menuitemradio"]')
+// Automatic is the first choice; every language is labelled in its own script.
+const choice = (page: Page, id: string) => id ? choices(page).filter({ has: page.locator(`[lang="${id}"]`) }) : choices(page).first()
 
-for (const theme of ['dark', 'light']) test(`themed language picker supports keyboard selection in ${theme} mode`, async ({ page, isMobile }) => {
+async function openLanguages(page: Page) {
+  await more(page).click()
+  await languageRow(page).click()
+}
+
+for (const theme of ['dark', 'light']) test(`language menu supports keyboard selection in ${theme} mode`, async ({ page, isMobile }) => {
   await page.addInitScript(mode => localStorage.setItem('pixilate-theme', mode), theme)
   if (!isMobile && theme === 'dark') await page.setViewportSize({ width: 1920, height: 951 })
   await page.goto('/')
   await expect(page.locator('#save')).toBeEnabled()
   await expect(current(page)).toHaveAttribute('data-theme', theme)
   await more(page).click()
-  const select = picker(page)
-  await select.click()
-  await expect(select).toHaveCSS('appearance', 'base-select')
-  const option = select.locator('option:checked')
-  await expect(option).toBeInViewport()
-  const active = await page.locator('.language:visible').evaluate(el => getComputedStyle(el).backgroundColor)
-  expect(active).not.toBe('rgba(0, 0, 0, 0)')
-  await expect(option).toHaveCSS('background-color', active)
-  const box = await option.boundingBox()
-  expect(box!.x).toBeGreaterThan(0)
-  expect(box!.x + box!.width).toBeLessThan(page.viewportSize()!.width)
-  expect(box!.height).toBeGreaterThanOrEqual(isMobile ? 44 : 38)
-  expect(box!.y).toBeGreaterThan(0)
-  // The picker opens in place of the More menu: right-aligned under its button, or held 12px inside the screen.
-  const button = (await page.locator('.more-btn').boundingBox())!
-  const right = box!.x + box!.width + 8 // option inset including the menu border
-  const vw = page.viewportSize()!.width
-  const edge = Math.min(Math.max(button.x + button.width, Math.min(280, vw - 24) + 12), vw - 12)
-  expect(Math.abs(right - edge)).toBeLessThan(2)
-  expect(box!.y).toBeGreaterThan(button.y + button.height)
-  expect(box!.y).toBeLessThan(isMobile ? 140 : 80)
+  await expect(languageRow(page)).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  const checked = choices(page).and(page.locator('[aria-checked="true"]'))
+  await expect(checked).toBeFocused()
+  await expect(checked).toBeInViewport()
+  const box = (await checked.boundingBox())!
+  expect(box.x).toBeGreaterThan(0)
+  expect(box.x + box.width).toBeLessThan(page.viewportSize()!.width)
+  expect(box.height).toBeGreaterThanOrEqual(isMobile ? 44 : 38)
+  // Escape steps back to the Language row without closing the menu.
+  await page.keyboard.press('Escape')
+  await expect(languageRow(page)).toBeFocused()
+  await page.keyboard.press('ArrowRight')
   await page.keyboard.press('End')
+  const last = await choices(page).last().locator('[lang]').getAttribute('lang')
   await page.keyboard.press('Enter')
-  const last = await select.locator('option').last().getAttribute('value')
   await expect(current(page)).toHaveAttribute('lang', last!)
+  await expect(page.locator('#more-menu')).toBeHidden()
+  await expect(more(page)).toBeFocused()
+})
+
+test.describe('language submenu with a mouse', () => {
+  test.skip(({ isMobile }) => isMobile, 'hover needs a fine pointer')
+  const flyout = (page: Page) => page.locator('#more-menu .child')
+
+  test('hovering opens the flyout and Escape closes only the flyout', async ({ page }) => {
+    await page.goto('/')
+    await more(page).click()
+    await languageRow(page).hover()
+    await expect(flyout(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(flyout(page)).toBeHidden()
+    await expect(page.locator('#more-menu')).toBeVisible()
+  })
+
+  test('hovering away from a keyboard-opened flyout returns focus to its row', async ({ page }) => {
+    await page.goto('/')
+    await more(page).click()
+    await expect(languageRow(page)).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(choices(page).and(page.locator('[aria-checked="true"]'))).toBeFocused()
+    await page.getByRole('menuitem', { name: 'How it works' }).hover()
+    await expect(flyout(page)).toBeHidden()
+    await expect(languageRow(page)).toBeFocused()
+  })
+
+  test('without room beside the menu a hover keeps the menu in place', async ({ page }) => {
+    await page.setViewportSize({ width: 568, height: 800 })
+    await page.goto('/')
+    await more(page).click()
+    await languageRow(page).hover()
+    await page.waitForTimeout(400)
+    await expect(languageRow(page)).toBeVisible()
+    await expect(page.locator('#more-menu .back')).toHaveCount(0)
+    await languageRow(page).click()
+    await expect(page.locator('#more-menu .back')).toBeVisible()
+  })
 })
 
 async function selectLanguage(page: Page, id: string, expected = id) {
-  await more(page).click()
-  await picker(page).selectOption(id)
+  await openLanguages(page)
+  await choice(page, id).click()
   await expect(current(page)).toHaveAttribute('lang', expected)
-  await expect(picker(page)).toHaveValue(id)
-  await page.keyboard.press('Escape')
+  await expect(page.locator('#more-menu')).toBeHidden()
 }
 
 test('all ten languages update the active workspace without resetting the preview or changing the PNG', async ({ page }) => {
@@ -68,8 +107,12 @@ test('all ten languages update the active workspace without resetting the previe
     return { name: file.suggestedFilename(), data: await readFile(await file.path()) }
   }
   const before = await download()
-  const options = page.locator('.more select option')
-  expect((await options.evaluateAll(nodes => nodes.map(el => el.getAttribute('value')))).sort()).toEqual(['', ...languages].sort())
+  await openLanguages(page)
+  expect((await choices(page).evaluateAll(rows => rows.map(row => row.querySelector('[lang]')?.getAttribute('lang') ?? ''))).sort())
+    .toEqual(['', ...languages].sort())
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#more-menu')).toBeHidden()
   for (const id of languages) {
     const words = await catalog(id)
     await selectLanguage(page, id)
@@ -155,11 +198,12 @@ test('a failed language download keeps the working language and image', async ({
   await page.route('**/assets/de-*.js', route => route.fulfill({ status: 503 }))
   await page.goto('/')
   await expect(page.locator('.art canvas')).toBeVisible()
-  await more(page).click()
-  await picker(page).selectOption('de')
+  await openLanguages(page)
+  await choice(page, 'de').click()
   await expect(page.getByRole('alert')).toContainText('Couldn’t load that language')
   await expect(current(page)).toHaveAttribute('lang', 'en')
-  await expect(picker(page)).toHaveValue('')
+  await openLanguages(page)
+  await expect(choice(page, '')).toHaveAttribute('aria-checked', 'true')
   expect(await stored(page)).toBeNull()
   await expect(page.locator('#save')).toBeEnabled()
 })

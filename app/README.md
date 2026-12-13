@@ -26,7 +26,7 @@ On a desktop, use **Hide settings** to give the artwork the full width. **Show s
 
 ## Language
 
-Open the **More** (…) menu in the toolbar and choose **Language**. The same menu holds **How it works**, the light and dark mode switch and, on small screens, **Details**. **Automatic** follows the browser. Choosing a specific language keeps it for future visits. Switching languages preserves the current image, edits, zoom and PNG export settings.
+Open the **More** (…) menu in the toolbar and choose **Language**. The same menu holds **How it works**, the light and dark mode switch, a link to the source code and, on small screens, **Details**. **Automatic** follows the browser. Choosing a specific language keeps it for future visits. Switching languages preserves the current image, edits, zoom and PNG export settings.
 
 Pixilate supports English, German, Spanish, French, Indonesian, Japanese, Korean, Brazilian Portuguese, Turkish and Simplified Chinese. English is the fallback. File names, recipe identifiers and raw diagnostic data keep their original values.
 

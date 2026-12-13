@@ -36,9 +36,9 @@
           {:else if c}
             <canvas class="thumb" class:opaque={!c.report.output.transparent} {@attach thumb(c)} aria-hidden="true"></canvas>
           {/if}
-          {#if sid === shown}<svg viewBox="-5 -5 34 34" class="selected" aria-hidden="true"><use href="{icons}#check" /></svg>{/if}
+          {#if sid === shown}<svg viewBox="-5 -5 34 34" class="selected" aria-hidden="true"><use href="{icons}#check" width="24" height="24" /></svg>{/if}
           {#if best && sid !== shown}
-            <span class="best" aria-hidden="true" title={t('recommended')}>★</span>
+            <svg viewBox="-6 -6 36 36" class="best" aria-hidden="true"><title>{t('recommended')}</title><use href="{icons}#star" width="24" height="24" /></svg>
           {/if}
         </span>
         <span class="name">{styleLabel(sid)}</span>
@@ -67,8 +67,8 @@
   .on .swatch { outline: 2px solid var(--ring); outline-offset: 2px; }
   .on .name { color: var(--ring); font-weight: 620; }
   .best {
-    position: absolute; bottom: 4px; right: 4px; width: 18px; height: 18px; text-align: center;
-    background: var(--seg-track); color: var(--ring); font-size: 13px; line-height: 18px; border-radius: 50%;
+    position: absolute; bottom: 4px; right: 4px; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--seg-track); color: var(--ring); fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
   }
   .selected {
     position: absolute; bottom: 4px; right: 4px; width: 17px; height: 17px; border-radius: 50%;

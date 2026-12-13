@@ -63,7 +63,7 @@ test('an image dropped on Help wins over an earlier link dropped on the toolbar'
   try {
     expect(await transfer(menu(page), 'drop', { 'text/uri-list': signed })).toBe(true)
     await expect.poll(() => pending?.url()).toBe(signed)
-    const help = page.getByRole('button', { name: 'How it works', exact: true })
+    const help = page.getByRole('menuitem', { name: 'How it works' })
     await page.getByRole('button', { name: 'More', exact: true }).click()
     await help.click()
     const dialog = page.getByRole('dialog')

@@ -27,12 +27,6 @@ export function currentLocale(): string {
 export const locales = i18n.getLocales().sort((a, b) => localeName(a, 'en').localeCompare(localeName(b, 'en'), 'en'))
 export const browserLocale = () => language.detectLocale() || 'en'
 
-export function languageLabel(id: string) {
-  const native = localeName(id)
-  const local = localeName(id, currentLocale())
-  return native === local ? native : `${native} · ${local}`
-}
-
 // An empty selection follows the browser even if an explicit pick would show the same language.
 export function languageChoice(): string {
   track()

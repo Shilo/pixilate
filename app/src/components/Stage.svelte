@@ -364,7 +364,7 @@
                 type="range" min="0" max="100" step="any" bind:value={position}
                 aria-label={t('splitPosition')} aria-valuetext={splitValue(Math.round(position))}
               />
-              <svg class="handle" viewBox="-6 -6 36 36" aria-hidden="true"><use href="{icons}#chevrons-left-right" /></svg>
+              <svg class="handle" viewBox="-6 -6 36 36" aria-hidden="true"><use href="{icons}#chevrons-left-right" width="24" height="24" /></svg>
             </div>
           {/if}
         </div>

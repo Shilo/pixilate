@@ -1,11 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { onMount } from 'svelte'
-  import { localeName } from 'whisper-i18n'
   import icons from '../lib/icons.svg?no-inline'
   import { T } from '../lib/copy.ts'
-  import { browserLocale, currentLocale, languageChoice, languageLabel, locales, pickLanguage, t } from '../lib/i18n.ts'
+  import { browserLocale, languageChoice, pickLanguage, t } from '../lib/i18n.ts'
+  import { languageMenu } from '../lib/language-menu.ts'
+  import type { MenuItem } from '../lib/menu.ts'
   import Dialog from './Dialog.svelte'
+  import Menu from './Menu.svelte'
 
   let { name, filename, sample, detailsEnabled, inspectorOpen, onpick, onexample, ondetails, oninspector, children }: {
     name: string
@@ -26,15 +28,28 @@
     thumb: key === 'lake' ? 'lake-day.webp' : `samples/${key}-thumb.png`,
   })))
   const current = $derived(examples.find(e => e.path === sample))
-  const languageName = $derived(localeName(currentLocale()))
   let automatic = $state(browserLocale())
   let languageFailed = $state(false)
   let help = $state(false)
   let dark = $state(document.documentElement.dataset.theme === 'dark')
   const themeLabel = $derived(dark ? t('light') : t('dark'))
   let options: HTMLDivElement
-  let more: HTMLDivElement
-  let moreButton: HTMLButtonElement
+  // Settings first, then information, with the way out to the source code last.
+  const more = $derived<MenuItem[]>([
+    languageMenu(automatic, loaded => (languageFailed = !loaded)),
+    { label: themeLabel, icon: dark ? 'sun' : 'moon', run: switchTheme },
+    'sep',
+    // Phones move Details here to leave the image name room in the header.
+    { label: t('details'), icon: 'info', class: 'details', disabled: !detailsEnabled, run: ondetails },
+    { label: t('help'), icon: 'circle-help', run: () => (help = true) },
+    { label: t('sourceCode'), icon: 'github', href: 'https://github.com/Shilo/pixilate' },
+  ])
+  // A failed download says so for a moment beside the menu.
+  $effect(() => {
+    if (!languageFailed) return
+    const timer = setTimeout(() => (languageFailed = false), 6000)
+    return () => clearTimeout(timer)
+  })
 
   function setTheme(night: boolean) {
     dark = night
@@ -46,23 +61,9 @@
     setTheme(!dark)
     try { localStorage.setItem('pixilate-theme', dark ? 'dark' : 'light') } catch { /* Session only. */ }
   }
-  async function switchLanguage(select: HTMLSelectElement) {
-    languageFailed = false
-    if (await pickLanguage(select.value) === false) {
-      select.value = languageChoice()
-      languageFailed = true
-    }
-  }
   function browserChanged() {
     automatic = browserLocale()
     if (!languageChoice()) void pickLanguage('')
-  }
-  function showGuide() {
-    if (more.matches(':popover-open')) {
-      more.hidePopover()
-      moreButton.focus()
-    }
-    help = true
   }
   onMount(() => setTheme(dark))
 </script>
@@ -95,18 +96,18 @@
     </button>
   </div>
   <div class="end">
-    <button class="icon-btn more-btn" bind:this={moreButton} popovertarget="more-menu" aria-label={t('more')} title={t('more')}>
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#ellipsis" /></svg>
-    </button>
+    {@render children()}
     {#if inspectorOpen !== null}
       {@const label = inspectorOpen ? t('hideSettings') : t('showSettings')}
       <!-- The label and icon carry the state, so the button never shows a pressed look. -->
-      <button class="icon-btn" aria-label={label} title={label} aria-controls="inspector"
+      <button class="icon-btn filled" aria-label={label} title={label} aria-controls="inspector"
         onclick={(e) => { e.currentTarget.focus({ preventScroll: true }); oninspector() }}>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{inspectorOpen ? 'panel-right-close' : 'panel-right-open'}" /></svg>
       </button>
     {/if}
-    {@render children()}
+    <button class="icon-btn filled more-btn" popovertarget="more-menu" aria-haspopup="menu" aria-label={t('more')} title={t('more')}>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#ellipsis" /></svg>
+    </button>
   </div>
 </header>
 
@@ -124,36 +125,8 @@
   </div>
 </div>
 
-<div id="more-menu" class="menu more" popover="auto" bind:this={more}>
-  <!-- Phones move Details here to leave the image name room in the header. -->
-  <button class="item details" disabled={!detailsEnabled} onclick={() => { more.hidePopover(); ondetails() }}>
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#info" /></svg>
-    <span class="label">{t('details')}</span>
-  </button>
-  <button class="item" onclick={showGuide}>
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#circle-help" /></svg>
-    <span class="label">{t('help')}</span>
-  </button>
-  <hr />
-  <label class="item language">
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#globe" /></svg>
-    <span class="label">{t('language')}</span>
-    <span class="value">{languageName}</span>
-    <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg>
-    <select aria-label={t('language')} value={languageChoice()} onchange={e => switchLanguage(e.currentTarget)}
-      onblur={() => (languageFailed = false)}>
-      <option value="">{t('automatic')} · {localeName(automatic)}</option>
-      {#each locales as id (id)}
-        <option value={id} lang={id}>{languageLabel(id)}</option>
-      {/each}
-    </select>
-  </label>
-  {#if languageFailed}<p role="alert" class="language-error">{t('languageFailed')}</p>{/if}
-  <button class="item" onclick={switchTheme}>
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{dark ? 'sun' : 'moon'}" /></svg>
-    <span class="label">{themeLabel}</span>
-  </button>
-</div>
+<Menu id="more-menu" label={t('more')} items={more} />
+{#if languageFailed}<p role="alert" class="language-error">{t('languageFailed')}</p>{/if}
 
 <Dialog open={help} labelledby="help-title" onclose={() => (help = false)}>
   <div class="help-head">
@@ -180,7 +153,9 @@
     min-height: var(--head-h); gap: 14px;
   }
   .start, .end, .brand, .document, .filename, .open { display: flex; align-items: center; }
-  .end { justify-content: flex-end; gap: 16px; }
+  .end { justify-content: flex-end; gap: 8px; }
+  /* Toolbar buttons beside Save share its filled look. */
+  .icon-btn.filled { background: var(--button-bg); color: var(--gl-color-text); }
   .start { gap: 22px; }
   .brand { flex: none; gap: 8px; }
   .brand img { display: block; width: auto; height: 30px; }
@@ -199,58 +174,18 @@
   .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 25vw; }
   .chevron { width: 15px; height: 15px; color: var(--gl-color-text-muted); }
   .info { width: 34px; }
-  .brief, .item.details { display: none; }
+  .brief, :global(#more-menu .details) { display: none; }
   .more-btn { anchor-name: --more-button; }
-  /* The menu and the language picker share one spot: right-aligned under the button, kept on screen. */
-  .more { --more-w: min(280px, 100vw - 24px); --more-right: clamp(12px, anchor(--more-button right, 12px), 100vw - var(--more-w) - 12px); }
-  .more { inset: calc(var(--head-h) - 3px) var(--more-right) auto auto; width: var(--more-w); padding: 6px; }
-  .item {
-    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 4px 10px;
-    border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer;
-    font: 500 .875rem/1.3 var(--gl-font-family); text-align: start; transition: background-color .15s;
+  /* Right-aligned under the button, kept on screen. */
+  :global(#more-menu) {
+    --more-w: min(280px, 100vw - 24px);
+    position: fixed; width: var(--more-w);
+    inset: calc(var(--head-h) - 3px) clamp(12px, anchor(--more-button right, 12px), 100vw - var(--more-w) - 12px) auto auto;
   }
-  .item .icon { width: 18px; height: 18px; color: var(--gl-color-text-muted); }
-  .item:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-  .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .value { color: var(--gl-color-text-muted); font-weight: 450; text-align: end; }
-  .item .chevron { width: 15px; height: 15px; margin-inline-start: -6px; }
-  .more hr { border: 0; border-top: 1px solid var(--gl-border-subtle); margin: 5px 8px; }
-  .language-error { padding: 2px 10px 8px; font-size: .8125rem; color: var(--gl-color-text-muted); }
-  .language { position: relative; }
-  .language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
-  .language:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: -2px; }
-  .language:has(select:open) { background: var(--accent-bg); color: var(--ring); }
-  .language:has(select:open) :is(.icon, .value) { color: inherit; }
-  .language option { color: var(--gl-color-text); background: var(--floating); }
-  /* Keep native keyboard navigation, typeahead and the system picker on older browsers. */
-  @supports (appearance: base-select) and selector(::picker(select)) {
-    .language select, .language select::picker(select) { appearance: base-select; }
-    .language select {
-      opacity: 1; border: 0; padding: 0; outline: none; background: transparent;
-      color: transparent; font-size: 0; min-inline-size: 0;
-    }
-    .language select::picker-icon { display: none; }
-    .language select::picker(select) {
-      position: fixed; position-area: none; position-try-fallbacks: none;
-      inset: calc(var(--head-h) - 3px) 12px auto auto;
-      right: var(--more-right); margin: 0; padding: 7px;
-      width: var(--more-w); max-height: calc(100dvh - var(--head-h) - 14px);
-      overflow: auto; overscroll-behavior: contain; scroll-padding: 7px;
-      background: var(--floating); color: var(--gl-color-text); box-shadow: var(--menu-shadow);
-      border: 1px solid var(--gl-border-medium); border-radius: 14px;
-      font: 400 .875rem/1.35 var(--gl-font-family);
-    }
-    .language option {
-      display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 38px;
-      white-space: normal; overflow-wrap: anywhere; cursor: pointer; border-radius: 8px;
-      font: inherit; background: transparent;
-    }
-    .language option::checkmark { order: 1; margin-inline-start: auto; font-weight: 700; }
-    @media (hover: hover) { .language option:hover { background: var(--hover); } }
-    .language option:checked { background: var(--accent-bg); color: var(--ring); font-weight: 600; }
-    .language option:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-    .language option:first-child { margin-bottom: 6px; }
-    @media (any-pointer: coarse) { .language option { min-height: 44px; } }
+  .language-error {
+    position: fixed; top: calc(var(--head-h) + 4px); right: 12px; z-index: 30; max-width: min(320px, 100vw - 24px);
+    padding: 12px 14px; border: 1px solid var(--gl-border-medium); border-radius: 12px;
+    background: var(--floating); box-shadow: var(--menu-shadow); font-size: .875rem;
   }
   .current { font-size: .8125rem; color: var(--gl-color-text-muted); padding: 4px 8px 12px; overflow-wrap: anywhere; }
   #image-options { inset-inline: 0; margin-inline: auto; width: min(288px, 100vw - 24px); }
@@ -266,11 +201,11 @@
   .guide-body section { margin-bottom: 18px; }
   .guide-body a { min-height: 44px; gap: 6px; }
   @media (hover: hover) {
-    .open:hover, .filename:hover, .samples button:hover, .item:not(:disabled):hover { background: var(--hover); }
+    .open:hover, .filename:hover, .samples button:hover { background: var(--hover); }
     .open.primary:hover { background: var(--primary-hover); }
   }
   @media (any-pointer: coarse) {
-    .open, .filename, .item { min-height: 44px; }
+    .open, .filename { min-height: 44px; }
     .info { width: 44px; }
   }
   @media (max-width: 67rem) {
@@ -286,7 +221,7 @@
     .filename { padding: 0 4px; }
     .open { padding-inline: 12px; gap: 7px; }
     .info { display: none; }
-    .item.details { display: flex; }
+    :global(#more-menu .details) { display: flex; }
   }
   @media (max-width: 48rem), (max-width: 62rem) and (max-height: 559px) {
     .open span:not(.brief) { display: none; }

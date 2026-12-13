@@ -194,7 +194,7 @@ h1, h2, h3, p { margin: 0; }
   .dock:not(.side):has(.block:not([hidden])) { max-height: calc(var(--app-h, 100dvh) * .68); }
 }
 @container layout (max-width: 18rem) {
-  .top, .menu { --head-h: calc(104px + env(safe-area-inset-top)); }
+  .top, .menu, #more-menu { --head-h: calc(104px + env(safe-area-inset-top)); }
   .block .section-head h2 { flex-basis: 100%; }
   .dock .section-head { gap: 4px; justify-content: space-between; }
   .dock .block-title .icon { display: none; }

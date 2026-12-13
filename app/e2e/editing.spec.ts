@@ -6,8 +6,9 @@ import { decodeImage, encodePng } from '../../prototype/src/lib/decode.ts'
 // Phones keep Details in the More menu.
 async function openDetails(page: Page) {
   const details = page.getByRole('button', { name: 'Details', exact: true })
-  if (!await details.isVisible()) await page.getByRole('button', { name: 'More', exact: true }).click()
-  await details.click()
+  if (await details.isVisible()) return details.click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Details' }).click()
 }
 
 // A continuous ramp for blank size fields, or exact blocks for auto-sized replacements.
