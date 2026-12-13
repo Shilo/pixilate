@@ -8,7 +8,7 @@ import { dist2 as d2, srgbToOklab, toe, toeL } from './color.ts'
 const NB8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
 const ACCENT_L = 0.1125 // D58, D63: toe-L contrast of a protected 1-px accent against each 4-neighbour
 const ORPHAN_AGREE = 5, ORPHAN_NEAR = 0.15 // D79: a mixed grid-cell orphan goes when this many neighbours share one colour, or within this ΔE of them
-const TIDY_TAU = 0.08, TIDY_COH = 2, TIDY_HUE = 2, TIDY_FRAG = 10, TIDY_VALLEY = 0.25 // D80: Clean palette on grid cells (see tidyPalette)
+const TIDY_TAU = 0.08, TIDY_COH = 2, TIDY_HUE = 2, TIDY_FRAG = 10, TIDY_VALLEY = 0.25, TIDY_AREA = 100 // D-Clean-palette: Clean palette on grid cells (see tidyPalette)
 const SPECK_AREA = 0.005, SPECK_DE = 0.09 // background-speck rule: share of opaque cells, ΔE to a bg color
 
 /** Squared distance from point P[p..] to segment A[a..]-B[b..] in OKLab. */
@@ -235,7 +235,9 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
 
 /**
  * tidyPalette(indexed, cells?) -> Indexed + `merged` (colours folded away) and `recoloured` (cells changed).
- * D80, the Clean palette on grid cells: a sprinkled near-duplicate shade takes the larger colour it resembles.
+ * D-Clean-palette, the Clean palette on grid cells: a sprinkled near-duplicate shade takes the larger colour it
+ * resembles. Nothing folds unless the drawing holds at least TIDY_AREA opaque cells per palette colour in use:
+ * below that every colour has too few cells to tell a scattered shade from drawn texture (small sprites).
  * Colour i folds into colour j when all of these hold:
  *  - j covers at least as many cells (ties: the lower index is the larger);
  *  - i is sprinkled: its cells average fewer than TIDY_COH 8-neighbours of their own colour, and it lies in at
@@ -248,7 +250,7 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
  * colour: no entry is averaged and no cell moves further than TIDY_TAU. Colours in solid areas or lines,
  * distinct hues, contrasting accents and two colours with a gap between them stay.
  */
-export function tidyPalette(indexed: Indexed, cells: { lab: Float32Array; dominance?: Float32Array; pure?: Uint8Array } | null = null, { tau = TIDY_TAU, coh = TIDY_COH, hue = TIDY_HUE, frag = TIDY_FRAG, valley = TIDY_VALLEY, dom = 0.6 }: { tau?: number; coh?: number; hue?: number; frag?: number; valley?: number; dom?: number } = {}) {
+export function tidyPalette(indexed: Indexed, cells: { lab: Float32Array; dominance?: Float32Array; pure?: Uint8Array } | null = null, { tau = TIDY_TAU, coh = TIDY_COH, hue = TIDY_HUE, frag = TIDY_FRAG, valley = TIDY_VALLEY, area = TIDY_AREA, dom = 0.6 }: { tau?: number; coh?: number; hue?: number; frag?: number; valley?: number; area?: number; dom?: number } = {}) {
   const { w, h, index, palette, rgb } = indexed, n = w * h, K = palette.length / 3, P = toe(palette)
   const N = new Float64Array(K), Np = new Float64Array(K), A = new Float64Array(K * K) // A[i * K + j]: ordered 8-neighbour pairs (cell of i, neighbour of j)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -263,6 +265,9 @@ export function tidyPalette(indexed: Indexed, cells: { lab: Float32Array; domina
       if (u >= 0) A[v * K + u]++
     }
   }
+  let opaque = 0, inUse = 0
+  for (let q = 0; q < K; q++) if (N[q]) { opaque += N[q]; inUse++ }
+  if (opaque < area * inUse) return { ...indexed, merged: 0, recoloured: 0 }
   const dd = (i: number, j: number) => { const dL = P[i * 3] - P[j * 3], da = hue * (P[i * 3 + 1] - P[j * 3 + 1]), db = hue * (P[i * 3 + 2] - P[j * 3 + 2]); return dL * dL + da * da + db * db }
   const into = Int32Array.from({ length: K }, (_, q) => q), members: number[][] = Array.from({ length: K }, (_, q) => [q])
   // F[q]: 8-connected pieces of colour q (with everything folded into it); all colours, or only `only`

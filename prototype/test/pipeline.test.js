@@ -282,7 +282,7 @@ describe('convert: Step 4 path table on a degraded GPT-like input', () => {
     expect(same(off.image, on.image)).toBe(false)
   })
 
-  it('Clean folds a sprinkled near-duplicate shade into a tidier palette; Faithful keeps it and stays recommended (D80)', () => {
+  it('Clean folds a sprinkled near-duplicate shade into a tidier palette; Faithful keeps it (D-Clean-palette)', () => {
     // 40 x 40 cells at 8 px: one brown whose lightness wanders cell by cell (most cells near the base, a thinning
     // tail of lighter ones), with +-1 jitter per pixel so no cell is exact
     const Nc = 40, K = 8, W = Nc * K, data = new Uint8ClampedArray(W * W * 4), base = new Float64Array(3), rgb = new Float64Array(3)
@@ -302,9 +302,6 @@ describe('convert: Step 4 path table on a degraded GPT-like input', () => {
     expect(clean.report.cleanup.changed.tidy).toBeGreaterThan(100)
     expect(clean.report.output.colors).toBeLessThan(faithful.report.output.colors)
     expect(same(convert(img, { ...o, cleanup: true }).image, clean.image)).toBe(true)
-    const cs = convertCandidates(img, { targetW: Nc, targetH: Nc })
-    expect(cs.recommended).toBe('grid') // a tidied palette is a style choice, not a light touch
-    expect(cs.recommendation.evidence).toMatch(/Clean tidied the palette/)
   })
 
   it('contain and cover also work on the grid route', () => {

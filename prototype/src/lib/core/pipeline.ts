@@ -27,8 +27,8 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.15', constants: 49 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/5' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.14', constants: 44 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/4' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -429,7 +429,7 @@ function run(A: Analysis, o: NormalizedOptions) {
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
     if (o.cleanup && !exact) {
-      // D80: on grid cells the Clean palette first folds scattered near-duplicate shades into their larger neighbours
+      // D-Clean-palette: on grid cells the Clean palette first folds scattered near-duplicate shades into their larger neighbours
       if (route === 'grid' && !o.palette) { const t = tidyPalette(ix, cells); ix = t; add({ tidy: t.recoloured }) }
       ix = cleanup(ix, cells, { lattice: route === 'grid' }); add(ix.changed!); lap('cleanup')
     }
@@ -747,7 +747,7 @@ function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: Retu
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center), route = 'auto' | 'grid' | 'raster', cleanup = false (true = the
- *       Clean profile `ai-sprite-crisp/5`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       Clean profile `ai-sprite-crisp/4`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).
@@ -852,10 +852,6 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
   if (!vouched && ramp >= REC_RAMP && !d2 && off >= REC_OFF)
     return { id: 'smooth', rule: 'smooth-upscale-off-target', evidence: `recommended smooth: smooth-upscale evidence (ramp share ${r2(ramp)} >= ${REC_RAMP}) and the ${bw}x${bh} lattice is ${r1(off)}x off the ${fw}x${fh} target` }
   const cc = alias.clean !== alias.grid ? candidates.find((c) => c.id === alias.clean) : null
-  // D80: a Clean that folded palette shades is a style choice, not a light touch; fidelity keeps the recovered colours
-  const tidied = cc?.report.cleanup.changed.tidy ?? 0
-  if (cc && tidied > 0)
-    return { id: 'grid', rule: 'grid', evidence: `recommended grid: Clean tidied the palette (${tidied} cells recoloured), a style choice` }
   if (cc && !d2 && red < REC_REDUCE) {
     const { n, same } = outputAgreement(gc.image, cc.image), agreeOk = same * 100 >= REC_AGREE * n
     const cg = outlineCoverage(gc.image), ccv = outlineCoverage(cc.image), covOk = cg === null || ccv === null || ccv >= cg - REC_COV
@@ -883,8 +879,7 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
  * Identical outputs are deduped (the earlier id survives). Recommendation (recommend(), first match):
  * original when present; class none/weak -> smooth, unless the user set the grid (manualPeriod: rule manual-grid,
  * the grid/Clean choice below without the off-target rule; D66); exact at confidence 1 -> grid; grid failed -> clean
- * else smooth; smooth-upscale evidence with a d1 lattice >= 2x off the target -> smooth; grid when Clean
- * tidied the palette (D80: a style choice); Clean when it
+ * else smooth; smooth-upscale evidence with a d1 lattice >= 2x off the target -> smooth; Clean when it
  * is a light touch (>= 97 % pixel agreement with grid, outline coverage kept; d1, no reduction), or when
  * the grid output is noisy (noise orphans >= 4 % of opaque pixels) and agreement >= 90 % (D55); else grid.
  */

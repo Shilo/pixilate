@@ -253,7 +253,8 @@ describe('removeBackground (cells)', () => {
   })
 })
 
-describe('tidyPalette (D80)', () => {
+describe('tidyPalette (D-Clean-palette)', () => {
+  const tidy = (ix, cells = null) => tidyPalette(ix, cells, { area: 0 }) // the rule itself, without the size gate
   // 0 body, 1 lighter shade (hue-weighted toe distance 0.058 from 0), 2 lighter still (0.049 from 1, 0.107 from 0),
   // 3 a green tint (plain distance 0.045 from 0, hue-weighted 0.090), 4 black
   const RGB = [[120, 90, 70], [136, 104, 82], [150, 116, 92], [96, 100, 84], [0, 0, 0]]
@@ -268,7 +269,7 @@ describe('tidyPalette (D80)', () => {
   const used = (ix) => [...new Set(ix.index)].map((v) => [...ix.rgb.subarray(v * 3, v * 3 + 3)].join(',')).sort()
 
   it('folds a sprinkled near-duplicate shade into the larger colour and keeps that colour unchanged', () => {
-    const out = tidyPalette(field(21, 9, sprinkle(1, 12)))
+    const out = tidy(field(21, 9, sprinkle(1, 12)))
     expect(out.merged).toBe(1)
     expect(out.recoloured).toBe(12)
     expect(used(out)).toEqual(['120,90,70'])
@@ -278,15 +279,15 @@ describe('tidyPalette (D80)', () => {
   it('keeps a shade drawn as a solid area, in a few pieces, or with a different hue', () => {
     const solid = []
     for (let y = 2; y < 6; y++) for (let x = 2; x < 8; x++) solid.push([x, y, 1])
-    expect(tidyPalette(field(21, 9, solid)).merged).toBe(0)
-    expect(tidyPalette(field(21, 9, sprinkle(1, 9))).merged).toBe(0) // 9 pieces: a small detail, not a sprinkle
-    expect(tidyPalette(field(21, 9, sprinkle(3, 12))).merged).toBe(0) // green tint: close in plain distance, not in hue
-    expect(tidyPalette(field(21, 9, sprinkle(4, 12))).merged).toBe(0) // black dots: contrast
+    expect(tidy(field(21, 9, solid)).merged).toBe(0)
+    expect(tidy(field(21, 9, sprinkle(1, 9))).merged).toBe(0) // 9 pieces: a small detail, not a sprinkle
+    expect(tidy(field(21, 9, sprinkle(3, 12))).merged).toBe(0) // green tint: close in plain distance, not in hue
+    expect(tidy(field(21, 9, sprinkle(4, 12))).merged).toBe(0) // black dots: contrast
   })
 
   it('never moves a cell further than the threshold: a shade folded into its neighbour stops the chain', () => {
     const ix = field(21, 13, [...sprinkle(1, 20), ...sprinkle(2, 12, 7)])
-    const out = tidyPalette(ix)
+    const out = tidy(ix)
     expect(out.merged).toBe(1) // 2 -> 1 (the closest pair); 1 with 2 inside is no longer within reach of 0
     expect(used(out)).toEqual(['120,90,70', '136,104,82'])
     for (let p = 0; p < ix.index.length; p++) if (ix.index[p] === 2) expect([...out.rgb.subarray(out.index[p] * 3, out.index[p] * 3 + 3)]).toEqual(RGB[1])
@@ -296,11 +297,16 @@ describe('tidyPalette (D80)', () => {
     const ix = field(21, 9, sprinkle(1, 12)), n = 21 * 9
     const cells = (labOf, pure = 0) => ({ lab: Float32Array.from(Array.from({ length: n }, (_, p) => labOf(p)).flat()), dominance: new Float32Array(n).fill(1), pure: new Uint8Array(n).fill(pure) })
     const exact = (p) => [...TP.subarray(ix.index[p] * 3, ix.index[p] * 3 + 3)]
-    expect(tidyPalette(ix, cells(exact, 1)).merged).toBe(0) // pure cells are the art itself
-    expect(tidyPalette(ix, cells(exact)).merged).toBe(0) // every cell sits on one of two colours: a valley between them
+    expect(tidy(ix, cells(exact, 1)).merged).toBe(0) // pure cells are the art itself
+    expect(tidy(ix, cells(exact)).merged).toBe(0) // every cell sits on one of two colours: a valley between them
     // a continuum: cell colours spread evenly from colour 0 to colour 1 (deterministic), nothing to tell the two apart
     const spread = (p) => { const t = ix.index[p] === 1 ? 0.5 + ((p * 7) % 10) / 12 : ((p * 7) % 12) / 24; return [0, 1, 2].map((k) => TP[k] + t * (TP[3 + k] - TP[k])) }
-    expect(tidyPalette(ix, cells(spread)).merged).toBe(1)
+    expect(tidy(ix, cells(spread)).merged).toBe(1)
+  })
+
+  it('folds nothing below 100 opaque cells per colour in use: a small sprite keeps every shade', () => {
+    expect(tidyPalette(field(21, 9, sprinkle(1, 12))).merged).toBe(0) // 189 cells, 2 colours
+    expect(tidyPalette(field(21, 10, sprinkle(1, 12))).merged).toBe(1) // 210 cells, 2 colours
   })
 })
 
