@@ -23,7 +23,7 @@ function insetRanges(axis: Axis, len: number) {
 
 /**
  * Inset ranges per cell, [x0, x1, y0, y1] in pixels. Separable lattices repeat the axis ranges; a warped
- * lattice (D78) takes cell (i, j)'s x cuts at its row centre and y cuts at its column centre (two
+ * lattice (D-drift) takes cell (i, j)'s x cuts at its row centre and y cuts at its column centre (two
  * fixed-point rounds from the global cuts).
  */
 export function cellRanges(grid: Grid, W: number, H: number) {

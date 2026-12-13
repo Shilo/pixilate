@@ -4,7 +4,7 @@ import { sampleCells, cellRanges } from '../src/lib/core/sample.ts'
 import { convert } from '../src/lib/core/pipeline.ts'
 import { srgbToOklab } from '../src/lib/core/color.ts'
 
-// D78: a drifting AI-style lattice. N x M logical cells of size c whose cut phase slides across the other
+// D-drift: a drifting AI-style lattice. N x M logical cells of size c whose cut phase slides across the other
 // axis (x cuts shift by +-slip c from top to bottom, y cuts from left to right: a shear no single set of
 // global cuts follows), 3 x 3 box-blurred edges (or, with blur 'jitter', a random mix of blurred and sharp per
 // pixel) and small deterministic noise per cell. Truth: the logical cells.
@@ -67,7 +67,7 @@ function match(cells, logical) {
   return ok / n
 }
 
-it('D78: recovers a sheared AI lattice the global spectral gates miss, with band-local cuts', () => {
+it('D-drift: recovers a sheared AI lattice the global spectral gates miss, with band-local cuts', () => {
   for (const seed of [1, 2, 3]) {
     const { img, logical, N, M } = drifting(seed)
     const g = detectGrid(img)
@@ -85,20 +85,20 @@ it('D78: recovers a sheared AI lattice the global spectral gates miss, with band
   }
 })
 
-it('D78: drift detection is deterministic (identical cuts and band cuts on a repeat run)', () => {
+it('D-drift: drift detection is deterministic (identical cuts and band cuts on a repeat run)', () => {
   const { img } = drifting(4)
   const pack = (g) => JSON.stringify({ x: Array.from(g.x.cuts), y: Array.from(g.y.cuts), wx: g.warp.x.cuts.map((c) => Array.from(c)), wy: g.warp.y.cuts.map((c) => Array.from(c)), at: Array.from(g.warp.x.at) })
   expect(pack(detectGrid(img))).toBe(pack(detectGrid(img)))
 })
 
-it('D78: a warp whose bands all equal the global cuts samples exactly like the separable lattice', () => {
+it('D-drift: a warp whose bands all equal the global cuts samples exactly like the separable lattice', () => {
   const { img } = drifting(5)
   const g = detectGrid(img)
   const flat = { ...g, warp: { x: { at: g.warp.x.at, cuts: g.warp.x.cuts.map(() => g.x.cuts) }, y: { at: g.warp.y.at, cuts: g.warp.y.cuts.map(() => g.y.cuts) } } }
   expect(Array.from(cellRanges(flat, img.width, img.height))).toEqual(Array.from(cellRanges({ ...g, warp: null }, img.width, img.height)))
 })
 
-it('D78: Trim crops the band-local cuts with the lattice (exact size, deterministic)', () => {
+it('D-drift: Trim crops the band-local cuts with the lattice (exact size, deterministic)', () => {
   // jittered edges: the pipeline keeps the drift fallback off smooth-upscale ramps, and a plain 3 x 3 box blur on
   // 11 px cells reads as one (ramp share 0.18; the real AI images measured <= 0.07)
   const { img, N, M } = drifting(6, { margin: 6, slip: 0.8, blur: 'jitter' })
@@ -109,7 +109,7 @@ it('D78: Trim crops the band-local cuts with the lattice (exact size, determinis
   expect(Buffer.from(a.image.data).equals(Buffer.from(b.image.data))).toBe(true)
 })
 
-it('D78: few edges on a flat field are no lattice evidence (rejected below 2 edges per line)', () => {
+it('D-drift: few edges on a flat field are no lattice evidence (rejected below 2 edges per line)', () => {
   const W = 400, H = 400, data = new Uint8ClampedArray(W * H * 4)
   for (let p = 0; p < W * H; p++) data.set([200, 190, 180, 255], p * 4)
   for (const [x0, y0] of [[60, 80], [260, 300], [150, 200]]) for (let y = y0; y < y0 + 11; y++) for (let x = x0; x < x0 + 11; x++) data.set([30, 30, 60, 255], (y * W + x) * 4)

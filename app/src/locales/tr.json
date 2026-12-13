@@ -194,7 +194,7 @@
   "style_grid": "Aslına sadık",
   "style_clean": "Temiz",
   "style_smooth": "Yumuşak",
-  "desc_original": "Düzenleme olmadan özgün boyut.",
+  "desc_original": "Görseliniz boyuta ve sığdırmaya göre yumuşakça yeniden boyutlandırılır, piksel sanatına dönüştürülmez. Izgara ve araçlar yok sayılır.",
   "desc_grid": "Görselin piksellerini çizildikleri gibi korur.",
   "desc_clean": "Dağınık pikselleri temizler ve piksel resmini küçültürken ince çizgilerin kopmasını önlemeye yardımcı olur.",
   "desc_smooth": "Görselin tamamını seçtiğiniz boyutta yeniden çizer.",

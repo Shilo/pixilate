@@ -1,4 +1,4 @@
-// AI-grid recovery evaluation (D78; docs/reviews/ai-grid-recovery.md). For every PNG/JPEG in --in: the grid
+// AI-grid recovery evaluation (D-drift; docs/reviews/ai-grid-recovery.md). For every PNG/JPEG in --in: the grid
 // verdict and recovered size of this engine and of an optional --base engine source (e.g. `git archive main
 // prototype/src` unpacked under .local/), agreement with local rater cell sizes (--truth DIR: <rater>/ratings.json entries
 // { id, cellX, cellY } and an optional consensus.json { truth: [{ id, logicalW, logicalH }] }), and block fidelity:

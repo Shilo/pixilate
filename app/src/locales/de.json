@@ -194,7 +194,7 @@
   "style_grid": "Getreu",
   "style_clean": "Sauber",
   "style_smooth": "Glatt",
-  "desc_original": "Originalgröße ohne Änderungen.",
+  "desc_original": "Dein Bild weich auf Größe und Anpassung skaliert, ohne Pixel-Art. Raster und Werkzeuge bleiben aus.",
   "desc_grid": "Behält die Pixel genau so bei, wie sie gezeichnet wurden.",
   "desc_clean": "Entfernt störende Einzelpixel und hilft, feine Linien beim Verkleinern von Pixelgrafiken zu erhalten.",
   "desc_smooth": "Zeichnet das ganze Bild in deiner Größe neu.",

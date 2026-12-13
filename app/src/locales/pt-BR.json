@@ -194,7 +194,7 @@
   "style_grid": "Fiel",
   "style_clean": "Limpo",
   "style_smooth": "Suave",
-  "desc_original": "Tamanho original, sem edições.",
+  "desc_original": "Sua imagem redimensionada suavemente para o tamanho e ajuste, sem pixel art. Ignora grade e ferramentas.",
   "desc_grid": "Mantém os pixels como foram desenhados.",
   "desc_clean": "Remove pixels soltos e ajuda a manter as linhas finas conectadas ao reduzir a pixel art.",
   "desc_smooth": "Redesenha a imagem inteira no tamanho escolhido.",

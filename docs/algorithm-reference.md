@@ -1,12 +1,12 @@
 # Pixilate algorithm reference
 
-Engine 0.15.0 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
+Engine 0.14.18 · Clean profile `ai-sprite-crisp/8` · December 13, 2026
 
 ## Which style should I use?
 
 | Key | Style | Start here when… | Check before saving |
 | --- | --- | --- | --- |
-| 1 | [Original](#1-original) | You need the decoded source at its own size. | The PNG uses the source dimensions. |
+| 1 | [Original](#1-original) | You want your picture at the chosen size without a pixel-art look. | Soft edges and partial transparency remain. |
 | 2 | [Nearest](#2-nearest) | You want a plain resize or an exact block reduction. | Look for skipped lines and uneven pixel widths. |
 | 3 | [Faithful](#3-faithful) | You see a regular pixel grid, even through blur. | Inspect the detected size and one-pixel details. |
 | 4 | [Clean](#4-clean) | You see stray dots, jagged corners or broken thin strokes. | Compare eyes, lettering, texture and intentional gaps with Faithful. |
@@ -14,29 +14,39 @@ Engine 0.15.0 · Clean profile `ai-sprite-crisp/3` · December 13, 2026
 
 The [picker and keyboard shortcuts](../app/src/lib/copy.ts) follow a fixed comparison sequence. First inspect the source and a simple resize. Then compare grid recovery with and without cleanup. Finally try a fresh raster conversion. Smooth takes a different route, so the sequence does **not** rank quality or filter strength. The recommendation star moves while the keys stay fixed. Shortcuts work with the preview focused.
 
-**Before** is a viewing mode. **Original** selects pixels for export. If the app needs a target size, it offers Original and **Choose a size**. Picking a size enables the comparison. Equal results keep separate labels in the editor. [Preview crops](../app/src/lib/stylePreview.ts) magnify a shared detail and can miss changes elsewhere. The detail is chosen from the source under the Faithful output, never from output colors, so it stays in place when you change the color limit or the style. Check the full canvas at 1× or higher.
+**Before** is a viewing mode that always shows the source. **Original** selects pixels for export: the source smoothly resized to the chosen size and fit. If the app needs a target size, it offers Original at the source size and **Choose a size**. Picking a size enables the comparison. Equal results keep separate labels in the editor. [Preview crops](../app/src/lib/stylePreview.ts) magnify a shared detail and can miss changes elsewhere. The detail is chosen from the source under the Faithful output, never from output colors, so it stays in place when you change the color limit or the style. Check the full canvas at 1× or higher.
 
 ## What the engine does
 
-**CODE-DERIVED** from the [conversion pipeline](../prototype/src/lib/core/pipeline.ts). All work runs locally. [Decoding](../prototype/src/lib/decode.ts) produces RGBA pixels. [Canonicalization](../prototype/src/lib/core/canonical.ts) zeros hidden RGB where alpha is zero. The editor caches Original separately and requests the other styles from [the worker](../app/src/lib/jobs.ts). With a color limit, the worker also returns a limited Original.
+**CODE-DERIVED** from the [conversion pipeline](../prototype/src/lib/core/pipeline.ts). All work runs locally. [Decoding](../prototype/src/lib/decode.ts) produces RGBA pixels. [Canonicalization](../prototype/src/lib/core/canonical.ts) zeros hidden RGB where alpha is zero. The editor caches the source-size Original when an image opens and requests every style, Original included, at the chosen size and color limit from [the worker](../app/src/lib/jobs.ts). With a color limit, the worker also returns the source-size Original with that limit. The editor shows it if the size is later cleared, for example by clearing the only manual grid.
 
 | Setting | Original | Nearest | Faithful, Clean and Smooth |
 | --- | --- | --- | --- |
-| Target dimensions and fit | Source size | Applied | Applied |
+| Target dimensions and fit | Applied (source size until one is chosen, limited when a color limit is set) | Applied | Applied |
 | Manual grid | Ignored | Ignored | Guides grid recovery in Faithful and Clean. Smooth samples the raster. |
-| Color limit | Applied at source size | Applied | Applied |
+| Color limit | Applied | Applied | Applied |
 | Background removal and subject crop | Ignored | Ignored | Applied when requested and supported |
-| Alpha | Decoded; binary with a color limit | Sampled; binary with a color limit | Binary transparent or opaque |
+| Alpha | Averaged, partial alpha kept; binary with a color limit | Sampled; binary with a color limit | Binary transparent or opaque |
 
-**Color limit on Original and Nearest** (CODE-DERIVED, [decisions D76 and D77](planning/prototype-algorithm-design.md#deviations)). Auto leaves both styles byte-identical. With a number N, alpha becomes binary first, as in the other styles: alpha 128 or more is opaque and anything lower is transparent. If the visible pixels already use N colors or fewer, they keep their exact colors. Otherwise the shared [palette construction](../prototype/src/lib/core/palette.ts) runs with one cell per pixel, and every entry is one of the source colors. Above 262,144 visible pixels, the engine divides them in scan order into 262,144 groups of nearly equal size and takes one pixel at a varying offset from each. All visible pixels then snap to the nearest palette entry. This avoids sampling only one phase of a repeating pattern. Very small details can still miss the sample. The export has at most N visible colors, and Details reports the exact count.
+**Color limit on Original and Nearest** (CODE-DERIVED, [decisions D76 and D77](planning/prototype-algorithm-design.md#deviations)). Auto leaves both styles byte-identical. With a number N, alpha becomes binary first, as in the other styles: alpha 128 or more is opaque and anything lower is transparent. For Original this happens after the resize. If the visible pixels already use N colors or fewer, they keep their exact colors. Otherwise the shared [palette construction](../prototype/src/lib/core/palette.ts) runs with one cell per pixel. Above 262,144 visible pixels, the engine divides them in scan order into 262,144 groups of nearly equal size and takes one pixel at a varying offset from each. All visible pixels then snap to the nearest palette entry. This avoids sampling only one phase of a repeating pattern. Very small details can still miss the sample. The export has at most N visible colors, and Details reports the exact count.
 
 Contain preserves proportions with padding, cover crops to fill, and stretch allows distortion. Preview zoom is independent of export. Save enlargement repeats output pixels by an integer factor after style selection. See [settings](../app/src/lib/opts.ts) and [export geometry](../app/src/lib/geometry.ts).
 
 ### 1. Original
 
-`originalStyle` → `identity` → `directResult`. Copy canonical decoded pixels at the source dimensions. Partial transparency survives unless a color limit is set. A PNG export can differ from the input file in compression, format and metadata. A compatibility decoder can also affect colors. See the [PNG specification](https://www.w3.org/TR/png-3/) for sample and alpha semantics.
+`originalStyle` → `resized` → [`resizeImage`](../prototype/src/lib/core/resize.ts) → `directResult`. Fit, crop and centring are the same as Nearest. Each axis is then resized independently:
 
-**Check** [editor export tests](../app/e2e/editing.spec.ts) decode the download and compare pixels with the input.
+- **Reducing.** Each output pixel averages the source pixels it covers, weighted by overlapping area.
+- **Enlarging.** Bilinear interpolation between pixel centres, clamped at the edges.
+- **Equal size.** The axis is copied.
+
+Colour is weighted by alpha, so transparent pixels never tint edges, and averaged in sRGB like browsers and common editors. Weights are integers and rounding is half-even, so the output is identical everywhere and stays within the input's range: no ringing or halos.
+
+Without a size, or at the source size with no crop, Original is the canonical decoded source, with the color limit applied when one is set. A PNG export can differ from the input file in compression, format and metadata, and a compatibility decoder can also affect colors. See the [PNG specification](https://www.w3.org/TR/png-3/) for sample and alpha semantics.
+
+**Why this resize** In a [measured comparison](reviews/original-resize.md), area averaging changed reductions least and has no ringing. Lanczos3 and Catmull-Rom were sharper when enlarging, by about 6–7 % lower error, but overshoot by up to 33 levels at hard edges. Area averaging leaves faint moiré on extreme fine patterns, and bilinear softens large enlargements. See [D78](planning/prototype-algorithm-design.md#deviations). With a color limit, the resized pixels are then limited as described above.
+
+**Check** [resize tests](../prototype/test/resize.test.js) and [editor export tests](../app/e2e/editing.spec.ts) decode the download and compare pixels with the engine.
 
 ### 2. Nearest
 
@@ -50,9 +60,13 @@ For example, reducing five columns to three samples columns 0, 1 and 3. A detail
 
 The internal ID is `grid`. [Grid detection](../prototype/src/lib/core/grid.ts) looks for exact repeated blocks, checks for native 1:1 art, and uses edge spacing and second differences to estimate less regular grids. [Cell sampling](../prototype/src/lib/core/sample.ts) reads inset interiors to avoid contaminated borders. [Kernel fitting](../prototype/src/lib/core/fitcells.ts) helps recover smoothly enlarged cells when supported by the evidence.
 
-**Drifting AI grids** (CODE-DERIVED, [decision D78](planning/prototype-algorithm-design.md#deviations)). AI images often draw pixel blocks whose size is nearly constant while their position slips by part of a block across the image. The whole-image edge spectrum then smears, and the detector above reports a weak grid or none. When that happens, the engine measures the block size from up to 512 rows and 512 columns separately. Each line's edges are compared with themselves at every shift, so a line keeps its own phase and the slip cannot cancel the signal. The size that best separates peaks from troughs across both axes wins, with a guard against choosing half the true size, and each axis then refines it to a fraction of a pixel. If the whole-image estimate for an axis agrees within 3 %, that more precise estimate is used instead. The cuts are placed on the regular lattice of that size and then pulled toward nearby edges. The image is also split into bands about five blocks deep. Each band gets its own cuts, solved outward from the middle band so a slow drift can build up, and each cell is read between the cuts of its own band. The result is a normal grid only when both axes repeat clearly, the cells are mostly uniform and evenly sized, there are at least eight cells per axis and the lines hold enough edges. Otherwise detection keeps its previous verdict. When the earlier weak grid is within one block of the same size on both axes, it keeps its own cuts and is only promoted to a grid. Drift recovery never replaces the 1:1 verdict for low-color art with hard transparency, and it stays off for images that look like a smooth (bilinear or bicubic) enlargement, judged by how many pixels sit on straight color ramps, because those are handled better by the smooth-upscale and raster routes.
+**Drifting AI grids** (CODE-DERIVED, [decision D-drift](planning/prototype-algorithm-design.md#deviations)). AI images often draw pixel blocks whose size is nearly constant while their position slips by part of a block across the image. The whole-image edge spectrum then smears, and the detector above reports a weak grid or none. When that happens, the engine measures the block size from up to 512 rows and 512 columns separately. Each line's edges are compared with themselves at every shift, so a line keeps its own phase and the slip cannot cancel the signal. The size that best separates peaks from troughs across both axes wins, with a guard against choosing half the true size, and each axis then refines it to a fraction of a pixel. If the whole-image estimate for an axis agrees within 3 %, that more precise estimate is used instead. The cuts are placed on the regular lattice of that size and then pulled toward nearby edges. The image is also split into bands about five blocks deep. Each band gets its own cuts, solved outward from the middle band so a slow drift can build up, and each cell is read between the cuts of its own band. The result is a normal grid only when both axes repeat clearly, the cells are mostly uniform and evenly sized, there are at least eight cells per axis and the lines hold enough edges. Otherwise detection keeps its previous verdict. When the earlier weak grid is within one block of the same size on both axes, it keeps its own cuts and is only promoted to a grid. Drift recovery never replaces the 1:1 verdict for low-color art with hard transparency, and it stays off for images that look like a smooth (bilinear or bicubic) enlargement, judged by how many pixels sit on straight color ramps, because those are handled better by the smooth-upscale and raster routes.
 
 The pipeline can use native cells, lock a nearby grid to the target, enlarge by repetition, or [reduce by fractional coverage](../prototype/src/lib/core/resample.ts). The reducer groups close tones, weighs their coverage and protects thin high-contrast features. Large reductions also use core continuity rules. Faithful skips the optional Clean profile. With no usable grid, the editor offers the same raster pixels as Smooth under Faithful.
+
+**No blank style.** A visible subject must never come out blank. If a grid reading would return no visible pixel, or one colour while the source has several, that style is rendered with the raster path instead and its report says `path: fallback-raster` with the raster route. Clean retries without its profile when the profile caused the loss. A user-set grid (`manualPeriod`) is explicit and keeps the grid path. An opaque lattice whose cells already mix several colours keeps its own coarse reading, because the raster path measured lower exact-colour fidelity there. See [decision D79](planning/prototype-algorithm-design.md#deviations) and [blank tests](../prototype/test/blank.test.js).
+
+For an unmasked conversion without trimming, background removal or a manual period, the requested size can supply a grid period when detection finds weak or no grid evidence. Alpha and visible OKLab color edges must agree with that period on both axes. The engine compares several phases and favors zero when the gain is small. For accepted phases it adjusts the source cuts with the same output-cell indices. Clean uses the same cuts before cleanup. An offset near half a cell is ambiguous, and offsets a whole cell apart describe the same seams. On transparent art, ink where the nearest offset needs empty canvas means the art may sit one cell further along, so the fallback declines. See the [phase evaluation](reviews/faithful-phase.md).
 
 **Method sources** The [unfake.js review](research-spikes/products/unfake-js.md) traces the detector, grid lock, elastic boundaries and inset sampling to version 1.4.0. The [Retro Diffusion fixer review](research-spikes/products/retro-diffusion-pixel-art-fixer.md) documents the rule for preferring the smallest qualifying grid period. See the [detector design](planning/prototype-algorithm-design.md#approximate-grid-detector) for Pixilate’s thresholds and modifications.
 
@@ -61,6 +75,8 @@ The pipeline can use native cells, lock a nearby grid to the target, enlarge by 
 ### 4. Clean
 
 Clean applies [indexed cleanup](../prototype/src/lib/core/cleanup.ts) to grid recovery or, without a grid, to raster conversion. It evaluates isolated colors, pinholes, small islands and staircase corners. Strong source evidence and texture checks protect some intentional details. An isolated eye or highlight can still resemble noise.
+
+**Large continuous-tone reductions.** For the opaque images described under Smooth, Clean combines one part selected color with nine parts coverage-weighted mean, then runs paired detail recovery. Auto tries eight colors. If more than 5% of visible cells shift by over 0.10 OKLab during quantization, it rebuilds with up to sixteen colors. The test runs before cleanup and excludes transparent padding. This gives broad, flat regions and strong boundaries. A small face or a color used only for highlights can disappear. A supplied palette or color count takes precedence. When replacing an isolated shade, Clean minimizes squared toe-OKLab distance divided by the number of neighbors of that color. The orphan pass reads earlier replacements in row order so neighbors can pair up. This can favor the top or left side of a texture. It stops after this pass, keeping protected accents and dither cells. On large transparent cutouts, Clean uses the same outline rule as Smooth. Elsewhere it keeps highlights above .65 lightness. For other cells it moves the target lightness 80% toward the local mean and keeps the a and b coordinates of the selected color. Clean takes the covered sample nearest to that target in OKLab. It builds up to twenty-eight colors on Auto and only joins isolated shades below 0.18 toe-OKLab distance. This keeps a bright accent from taking on the surrounding shadow color. The grid route keeps its existing cleanup.
 
 **Letter corners.** Clean can remove a corner that looks like an extra pixel on a staircase. It now leaves the corner in place if the neighboring diagonal space has ink on all four sides, the inside matches the background just outside both arms, and one straight stroke extends beyond that space. This protects the stem of a tiny B without needing to recognize text. It cannot reconstruct letters already lost during resizing.
 
@@ -81,6 +97,8 @@ This conservative rule can leave a missing bar inside a closed frame. Even one n
 
 `resampleToTarget` in [resample.ts](../prototype/src/lib/core/resample.ts) area-samples premultiplied linear-light colors at four times the fitted width and height. An alpha-weighted Kuwahara filter favors low-variance regions. For each output cell, a [PixelOE](https://github.com/KohakuBlueleaf/PixelOE) contrast rule can favor a light or dark extreme. Otherwise the selector chooses the sample closest to the center-weighted perceptual mean. On thin light or dark ridges it uses an extreme from the unfiltered samples to keep contrast. Palette selection and binary alpha produce the final pixels.
 
+**Large continuous-tone reductions.** With no detected grid, trim or background removal, a reduction of at least 6× on both axes can temper extreme highlights and shadows. Opaque inputs need over 256 colors. If both axes shrink by more than 16×, opaque images keep the normal selector and cleanup because each working sample already covers more than 4×4 source pixels. Cutouts require at least 12× reduction per axis and at least 5% of pixels below alpha 128. Partial alpha bypasses the 256-color screen. Both require over 64 RGB groups among pixels with alpha at least 128, keeping the top four bits of each channel. Smooth averages the selected color equally with the OKLab mean of the sixteen unfiltered area samples on opaque inputs. For cutouts, a visible cell beside transparency takes the darkest covered sample if at least two of its sixteen samples have lightness at most .35. Otherwise a selection at least .15 darker than the covered mean moves toward that mean by 45% in lightness, then takes all three color components from the covered sample nearest that lightness. Coverage of at least half qualifies a sample. This avoids blending the outline into the fill. A thin line with little support can still disappear. Both styles retain the selector’s binary mask on this path. Paired detail recovery still runs afterward. After palette construction Smooth joins an isolated shade to a neighboring color only when the replacement chosen by Clean’s distance and support rule is less than 0.08 away in toe-OKLab. Protected high-contrast accents and dither cells stay. Faithful shares this fallback. Clean uses a smaller automatic palette and more averaging on opaque inputs. See the [raster evaluation](reviews/raster-styles.md).
+
 **Paired dark details.** At reductions of 4× or greater on both axes, the raster path checks for a pair of small dark marks the ordinary selection missed. Each needs a consistent dark center inside an almost opaque, lighter ring. The two centers must have similar colors and lie on the same row, two to six output pixels apart. A nearby third mark can veto the pair even if it is too faint to restore. Each restored cell takes the lightest center sample from its own source region before palette selection. This rule also applies when other styles use the raster path. It recognizes geometry, so it can preserve paired decorations as well as eyes. Tilted or off-center marks can still disappear. See the [paired detail tests](../prototype/test/raster-detail.test.js).
 
 Smooth can discard fine texture or simplify an intentional outline. Compare it with Faithful when a source grid seems plausible. [Content-Adaptive Image Downscaling](https://johanneskopf.de/publications/downscaling/) studies feature-aligned sampling using optimized kernels. Pixilate uses a different, deterministic sequence. See [resampling tests](../prototype/test/resample.test.js).
@@ -93,12 +111,12 @@ Smooth can discard fine texture or simplify an intentional outline. Compare it w
 
 ## Why a style is recommended
 
-**Editor safeguard in 0.14.10.** If a plain reduction to a smaller width and height would recommend a solid, opaque image, Pixilate checks whether Smooth retains visible detail. It requires multiple opaque colors and at least two pixels outside the usual color agreement threshold. This can rescue thin lines. It can also preserve high-contrast noise. The [style study](reviews/style-validation.md) covers this tradeoff and compares all five outputs with the earlier engine.
+**Editor safeguard in 0.14.10.** If a plain reduction to a smaller width and height would recommend a solid, opaque image, Pixilate checks whether Smooth retains visible detail. It requires multiple opaque colors and at least two pixels outside the usual color agreement threshold. This can rescue thin lines. It can also preserve high-contrast noise. The [style study](reviews/style-validation.md) covers this tradeoff and compares all five outputs with the earlier engine. Since [decision D90](planning/prototype-algorithm-design.md#deviations), the grid and Clean outputs themselves keep the subject, so this recommendation rule mainly covers a deliberately kept grid (a user-set grid or a colour limit).
 
 **CODE-DERIVED.** Read `buildCandidates` and `recommend` in [pipeline.ts](../prototype/src/lib/core/pipeline.ts) in that order. A manual selection stays separate from the automatic choice.
 
 - **Nearest** gets priority for an unedited resize that exactly recovers aligned, uniform square blocks at the detected dimensions, or an eligible whole-number enlargement of unambiguous, limited-palette pixel art.
-- **Original** can win at unchanged size when no conversion settings require processing.
+- **Original** can win only at unchanged size when no conversion settings require processing. At any other size it is a reference, never recommended.
 - **Smooth** usually wins for absent or weak grids without a manual override. It can also win when smooth enlargement evidence is strong and the requested size is far from the inferred grid.
 - **Faithful** is preferred for a confident exact grid after the direct cases. It is also the usual choice for substantial grid reductions. Choose Clean manually to inspect stroke recovery on those images.
 - **Clean** can win when it differs from Faithful, agrees on at least 97% of evaluated pixels and passes the outline check. A noisy-grid exception allows 90% agreement with at least 12 noise pixels covering at least 4% of opaque pixels. These rules exclude second-difference grids and reductions of at least 1.25× on both axes.
@@ -127,17 +145,17 @@ The [lettering probe](../prototype/scripts/letter-probe.mjs) compares 15 glyph a
 
 ### Running the checks
 
-**OBSERVED · December 13, 2026 · Node 24.22.1.** The [comparison script](../prototype/scripts/style-comparison.mjs) runs six project-owned procedural sprites through each of five [synthetic presets](../prototype/test/synth.js). It requests the known native canvas size, stretch fit, automatic colors and no background removal. Original matched the canonical decoded input in all 30 checks. Its dimensions differ from the target, so it has no resize score.
+**OBSERVED · December 13, 2026 · Node 24.22.1.** The [comparison script](../prototype/scripts/style-comparison.mjs) runs six project-owned procedural sprites through each of five [synthetic presets](../prototype/test/synth.js). It requests the known native canvas size, stretch fit, automatic colors and no background removal. Original is resized to the same target (area averaging, D78), so it is scored too. Without a target, it still matches the canonical decoded input.
 
 Each cell reports **exact foreground RGBA match % / mean Oklab error**. Higher match and lower error are better. Each sprite has equal weight. Pixels transparent in the reference are excluded to avoid scoring the synthetic backdrop. The [G2 error](../prototype/test/metrics.js) counts a missing opaque pixel as an error of 1. Rounded values can hide small differences.
 
-| Input preset | Nearest | Faithful | Clean | Smooth |
-| --- | ---: | ---: | ---: | ---: |
-| Uniform integer blocks | 100.0 / 0.000 | 100.0 / 0.000 | 100.0 / 0.000 | 100.0 / 0.000 |
-| Fractional nearest | 70.6 / 0.086 | 100.0 / 0.000 | 100.0 / 0.000 | 77.9 / 0.026 |
-| Fractional bilinear | 69.9 / 0.080 | 97.8 / 0.008 | 97.8 / 0.008 | 87.2 / 0.021 |
-| Heavy grid drift | 0.0 / 0.111 | 0.0 / 0.032 | 0.0 / 0.033 | 0.0 / 0.045 |
-| Heavy JPEG damage | 0.0 / 0.135 | 8.3 / 0.003 | 8.3 / 0.003 | 0.0 / 0.018 |
+| Input preset | Original | Nearest | Faithful | Clean | Smooth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Uniform integer blocks | 100.0 / 0.000 | 100.0 / 0.000 | 100.0 / 0.000 | 100.0 / 0.000 | 100.0 / 0.000 |
+| Fractional nearest | 36.5 / 0.061 | 70.6 / 0.086 | 100.0 / 0.000 | 100.0 / 0.000 | 77.9 / 0.026 |
+| Fractional bilinear | 37.0 / 0.072 | 69.9 / 0.080 | 97.8 / 0.008 | 97.8 / 0.008 | 87.2 / 0.021 |
+| Heavy grid drift | 0.1 / 0.080 | 0.0 / 0.111 | 0.0 / 0.032 | 0.0 / 0.033 | 0.0 / 0.045 |
+| Heavy JPEG damage | 0.8 / 0.051 | 0.0 / 0.135 | 8.3 / 0.003 | 8.3 / 0.003 | 0.0 / 0.018 |
 
 The JPEG row illustrates why both numbers matter. Few colors match byte for byte, yet the average error for Faithful and Clean is small. The table cannot measure unwanted background pixels, visual preference, automatic size detection or performance on arbitrary artwork.
 

@@ -43,6 +43,8 @@ export interface ResultReply extends Omit<ReturnType<typeof convertCandidates>, 
   type: 'result'
   jobId: number
   candidates: Candidate[]
+  /** With a colour limit: Original at the source size, limited (D76); shown when no size is chosen. */
+  limitedOriginal?: Candidate
 }
 export interface Result extends ResultReply { settings: Settings }
 export interface ErrorReply { type: 'error'; jobId: number; code: string | null; message: string }

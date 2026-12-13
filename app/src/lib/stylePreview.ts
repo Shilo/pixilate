@@ -40,9 +40,10 @@ export function detail(candidates: Candidate[], source: Candidate) {
 }
 
 // Map through the same source crop and padding as Before. Never allocate a source-sized canvas.
+// `source` is the decoded source at its own size; a resized Original maps like any other style.
 export function preview(c: Candidate, source: Candidate, area: ReturnType<typeof detail>) {
   const { base, x, y, size } = area
-  const rect = (item: Candidate) => item.id === 'original'
+  const rect = (item: Candidate) => item.report.path === 'noop'
     ? { src: [0, 0, source.width, source.height], dst: [0, 0, source.width, source.height] }
     : beforeRect(item.report, source.width, source.height)
   const a = rect(base), b = rect(c)

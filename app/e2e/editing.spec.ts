@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { radio, CLEAR, INK } from '../../prototype/test/radio.ts'
-import { analyze } from '../../prototype/src/lib/core/pipeline.ts'
+import { analyze, originalStyle } from '../../prototype/src/lib/core/pipeline.ts'
 import { decodeImage, encodePng } from '../../prototype/src/lib/decode.ts'
 
 // Phones keep Details in the More menu.
@@ -38,10 +38,14 @@ async function openRaster(page: Page) {
 }
 
 async function savePng(page: Page, width: number, height: number) {
+  return (await saveImage(page, width, height)).name
+}
+
+async function saveImage(page: Page, width: number, height: number) {
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
   const { img } = await decodeImage(await readFile(await download.path()), 'image/png')
   expect([img.width, img.height]).toEqual([width, height])
-  return download.suggestedFilename()
+  return { name: download.suggestedFilename(), img }
 }
 
 test('unlinked dimensions start blank and an invalid edit blocks stale PNG and recipe saves', async ({ page }) => {
@@ -261,14 +265,15 @@ test('five styles remain selectable for identical outputs and save the selected 
   const best = page.getByRole('radio', { name: /^Faithful, best match/ })
   await original.locator('..').click()
   await expect(original).toBeChecked()
-  await expect(page.locator('.style-info .notes')).toContainText('Original size')
+  await expect(page.locator('.style-info .notes')).toContainText('smoothly resized to your size')
   await summary.click()
   await expect(best).not.toBeChecked()
-  await expect(page.locator('#save')).toHaveAccessibleName(/576\s*×\s*384/)
+  // D78: Original follows the chosen size (the detected 144 × 96), not the 576 × 384 source.
+  await expect(page.locator('#save')).toHaveAccessibleName(/144\s*×\s*96/)
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
   const { img } = await decodeImage(await readFile(await download.path()), 'image/png')
   const { img: src } = await decodeImage(await readFile(new URL('../public/samples/lighthouse.png', import.meta.url)), 'image/png')
-  expect(Buffer.from(img.data).equals(Buffer.from(src.data))).toBe(true)
+  expect(Buffer.from(img.data).equals(Buffer.from(originalStyle(src, { targetW: 144, targetH: 96 }).image.data))).toBe(true)
   await page.getByRole('button', { name: 'Use recommended' }).click()
   await expect(best).toBeChecked()
 
@@ -279,9 +284,44 @@ test('five styles remain selectable for identical outputs and save the selected 
   for (const [i, id] of ['original', 'nearest', 'grid', 'clean', 'smooth'].entries()) {
     await stage.press(String(i + 1))
     await expect(page.locator('.styles input').nth(i)).toBeChecked()
-    const n = i === 0 ? 64 : 16
-    expect(await savePng(page, n, n)).toContain('-' + (id === 'grid' ? 'faithful' : id) + '-')
+    expect(await savePng(page, 16, 16)).toContain('-' + (id === 'grid' ? 'faithful' : id) + '-')
   }
+})
+
+test('Original resizes to the chosen size when shrinking, enlarging and filling', async ({ page }) => {
+  const { width, height } = await openRaster(page)
+  const source = gradient('ramp.png')
+  const { img: src } = await decodeImage(new Uint8Array(source.buffer), 'image/png')
+  const pickOriginal = async () => {
+    if (!await page.locator('.styles').isVisible()) await page.getByRole('button', { name: 'Style', exact: true }).click()
+    await page.locator('.styles input[value=original]').locator('..').click()
+    await expect(page.locator('.styles input[value=original]')).toBeChecked()
+  }
+  const showSize = async () => { if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click() }
+  // No size yet: Original is the source at its own size.
+  await pickOriginal()
+  expect(await savePng(page, 64, 64)).toContain('-original-64x64')
+  for (const n of [24, 300]) {
+    await showSize()
+    await width.fill(String(n))
+    await width.press('Enter')
+    await expect(height).toHaveValue(String(n))
+    await expect(page.locator('#save')).toHaveAccessibleName(new RegExp(`${n}\\s*×\\s*${n}`))
+    await pickOriginal()
+    const { name, img } = await saveImage(page, n, n)
+    expect(name).toContain(`-original-${n}x${n}`)
+    expect(Buffer.from(img.data).equals(Buffer.from(originalStyle(src, { targetW: n, targetH: n }).image.data))).toBe(true)
+  }
+  await showSize()
+  await page.getByRole('button', { name: 'Keep shape' }).click()
+  await width.fill('48')
+  await height.fill('16')
+  await height.press('Enter')
+  await page.getByRole('button', { name: 'Fill', exact: true }).click()
+  await expect(page.locator('#save')).toHaveAccessibleName(/48\s*×\s*16/)
+  await pickOriginal()
+  const { img } = await saveImage(page, 48, 16)
+  expect(Buffer.from(img.data).equals(Buffer.from(originalStyle(src, { targetW: 48, targetH: 16, fit: 'cover' }).image.data))).toBe(true)
 })
 
 test('direct styles bypass a manual grid without clearing it or changing the recommendation', async ({ page }) => {

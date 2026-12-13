@@ -30,7 +30,7 @@ const rows = []
 for (const preset of ['clean-nn-integer', 'nonint-nn', 'nonint-bilinear', 'drift-heavy', 'jpeg-heavy']) {
   const selected = cases.filter(c => c.id.endsWith('/' + preset))
   assert.equal(selected.length, 6)
-  const sums = { nearest: 0, grid: 0, clean: 0, smooth: 0 }
+  const sums = { original: 0, nearest: 0, grid: 0, clean: 0, smooth: 0 }
   const errors = { ...sums }
   for (const { sprite, params, seed } of selected) {
     const { img, truth } = degrade(sprite, params, seed)
@@ -46,6 +46,6 @@ for (const preset of ['clean-nn-integer', 'nonint-nn', 'nonint-bilinear', 'drift
     }
   }
   const score = id => (100 * sums[id] / selected.length).toFixed(1) + ' / ' + (errors[id] / selected.length).toFixed(3)
-  rows.push({ preset, Nearest: score('nearest'), Faithful: score('grid'), Clean: score('clean'), Smooth: score('smooth') })
+  rows.push({ preset, Original: score('original'), Nearest: score('nearest'), Faithful: score('grid'), Clean: score('clean'), Smooth: score('smooth') })
 }
 console.table(rows)

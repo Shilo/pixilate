@@ -12,22 +12,23 @@ type UV = [(i: number) => number, (j: number) => number]
 // analysis (generator report, background estimate, grid), route (grid | raster), explicit background
 // stage, Trim, Stretch/Contain/Cover, palette, optional Clean profile, placement, final validator, report.
 // Pure and synchronous; the worker calls convert() or convertCandidates().
-import { detectGrid, lockGrid } from './grid.ts'
+import { alignRequestedGrid, detectGrid, lockGrid } from './grid.ts'
 import { sampleCells } from './sample.ts'
 import { buildPalette, nearest as nearestEntry } from './palette.ts'
 import { analyzeBackground, cleanup, removeBackground, surfaceAt } from './cleanup.ts'
 import { areaCells, resampleToTarget, reduceToTarget, upscaleInteger } from './resample.ts'
 import { detectGenerator } from './detect.ts'
 import { deconvolveCells, fitKernel } from './fitcells.ts'
-import { createImage, oklabToSrgb, srgbToOklab, toe, toeL } from './color.ts'
+import { createImage, dist2, oklabToSrgb, srgbToOklab, toe, toeL } from './color.ts'
 import { PixilateError, canonicalize, roundHalfEven } from './canonical.ts'
 import { indexImage, q4 } from './orphans.ts'
+import { resizeImage } from './resize.ts'
 
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.0', constants: 43 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/3' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.18', constants: 49 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/8' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -124,7 +125,7 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   }
   lap('background')
   // Ramp evidence of a smooth (bilinear/bicubic) upscale, kept for recommend(). It drives the second-difference
-  // fallback below and keeps detection's drift fallback off (D78): ramp share >= 0.15 or noisy ramp share >=
+  // fallback below and keeps detection's drift fallback off (D-drift): ramp share >= 0.15 or noisy ramp share >=
   // DRIFT_NOISY. OBSERVED: tuning AI images <= 0.07 and <= 0.18; smooth-upscale bench cases the drift lattice
   // mis-sampled >= 0.33 or >= 0.23 (local-only, not rights-cleared, plus procedural).
   const ramp = rampShare(img), noisy = ramp >= 0.15 ? null : rampShareNoisy(img) // noisy: D57, only when the exact share fails
@@ -163,6 +164,8 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   if (o.manualPeriod) {
     grid.evidence.unshift(`manual period ${o.manualPeriod[0]} x ${o.manualPeriod[1]}`)
     if (grid.class === 'none') grid.class = 'weak' // the user vouches for the grid
+  } else if (o.targetW && o.targetH && !o.trim && !o.background && !mask) {
+    grid = alignRequestedGrid(img, grid, o.targetW, o.targetH) ?? grid
   }
   lap('grid')
   return { img, gen, wm, bg, mask, grid, ramp, timingsMs, edges, memo: new Map<unknown, unknown>() }
@@ -279,7 +282,7 @@ function cropTo(img: Image, grid: Grid, cells: Cells, wm: Uint8Array | null, gma
     cuts[0] = 0; cuts[cuts.length - 1] = len
     return { ...a, cuts, count: i1 - i0 }
   }
-  // D78: band-local cuts follow the crop (cut indices sliced, both coordinates shifted)
+  // D-drift: band-local cuts follow the crop (cut indices sliced, both coordinates shifted)
   const subWarp = (w: WarpAxis, i0: number, i1: number, off: number, len: number, offAt: number) => ({
     at: Float64Array.from(w.at, (t) => t - offAt),
     cuts: w.cuts.map((c) => { const s = Float64Array.from(c.subarray(i0, i1 + 1), (v) => Math.min(len, Math.max(0, v - off))); s[0] = 0; s[s.length - 1] = len; return s }),
@@ -321,7 +324,7 @@ function gridReport(grid: Grid, g: Grid, off: number[]) {
     class: grid.class, confidence: grid.confidence, native: [g.x.count, g.y.count], nativeFull: [grid.x.count, grid.y.count],
     period: [r2(g.x.period), r2(g.y.period)], phase: [r2(g.x.phase), r2(g.y.phase)], elastic: [g.x.elastic, g.y.elastic], countDP: [!!g.x.countDP, !!g.y.countDP],
     cuts: { x: Array.from(g.x.cuts, (c) => r2(c + off[0])), y: Array.from(g.y.cuts, (c) => r2(c + off[1])) }, // original source px
-    // D78: band-local cuts of a drifting lattice (x cuts per row band centred at `at`, and y per column band), source px
+    // D-drift: band-local cuts of a drifting lattice (x cuts per row band centred at `at`, and y per column band), source px
     warp: g.warp ? { x: { at: Array.from(g.warp.x.at, (t) => r2(t + off[1])), cuts: g.warp.x.cuts.map((c) => Array.from(c, (v) => r2(v + off[0]))) },
       y: { at: Array.from(g.warp.y.at, (t) => r2(t + off[0])), cuts: g.warp.y.cuts.map((c) => Array.from(c, (v) => r2(v + off[1]))) } } : null,
     evidence: g.evidence === grid.evidence ? grid.evidence : [...grid.evidence, ...g.evidence],
@@ -367,6 +370,32 @@ function rowOf(N: number, T: number) {
   if (k >= 2 && Math.abs(r - k) <= 0.02 * k) return { kind: 'reduce', k }
   if (ki >= 2 && Math.abs(T / N - ki) <= 0.02 * ki && T % ki === 0) return { kind: 'up', k: ki }
   return { kind: 'nonint', k: 0 }
+}
+
+/** D79: does an indexed output show a subject at all? `many` stops at the second visible colour. */
+function visibleSummary(index: ArrayLike<number>) {
+  let pixels = 0, first = -1, many = false
+  for (let i = 0; i < index.length; i++) {
+    const k = index[i]
+    if (k < 0) continue
+    pixels++
+    if (first < 0) first = k
+    else if (k !== first) { many = true; break }
+  }
+  return { pixels, many }
+}
+
+/** D79: the source's visible pixels under Binary(128) and whether they use more than one colour. */
+function sourceSummary(d: Uint8Array | Uint8ClampedArray) {
+  let pixels = 0, first = -1, many = false
+  for (let p = 0; p < d.length; p += 4) {
+    if (d[p + 3] < 128) continue
+    pixels++
+    const key = (d[p] << 16) | (d[p + 1] << 8) | d[p + 2]
+    if (first < 0) first = key
+    else if (key !== first) { many = true; break }
+  }
+  return { pixels, many }
 }
 
 /** One route on a shared analysis. */
@@ -433,13 +462,23 @@ function run(A: Analysis, o: NormalizedOptions) {
   const changed: Record<string, number> = {}
   let reduce = null // D62: core reduction steps (reduceToTarget `steps`), never cleanup counts
   const add = (ch: Record<string, number>, prefix = "") => { for (const k in ch) { const key = prefix ? prefix + k[0].toUpperCase() + k.slice(1) : k; changed[key] = (changed[key] || 0) + ch[k] } }
-  const clean = (cells: Cells) => {
+  const clean = (cells: Cells, continuous?: 'opaque' | 'cutout') => {
+    const cutout = continuous === 'cutout'
     // D48: deconvolved smooth-upscale cells pass the kernel residual (the palette may keep close colours apart)
     const kernelRms = grid.profile === 'd2' && route === 'grid' && A.kernel?.a != null ? A.kernel.rms : null
-    let ix: Indexed = memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms })) // same cells, same options
+    // A smaller Auto palette joins nearby shades before Clean removes isolated pixels.
+    // Keep it out of the shared cache so Smooth always sees its full palette.
+    let ix: Indexed = continuous && o.cleanup && o.colors === 'auto' && !o.palette
+      ? cutout ? buildPalette(cells, { colors: 28 }) : posterPalette(cells)
+      : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms }))
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
-    if (o.cleanup && !exact) { ix = cleanup(ix, cells); add(ix.changed!); lap('cleanup') }
+    if ((continuous || o.cleanup) && !exact) {
+      const mode = !o.cleanup ? 'shading' : cutout ? 'sprite' : 'poster'
+      ix = cleanup(ix, cells, { continuous: continuous ? mode : undefined })
+      add(ix.changed!)
+      lap('cleanup')
+    }
     return ix
   }
   // D50: basis 'cells' (explicit option) = opaque cells on the grid route, alpha > 127 on the raster route
@@ -497,7 +536,8 @@ function run(A: Analysis, o: NormalizedOptions) {
     // nx x ny lattice on src (keyed by the cell box src was cropped to) and its sample
     const at = (nx: number, ny: number) => `${box} ${nx}x${ny}`
     const lock = (nx: number, ny: number) => {
-      const L = memo('lock ' + at(nx, ny), () => lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null, drift: !!grid.warp }))
+      const L = memo('lock ' + at(nx, ny), () => src === img && grid.profile === 'aligned' && nx === N0 && ny === M0
+        ? grid : lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null, drift: !!grid.warp }))
       lap('grid')
       return L
     }
@@ -601,9 +641,19 @@ function run(A: Analysis, o: NormalizedOptions) {
     if (geo.crop) box = [box[0] + geo.crop[0], box[1] + geo.crop[1], box[0] + geo.crop[2], box[1] + geo.crop[3]]
     const src = box[0] || box[1] || box[2] < W || box[3] < H ? cropImage(img, ...box as Box) : img
     fw = geo.fw; fh = geo.fh
-    const cells = noteBg(memo(`raster ${box} ${fw}x${fh}`, () => dropBg(resampleToTarget(src, fw, fh), boxUV(box, fw, fh))))
+    // Keying and trim need unmixed colors. Require a larger footprint for cutouts
+    // so near-native sprite reductions retain their original selector.
+    const large = src.width >= 12 * fw && src.height >= 12 * fh
+    const kind = !hasGrid && !B && !o.trim && src.width >= 6 * fw && src.height >= 6 * fh &&
+      memo('continuous', () => !limitedPalette(src) && rasterKind(src))
+    // Beyond 4x4 source pixels per working sample the area pass already
+    // suppresses detail. A second average can erase small opaque features.
+    const opaque = kind === 'opaque' && !(src.width > 16 * fw && src.height > 16 * fh)
+    const continuous = opaque || (large && kind === 'cutout') ? kind : undefined
+    const blend = continuous === 'cutout' ? (o.cleanup ? 'flat' : 'sprite') : continuous ? (o.cleanup ? 0.9 : 0.5) : 0
+    const cells = noteBg(memo(`raster ${box} ${fw}x${fh} ${blend}`, () => dropBg(resampleToTarget(src, fw, fh, blend), boxUV(box, fw, fh))))
     lap('sample')
-    out = clean(cells)
+    out = clean(cells, continuous)
   }
   if (geo.warning) warnings.push(geo.warning)
 
@@ -635,12 +685,24 @@ function run(A: Analysis, o: NormalizedOptions) {
 const isNoop = (img: Image, o: NormalizedOptions, perCandidate = false) => o.targetW === img.width && o.targetH === img.height && !o.trim && !o.background &&
   o.colors === 'auto' && !o.palette && !o.manualPeriod && (perCandidate || (!o.cleanup && o.route === 'auto'))
 
-/** The unchanged decoded source is independent of the 1024 px conversion target limit. */
+/** Original: the unchanged decoded source without a target (independent of the 1024 px target limit), else the
+ * source resized to targetW x targetH with fit (D78). The colour limit applies (D76/D77); grid and tools do not. */
 export function originalStyle(img: Image, meta: Options = {}): Candidate {
   checkImage(img)
-  const { format, decode, strict, orientation, warnings, colors } = meta
-  const o = normalize({ format, decode, strict, orientation, warnings, colors: colors ?? 'auto' }, false)
-  return { id: 'original', ...identity(img, { ...o, targetW: img.width, targetH: img.height }) }
+  const { format, decode, strict, orientation, warnings, colors, targetW = null, targetH = null, fit = 'contain' } = meta
+  const o = normalize({ format, decode, strict, orientation, warnings, colors: colors ?? 'auto', targetW, targetH, fit }, false)
+  return { id: 'original', ...(targetW == null && targetH == null ? identity(img, { ...o, targetW: img.width, targetH: img.height }) : resized(img, o)) }
+}
+
+/** D78: a plain resize (resize.ts: area when reducing, bilinear when enlarging), placed like Nearest. */
+function resized(img: Image, o: NormalizedOptions) {
+  const width = o.targetW ?? img.width, height = o.targetH ?? img.height, geo = fitBox(img.width, img.height, width, height, o.fit)
+  o = { ...o, targetW: width, targetH: height }
+  if (width === img.width && height === img.height && !geo.crop) return identity(img, o)
+  const part = resizeImage(img, geo.fw, geo.fh, geo.crop as Box | null)
+  const ox = (width - geo.fw) >> 1, oy = (height - geo.fh) >> 1, data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < geo.fh; y++) data.set(part.data.subarray(y * geo.fw * 4, (y + 1) * geo.fw * 4), ((y + oy) * width + ox) * 4)
+  return directResult(img, o, { width, height, data }, geo, undefined, 'resize')
 }
 
 function identity(img: Image, o: NormalizedOptions) {
@@ -714,7 +776,7 @@ function limitColors(image: Image, limit: number) {
   return { image, colors: validate(image, ix, limit), warnings: ix.warnings ?? [] }
 }
 
-function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: ReturnType<typeof fitBox>, grid?: Grid) {
+function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: ReturnType<typeof fitBox>, grid?: Grid, path = geo ? 'nearest' : 'noop') {
   const fw = geo?.fw ?? img.width, fh = geo?.fh ?? img.height
   const limited = o.colors === 'auto' ? null : limitColors(image, o.colors)
   if (limited) image = limited.image
@@ -727,7 +789,7 @@ function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: Retu
       generator: null,
       // Keep the source grid overlay when Faithful deduplicates into Nearest.
       ...(grid ? { grid: gridReport(grid, grid, [0, 0]), route: 'grid' as const } : { grid: null, route: null }),
-      path: geo ? 'nearest' : 'noop', trim: { enabled: false, tau: 0, comparison: '>', box: null } as ReturnType<typeof run>['report']['trim'],
+      path, trim: { enabled: false, tau: 0, comparison: '>', box: null } as ReturnType<typeof run>['report']['trim'],
       fit: { mode: o.fit, anchor: 'center', basis: grid ? [fw, fh] : [img.width, img.height], basisUnit: grid ? 'cells' : 'px', crop: geo?.crop ?? null, resized: [fw, fh], offset: [(image.width - fw) >> 1, (image.height - fh) >> 1] },
       background: { mode: false, estimate: null, applied: false, reason: 'off', removed: 0, specks: 0, connectivity: null, metric: null, tolerance: null, comparison: null, halo: { enabled: false, changed: 0 } },
       cleanup: { profile: null, changed: {} as Record<string, number> }, alphaPolicy: limited ? ALPHA_POLICY : null,
@@ -738,11 +800,66 @@ function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: Retu
   }
 }
 
+/** D79: below this mean cell dominance an opaque lattice is coarser than the art (its cells mix colours). */
+const FALLBACK_DOM = 0.8
+
+/**
+ * D79: an opaque source read on an opaque lattice whose cells mix several colours is a genuine coarse
+ * reduction: every output at this target is an approximation. Measured: proc-ui/bicubic-x8 (0.54) and
+ * onebit-td/native (0.73) both lose exact-colour fidelity under the raster route (0.535 -> 0.352 and
+ * 0.887 -> 0.702 emSnap), while uniform cells (>= 0.85) gain (0.518 -> 1.000 on gen-lines/nonint56).
+ */
+function coarseMixedLattice(A: Analysis, g: { native: number[]; cuts: { x: number[]; y: number[] } }) {
+  const d = A.img.data
+  for (let p = 3; p < d.length; p += 4) if (d[p] < 128) return false
+  const grid = { x: { count: g.native[0], cuts: Float64Array.from(g.cuts.x) }, y: { count: g.native[1], cuts: Float64Array.from(g.cuts.y) } } as unknown as Grid
+  const c = sampleCells(A.img, grid)
+  const n = c.w * c.h
+  if (!n) return false
+  let sum = 0
+  for (let i = 0; i < n; i++) {
+    if (!c.alpha[i]) return false
+    sum += c.dominance[i]
+  }
+  return sum / n < FALLBACK_DOM
+}
+
+/**
+ * D79: a style must never come out blank for a visible subject. A grid-route reduction can lose every
+ * pixel or every colour when the lattice is coarse or wrong (its cell insets then hold no opaque pixel
+ * and its means collapse to the backdrop), and Clean can erase the last rare colour. Render the raster
+ * route for that style instead (Clean retries without the profile), which keeps the subject.
+ */
+function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run>): ReturnType<typeof run> {
+  const route = r.report.route
+  if (o.manualPeriod || (route !== 'grid' && !o.cleanup) || !r.indexed) return r // a user grid is explicit
+  const shown = visibleSummary(r.indexed.index)
+  if (shown.pixels && shown.many) return r
+  const src = sourceSummary(A.img.data)
+  if (!src.pixels || (shown.pixels && !src.many)) return r
+  if (route === 'grid' && r.report.grid && coarseMixedLattice(A, r.report.grid)) return r
+  const tried = new Set<string>()
+  for (const cleanupAlt of o.cleanup ? [true, false] : [false]) {
+    const key = `raster ${cleanupAlt}`
+    if (key === `${route} ${o.cleanup}` || tried.has(key)) continue
+    tried.add(key)
+    const alt = run(A, { ...o, route: 'raster', cleanup: cleanupAlt })
+    const kept = alt.indexed ? visibleSummary(alt.indexed.index) : { pixels: 0, many: false }
+    if (!kept.pixels || (src.many && !kept.many)) continue
+    return { ...alt, report: {
+      ...alt.report,
+      path: 'fallback-raster',
+      warnings: [...alt.report.warnings, 'grid route refused: the reduction had no visible subject, used raster'],
+    } }
+  }
+  return r
+}
+
 /**
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center), route = 'auto' | 'grid' | 'raster', cleanup = false (true = the
- *       Clean profile `ai-sprite-crisp/3`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       Clean profile `ai-sprite-crisp/8`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).
@@ -753,7 +870,8 @@ export function convert(img: Image, opts: Options = {}, bytes: Uint8Array | null
   checkImage(img)
   const o = normalize(opts)
   if (isNoop(img, o)) return identity(img, o)
-  return run(analysis(img, o, bytes), o)
+  const A = analysis(img, o, bytes)
+  return keepSubject(A, o, run(A, o))
 }
 
 const sameImage = (a: Image, b: Image) => a.width === b.width && a.height === b.height && a.data.every((v, i) => v === b.data[i])
@@ -816,6 +934,33 @@ function outlineCoverage(img: Image) {
     else if (!n) ol += 0.5
   }
   return nb ? ol / nb : null
+}
+
+// Ignore transparent padding. Expand Auto if more than 5% of visible cells
+// shifted by over 0.1 OKLab before isolated-shade cleanup.
+function posterPalette(cells: Cells) {
+  const ix = buildPalette(cells, { colors: 8 })
+  let visible = 0, misses = 0
+  for (let p = 0; p < ix.index.length; p++) {
+    const i = ix.index[p]
+    if (i < 0) continue
+    visible++
+    if (dist2(cells.lab, 3 * p, ix.palette, 3 * i) > 0.1 * 0.1) misses++
+  }
+  return misses * 20 > visible ? buildPalette(cells, { colors: 16 }) : ix
+}
+
+function rasterKind({ data }: Image) {
+  const bins = new Uint8Array(4096)
+  let count = 0, clear = 0, opaque = true
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] !== 255) opaque = false
+    if (data[i + 3] < 128) { clear++; continue }
+    const key = (data[i] >> 4) * 256 + (data[i + 1] >> 4) * 16 + (data[i + 2] >> 4)
+    if (!bins[key]) { bins[key] = 1; count++ }
+  }
+  if (count <= 64) return false
+  return opaque ? 'opaque' : clear * 4 >= data.length * 0.05 && 'cutout'
 }
 
 function limitedPalette(img: Image) {
@@ -919,13 +1064,14 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
     let r
     try {
       r = id === 'nearest' ? nearest(A.img, o, recover ? A.grid : undefined)
-        : over ? run(A, { ...o, ...over }) : identity(img, o)
+        : over ? keepSubject(A, { ...o, ...over }, run(A, { ...o, ...over })) : identity(img, o)
     } catch (e) {
       if (!(e instanceof PixilateError)) throw e
       failed.push({ id, code: e.code, message: e.message }); firstError ??= e
       continue
     }
-    const dup = candidates.find((c) => sameImage(c.image, r.image))
+    const dup = r.report.path === 'fallback-raster' ? undefined
+      : candidates.find((c) => c.report.path !== 'fallback-raster' && sameImage(c.image, r.image))
     if (styles) {
       const style: Candidate = { id, ...r }
       if (dup) style.image = dup.image
@@ -942,16 +1088,18 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
   if (o.manualPeriod && (cls === 'none' || cls === 'weak') && rule.rule !== 'identity' && rule.rule !== 'grid-failed') // D66
     rule = { id: rule.id, rule: 'manual-grid', evidence: `recommended ${rule.id}: your pixel grid (${A.grid.x.count}×${A.grid.y.count})` }
   if (styles) {
-    // D76: with a colour limit Original and Nearest follow it too (the Original cached at open stays unlimited)
-    if (o.colors !== 'auto') {
-      const { format, decode, strict, orientation, warnings } = opts
-      styles.unshift(originalStyle(img, { format, decode, strict, orientation, warnings, colors: o.colors }))
-    }
     if (!alias.nearest) {
       const direct = nearest(A.img, { ...o, trim: false, trimBasis: 'pixels', background: false,
         palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' })
       const dup = candidates.find(c => sameImage(c.image, direct.image))
       styles.push({ id: 'nearest', ...direct, image: dup?.image ?? direct.image })
+    }
+    // D78: Original follows the size, fit and colour limit (D76/D77) unless the identity spec above already holds it.
+    if (!alias.original) {
+      const direct = resized(img, { ...o, trim: false, trimBasis: 'pixels', background: false,
+        palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' })
+      const dup = candidates.find(c => sameImage(c.image, direct.image))
+      styles.push({ id: 'original', ...direct, image: dup?.image ?? direct.image })
     }
     // With no detected grid, Faithful uses the engine's uncleaned raster fallback.
     const smooth = styles.find(c => c.id === 'smooth')

@@ -63,8 +63,9 @@ describe('every style honours the colour limit', () => {
         expect(c.report.output.colors, `${c.id} at ${n}`).toBe(colors)
         expect(c.report.output.colorsAllowed).toBe(n)
       }
+      // D78: Original follows the chosen size, like every other style.
       const original = candidates.find((c) => c.id === 'original')
-      expect([original.image.width, original.image.height]).toEqual([img.width, img.height])
+      expect([original.image.width, original.image.height]).toEqual([w, h])
       // The limit never changes another style's geometry: same sizes as with 'auto'.
       for (const c of candidates) {
         const a = auto.find((x) => x.id === c.id)
@@ -84,7 +85,11 @@ describe('direct styles with a colour limit', () => {
     const nearest = editorCandidates(img, { targetW: 21, targetH: 21, fit: 'stretch' }).candidates.find((c) => c.id === 'nearest')
     expect(Buffer.from(nearest.image.data).equals(Buffer.from(nearestRef(img, 21, 21)))).toBe(true)
     expect(nearest.report.output.colors).toBe(null)
-    expect(editorCandidates(img, { targetW: 21, targetH: 21 }).candidates.some((c) => c.id === 'original')).toBe(false)
+    // D78: the editor's Original is the resized source; with 'auto' it keeps partial alpha and reports no count.
+    const resized = editorCandidates(img, { targetW: 21, targetH: 21 }).candidates.find((c) => c.id === 'original')
+    expect([resized.image.width, resized.image.height]).toEqual([21, 21])
+    expect(resized.report.output.colors).toBe(null)
+    expect(resized.report.recipe.alphaPolicy).toBe('Preserve')
   })
 
   it('partial alpha becomes Binary(128) and a limit above the colours present keeps every colour', () => {
@@ -123,8 +128,9 @@ describe('direct styles with a colour limit', () => {
     const img = degrade(blob, PRESETS['gpt-image-like'], 7).img
     const { candidates } = editorCandidates(img, { targetW: 16, targetH: 16, background: 'auto', trim: { basis: 'cells' }, colors: 8 })
     for (const c of candidates) expect(census(c.image).colors).toBeLessThanOrEqual(8)
+    // Original ignores background removal and trim but follows the size (D78).
     const original = candidates.find((c) => c.id === 'original')
-    expect([original.image.width, original.image.height]).toEqual([img.width, img.height])
+    expect([original.image.width, original.image.height]).toEqual([16, 16])
   })
 
   it('a large source keeps every opaque pixel', () => {

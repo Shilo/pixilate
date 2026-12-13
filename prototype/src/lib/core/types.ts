@@ -65,7 +65,7 @@ export interface GridCandidate {
   countY: number
 }
 
-/** D78: band-local cuts of a drifting lattice. at = band centres along the other axis (ascending);
+/** D-drift: band-local cuts of a drifting lattice. at = band centres along the other axis (ascending);
  * cuts[b] = that band's count + 1 cut positions (the axis count; ends 0 and len). */
 export interface WarpAxis {
   at: Float64Array

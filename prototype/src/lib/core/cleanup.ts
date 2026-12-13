@@ -244,7 +244,7 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
  *    of 8-adjacent candidates only the lowest raster.
  */
 export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pure?: Uint8Array },
-  { pixelPerfect = true, native }: { pixelPerfect?: boolean; native?: Indexed } = {}) {
+  { pixelPerfect = true, native, continuous }: { pixelPerfect?: boolean; native?: Indexed; continuous?: 'poster' | 'shading' | 'sprite' } = {}) {
   const { w, h, palette } = indexed, n = w * h, dom = cells.dominance!, P = toe(palette)
   const prot = ditherMask(indexed.index, w, h)
   if (cells.pure) for (let p = 0; p < n; p++) prot[p] |= cells.pure[p] // exact cells are content, not noise
@@ -273,23 +273,42 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
     }
     return true
   }
+  // Prefer repeated nearby shades over an arbitrary palette index on busy edges.
+  const shade = (v: number, m: number) => {
+    if (!continuous) return mode(vals, m)
+    let best = v, cost = Infinity
+    for (let i = 0; i < m; i++) {
+      let count = 0
+      for (let j = 0; j < m; j++) if (vals[i] === vals[j]) count++
+      const d = d2(P, v * 3, P, vals[i] * 3)
+      if (d / count < cost) { best = vals[i]; cost = d / count }
+    }
+    return best
+  }
   // 1a. orphans
   let old = indexed.index, cur = Int16Array.from(old)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const p = y * w + x, v = old[p]
       if (v < 0 || prot[p]) continue
-      let m = neigh(old, x, y), same = false
+      // Read preceding assignments on photographic texture so two neighboring
+      // orphans can form a pair instead of exchanging colors in the same pass.
+      let m = neigh(continuous ? cur : old, x, y), same = false
       for (let i = 0; i < m; i++) if (vals[i] === v) same = true
       if (same) continue
       m = opaqueOnly(m)
       if (m === 0) continue // island: alpha step
       if (m === 8 && accent(old, x, y, v)) continue
-      const md = mode(vals, m)
-      if (dom[p] < 0.6 || d2(P, v * 3, P, md * 3) < 0.08 * 0.08) cur[p] = md
+      const md = shade(v, m)
+      const limit = continuous === 'sprite' ? 0.18 : 0.08
+      const close = d2(P, v * 3, P, md * 3) < limit * limit
+      if (close || (continuous ? continuous === 'poster' : dom[p] < 0.6)) cur[p] = md
     }
   }
   changed.orphan = diff(old, cur)
+  // Keep the sampled silhouette. Stop here so later passes
+  // cannot separate the pairs just formed or remove a protected accent.
+  if (continuous) return { ...indexed, index: cur, changed }
   // 1b. lone 4-connected pixels of rare colors
   old = cur; cur = Int16Array.from(old)
   const uses = new Int32Array(palette.length / 3)

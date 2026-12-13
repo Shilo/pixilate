@@ -15,7 +15,7 @@ const FLOOR = 8 // per-term L1 noise floor (sum of 4 premultiplied channels): fl
 const QMIN = 2.1 // smallest period searched
 const QUAL = 0.78 // smallest-qualified rule
 const LINES = 96 // sampled rows/columns for the within-cell uniformity guard
-const FINE = 24 // D78: fine bands per axis for band-local (drifting) cuts
+const FINE = 24 // D-drift: fine bands per axis for band-local (drifting) cuts
 
 // ---------------------------------------------------------------- FFT (radix-2, table twiddles)
 
@@ -113,7 +113,7 @@ function edgeProfiles(img: Image, mask?: Uint8Array | null, profile = 'd1') {
   const Px = new Float64Array(W + 1), Py = new Float64Array(H + 1)
   const bx = [0, 1, 2].map(() => new Float64Array(W + 1)), by = [0, 1, 2].map(() => new Float64Array(H + 1))
   const bandX = new Uint8Array(W), fineX = new Uint8Array(W)
-  // D78: FINE row bands of x profiles (and column bands of y profiles) for band-local cuts
+  // D-drift: FINE row bands of x profiles (and column bands of y profiles) for band-local cuts
   const fx = Array.from({ length: FINE }, () => new Float64Array(W + 1)), fy = Array.from({ length: FINE }, () => new Float64Array(H + 1))
   for (let x = 0; x < W; x++) { bandX[x] = Math.floor((x * 3) / W); fineX[x] = Math.floor((x * FINE) / W) }
   for (let y = 0; y < H; y++) {
@@ -820,7 +820,7 @@ export function detectGrid(img: Image, opts: GridOptions = {}): Grid {
     return exactOf(top, 0.9, [`1:1 candidate (heuristic, not proof): ${native}`,
       `rejected coarse ${g.x.count}x${g.y.count} grid: weak edge support on both axes and consecutive changes within cells`, ...g.evidence], [W, H])
   }
-  // D78: a drift lattice (accepted after the spectral gates failed) does not override the 1:1 heuristic
+  // D-drift: a drift lattice (accepted after the spectral gates failed) does not override the 1:1 heuristic
   if (!native || (g.class === 'grid' && !g.evidence.some((e) => e.startsWith('drift: accepted')))) {
     if (native) g.evidence.unshift(`not 1:1: ${native}, but a pure grid was found`)
     return done(g, g.class === 'none' ? null : [g.x.count, g.y.count])
@@ -905,7 +905,7 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
     ev.push(`${d}: not confident, borrows period ${f2(src.period)}`)
   }
   const { cls, confidence } = classify(pr, X, Y, jpeg, ev, forced)
-  if (cls !== 'grid' && profile === 'd1' && !noDrift) { // D78: a drifting AI lattice the spectral gates miss
+  if (cls !== 'grid' && profile === 'd1' && !noDrift) { // D-drift: a drifting AI lattice the spectral gates miss
     const dev: string[] = [], D = driftGrid(img, pr, axes, mask, dev, [X.period, Y.period])
     const ok = D && driftAccepted(pr, D, dev)
     ev.push(...dev)
@@ -949,14 +949,14 @@ export function lockGrid(img: Image, countX: number, countY: number, { mask, pre
     return { ...ax, agreement: agreement(A.bands, A.len, p) }
   })
   const { cls, confidence } = classify(pr, X, Y, jpeg, ev, null)
-  // D78: a drifting source keeps band-local cuts at the locked count
+  // D-drift: a drifting source keeps band-local cuts at the locked count
   const wx = drift && profile === 'd1' ? bandCuts(pr.fx, img.width, img.height, X.cuts, X.period, Y.period) : null
   const wy = wx ? bandCuts(pr.fy, img.height, img.width, Y.cuts, Y.period, X.period) : null
-  if (wx && wy) ev.push(`band-local cuts: ${wx.at.length} x ${wy.at.length} bands (D78)`)
+  if (wx && wy) ev.push(`band-local cuts: ${wx.at.length} x ${wy.at.length} bands (D-drift)`)
   return { x: X, y: Y, class: cls, confidence, evidence: ev, profile, warp: wx && wy ? { x: wx, y: wy } : null }
 }
 
-// ---------------------------------------------------------------- drifting AI lattices (D78)
+// ---------------------------------------------------------------- drifting AI lattices (D-drift)
 
 // DRIFT_AGREE: an axis whose spectral period is within 3 % of the autocorrelation period takes the spectral one
 // (a whole-profile DFT fit, more precise than the autocorrelation centroids when its lines exist)
@@ -1107,7 +1107,7 @@ function anchoredCuts(e: Float64Array, len: number, anc: Numbers, p: number, w: 
 const median3 = (a: number, b: number, c: number) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
 
 /**
- * Band-local cuts of one axis (D78): the FINE band profiles grouped into bands about 5 cells deep
+ * Band-local cuts of one axis (D-drift): the FINE band profiles grouped into bands about 5 cells deep
  * along the other axis (2..FINE); each band's cuts by anchoredCuts (the middle band on the axis's global
  * cuts, the others outward on their solved neighbour), its edge term weighted by min(1, band energy / mean
  * band energy) so empty bands keep their anchors; then a 3-tap median per cut across bands. Null below 2 bands.
@@ -1153,7 +1153,7 @@ export function warpCut(wa: WarpAxis, k: number, t: number) {
 }
 
 /**
- * Drift-robust lattice (D78) for images the spectral detector leaves weak or none: one cell size from
+ * Drift-robust lattice (D-drift) for images the spectral detector leaves weak or none: one cell size from
  * per-line edge autocorrelations (driftPeriod; per axis the spectral period instead when it agrees within
  * DRIFT_AGREE), anchoredCuts on the regular lattice per axis, band-local
  * cuts (bandCuts) as grid.warp, and the evidence classify() uses on its global cuts. Null without a
@@ -1175,7 +1175,7 @@ function driftGrid(img: Image, pr: EdgeProfile, axes: AxisSetup[], mask: Uint8Ar
 }
 
 /**
- * D78 acceptance, calibrated on real AI images (OBSERVED, local-only, not rights-cleared): both axes'
+ * D-drift acceptance, calibrated on real AI images (OBSERVED, local-only, not rights-cleared): both axes'
  * autocorrelation contrast share >= DRIFT_SHARE (gridded 0.18-1.00, the no-grid scene 0.01-0.02), purity
  * ratio < DRIFT_PURITY and cell step ratio < DRIFT_STEP on the global cuts (gridded <= 0.10 and <= 0.27,
  * the scene 0.70 and 1.51), >= 8 cells per axis and >= DRIFT_EVENTS edge terms per sampled line on both
@@ -1189,4 +1189,133 @@ function driftAccepted(pr: EdgeProfile, D: NonNullable<ReturnType<typeof driftGr
   const ok = share >= DRIFT_SHARE && ratio < DRIFT_PURITY && step < DRIFT_STEP && Math.min(D.X.count, D.Y.count) >= 8 && events >= DRIFT_EVENTS
   ev.push(`drift: ${ok ? 'accepted' : 'rejected'} (min contrast share ${f2(share)} >= ${DRIFT_SHARE}, purity ${f2(ratio)} < ${DRIFT_PURITY}, step ${f2(step)} < ${DRIFT_STEP}, ${D.X.count}x${D.Y.count} >= 8 cells, ${f2(events)} >= ${DRIFT_EVENTS} edges per line)`)
   return ok ? { confidence: Math.round(share * Math.max(0, 1 - ratio) * 1000) / 1000 } : null
+}
+
+/** Edge magnitudes in alpha and premultiplied OKLab, across evenly sampled scan lines. */
+function phaseEnergy(img: Image, vertical: boolean) {
+  const { width, height, data } = img
+  const len = vertical ? height : width, across = vertical ? width : height
+  const stride = vertical ? width * 4 : 4, lineStride = vertical ? 4 : width * 4
+  const energy = new Float64Array(len), lab = new Float64Array(3)
+  const lines = Math.min(LINES, across)
+  for (let line = 0; line < lines; line++) {
+    const base = Math.floor((line + 0.5) * across / lines) * lineStride
+    let alpha = 0, lightness = 0, a = 0, b = 0, rgb = -1
+    for (let i = 0; i < len; i++) {
+      const p = base + i * stride, nextAlpha = data[p + 3] / 255
+      const key = (data[p] << 16) | (data[p + 1] << 8) | data[p + 2]
+      if (nextAlpha && key !== rgb) {
+        srgbToOklab(data[p], data[p + 1], data[p + 2], lab, 0)
+        rgb = key
+      }
+      const nextLightness = nextAlpha * lab[0], nextA = nextAlpha * lab[1], nextB = nextAlpha * lab[2]
+      if (i) {
+        const edge = Math.sqrt((nextAlpha - alpha) ** 2 + (nextLightness - lightness) ** 2 + (nextA - a) ** 2 + (nextB - b) ** 2)
+        if (edge > 0.015) energy[i] += edge
+      }
+      alpha = nextAlpha
+      lightness = nextLightness
+      a = nextA
+      b = nextB
+    }
+  }
+  return energy
+}
+
+function positionedAxis(energy: Float64Array, count: number, detected: Axis) {
+  const len = energy.length, p = len / count
+  let real = 0, imaginary = 0, mass = 0
+  for (let i = 1; i < len; i++) {
+    const angle = TWO_PI * i / p
+    real += energy[i] * cosDet(angle)
+    imaginary += energy[i] * sinDet(angle)
+    mass += energy[i]
+  }
+  if (mass < 0.1 || real * real + imaginary * imaginary < (0.52 * mass) ** 2) return null
+  // Penalize strong edges left inside a cell. Include the detector's phase
+  // when its period agrees, and keep the zero phase on close scores.
+  const residual = (phase: number) => {
+    let loss = 0
+    for (let i = 1; i < len; i++) {
+      const cycles = i / p - phase
+      loss += energy[i] * (cycles - Math.round(cycles)) ** 2
+    }
+    return loss
+  }
+  let phase = 0, loss = residual(0)
+  const zero = loss
+  const detectedPhase = detected.phase / detected.period
+  const trials = [-0.5, -0.375, -0.25, -0.125, 0.125, 0.25, 0.375]
+  if (Math.abs(detected.period / p - 1) < 0.02) trials.push(detectedPhase - Math.round(detectedPhase))
+  for (const candidate of trials) {
+    const next = residual(candidate)
+    if (next < loss) {
+      phase = candidate
+      loss = next
+    }
+  }
+  // Refine the winner for subpixel edges split between two source pixels.
+  const coarse = phase
+  for (let i = -7; i <= 7; i++) {
+    const nextPhase = coarse + i / 64
+    const signed = nextPhase - Math.round(nextPhase)
+    const next = residual(signed)
+    if (next < loss) {
+      phase = signed
+      loss = next
+    }
+  }
+  if (Math.abs(phase) > 0.39) return null
+  if (loss > 0.85 * zero) phase = 0
+  const axis = regularAxis(len, p)
+  // First and last cells absorb the clipped edge slivers. Interior cell k
+  // stays paired with the nearest origin-aligned output cell k.
+  axis.phase = (phase < 0 ? phase + 1 : phase) * p
+  for (let k = 1; k < count; k++) axis.cuts[k] = (k + phase) * p
+  return axis
+}
+
+/** Pixels at least half opaque whose centres lie in [from, to) along one axis. */
+function inkBetween(img: Image, vertical: boolean, from: number, to: number) {
+  const { width, height, data } = img
+  const len = vertical ? height : width, across = vertical ? width : height
+  const a = Math.max(0, Math.floor(from - 0.5) + 1), b = Math.min(len, Math.ceil(to - 0.5))
+  let ink = 0
+  for (let line = 0; line < across; line++) {
+    for (let i = a; i < b; i++) if (data[(vertical ? i * width + line : line * width + i) * 4 + 3] >= 128) ink++
+  }
+  return ink
+}
+
+/**
+ * Whole-cell registration guard for transparent art. Offsets f and f - 1 or f + 1 share every
+ * seam. The nearest offset implies that the art ends |f| cells before the canvas edge: before the
+ * first seam for f > 0, after the last seam for f < 0. Ink in that strip means the art may sit one
+ * cell further along, which would move every output pixel by one cell, so the fallback declines.
+ * Choosing the farther offset instead is unsafe: elastic drift can also push ink into the strip.
+ * Opaque art carries no such cue.
+ */
+function strayInk(img: Image, vertical: boolean, axis: Axis, count: number) {
+  const len = vertical ? img.height : img.width, p = len / count, f = axis.cuts[1] / p - 1
+  if (!f) return false
+  const ink = f > 0 ? inkBetween(img, vertical, 0, f * p) : inkBetween(img, vertical, len + f * p, len)
+  return ink >= Math.max(2, p)
+}
+
+/** Recover a requested lattice only when both axes have independent phase evidence. */
+export function alignRequestedGrid(img: Image, grid: Grid, w: number, h: number): Grid | null {
+  const px = img.width / w, py = img.height / h
+  if (w < 4 || h < 4 || Math.min(px, py) < 2.25 || Math.max(px, py) > 8 ||
+      Math.abs(px / py - 1) > 0.04 || grid.class === 'grid' ||
+      grid.class === 'exact' || grid.profile === 'd2') return null
+  const x = positionedAxis(phaseEnergy(img, false), w, grid.x)
+  const y = positionedAxis(phaseEnergy(img, true), h, grid.y)
+  if (!x || !y || (!x.phase && !y.phase)) return null
+  let transparent = false
+  for (let i = 3; i < img.data.length && !transparent; i += 4) transparent = img.data[i] < 128
+  if (transparent && (strayInk(img, false, x, w) || strayInk(img, true, y, h))) return null
+  const suggestedSize = grid.suggestedSize === undefined && grid.class === 'weak'
+    ? [grid.x.count, grid.y.count] as Pair : grid.suggestedSize ?? null
+  return { ...grid, x, y, class: 'weak', profile: 'aligned', suggestedSize,
+    evidence: [...grid.evidence, 'requested grid: phase aligned by alpha and OKLab edges'] }
 }
