@@ -1,8 +1,10 @@
 # Clean on the grid route: visual and ground-truth audit
 
-December 13, 2026 · Node 24.22.1 · engines 0.14.6 (`887e3e3`), 0.14.10 (`719a31f`) and 0.14.14 (this change)
+December 13, 2026 · Node 24.22.1 · engines 0.14.6 (`887e3e3`), 0.14.10 (`719a31f`), 0.14.14 (round 1) and 0.14.15 (round 2)
 
-**Result.** On gridded input, Clean 0.14.10 was almost the same as Clean 0.14.6, and it was closer to Faithful than its name suggests. Where it did differ from Faithful on real pixel art, about two of every three changed cells moved away from the reference. Engine 0.14.14 narrows the isolated-cell rule on grid cells ([D79](../planning/prototype-algorithm-design.md#deviations)). That halves the damage and keeps the useful repairs, on the tuning seed and on two held-out seeds. It also makes Clean differ from Faithful less often (0.45 % → 0.25 % of pixels), and Clean still has slightly more wrong cells than Faithful on degraded real art. Clean still cannot remove a wrong pixel that the generator drew as a full, crisp cell. That limit is a consequence of protecting eyes, highlights and texture, and it is the main open question for the owner.
+**Result.** On gridded input, Clean 0.14.10 was almost the same as Clean 0.14.6, and it was closer to Faithful than its name suggests. Where it did differ from Faithful on real pixel art, about two of every three changed cells moved away from the reference. Engine 0.14.14 narrows the isolated-cell rule on grid cells ([D79](../planning/prototype-algorithm-design.md#deviations)). That halves the damage and keeps the useful repairs, on the tuning seed and on two held-out seeds. It also makes Clean differ from Faithful less often (0.45 % → 0.25 % of pixels), and Clean still has slightly more wrong cells than Faithful on degraded real art. Clean still cannot remove a wrong pixel that the generator drew as a full, crisp cell. That limit is a consequence of protecting eyes, highlights and texture. The owner has since decided to keep it: Clean does not remove a lone accent without a twin.
+
+**Round 2.** Two questions from round 1 were tested. Restricting the staircase pass does not pay: every restriction tried gives up 10–90 % of the repaired jaggies for a net gain under 0.1 % of wrong cells, so the pass is unchanged. Engine 0.14.15 then gives Clean its own purpose on a grid, a tidier palette ([D80](../planning/prototype-algorithm-design.md#deviations)): a near-duplicate shade that is sprinkled through the picture folds into the larger colour it resembles. On real generated pixel art, Clean now uses about three colours fewer than Faithful and differs from it on about 2 % of the pixels, up to 19 % on a noisy scene, with no lost subject, shading or eye in the sheets viewed. On true pixel art under synthetic degradation every recovered shade is a real one, so the same rule costs fidelity there: about 0.6 % more wrong cells than round 1, and 18 of 864 case runs worse under the per-case rule. Because of that cost, a Clean that folded a shade is not recommended automatically; the recommendation stays with Faithful and the user chooses the tidier palette.
 
 Evidence labels follow the project rules. Numbers that use the showcase crops are **OBSERVED, local-only, not rights-cleared**. The procedural rows can be reproduced from the repository alone.
 
@@ -154,13 +156,131 @@ Recommendation. **OBSERVED** on 840 procedural trials (six sprites, seven preset
 
 Gates. **OBSERVED**, Node 24.22.1, before (719a31f) and after on the same machine. `npm run bench -- --seeds 1` (906 cases): `emSnapRec` 0.9874 and `emSnap` 0.9595 unchanged, no per-case metric of the reference output moved, 0 errors, false-grid rate 0. The recommended candidate changed in 76 cases (56 to Clean, 20 to Faithful); the mean score of the recommended output rose from 0.9763 to 0.9774 and it equals the best candidate in 74.8 % of cases, up from 72.9 %. Its per-case score rose in 141 cases and fell in 82; the largest fall is 0.022. `node scripts/compare.mjs --seeds 1` (390 cases, showcase rows local-only): the engine's score rose in 49 cases and fell in 19, sum +0.19; the largest fall is 0.016 (`mc-tile16/bicubic-x8`), so no case is worse under the D40 rule. The median fell from 0.9883 to 0.9874. Wins and losses against the reference tools moved by at most one case per tool. No baseline was rewritten. `npm test`: 16 files, 384 passed, 2 expected failures, 22 skipped, with the committed and the local showcase ratchets passing. `npm run check`: 0 errors.
 
+## Round 2: restricting the staircase pass (no change)
+
+Round 1 left one question open: should `pixelPerfect` act only on strokes with the same paper on both sides? **OBSERVED**, round 1 engine, native and defect cases as above, one restriction at a time. A corner that fails the restriction keeps its place in the candidate order, as the letter-corner rule does. "Jaggies fixed" counts injected staircase corners the output shows as the truth has them, minus those Faithful already shows (24 of 218, 25 of 211 and 27 of 222 on seeds 1, 2 and 3).
+
+| Restriction | Seed | Native: moved towards / away | Defects: towards / away | Jaggies fixed | Native wrong cells |
+| --- | --- | ---: | ---: | ---: | ---: |
+| None (current rule) | 1 | 556 / 1,097 | 520 / 216 | 64 | 85,246 |
+| Same colour inside the bend and outside both arms (the proposal) | 1 | 543 / 928 | 450 / 138 | 8 | 85,115 |
+| The same, and the outer diagonal | 1 | 543 / 926 | 449 / 137 | 8 | 85,115 |
+| The corner cell is a mixture (dominance < 0.8) | 1 | 549 / 918 | 447 / 122 | 5 | 85,095 |
+| The stroke is darker than every side by 0.1 | 1 | 541 / 958 | 479 / 155 | 33 | 85,134 |
+| One arm runs straight for two more cells | 1 | 547 / 1,004 | 473 / 171 | 24 | 85,175 |
+| Outside both arms is one colour | 1 | 551 / 1,025 | 498 / 187 | 47 | 85,185 |
+| Outside both arms is one colour | 2 (held out) | 559 / 536 (none: 563 / 607) | 628 / 291 (644 / 321) | 69 (77) | 75,360 (75,421) |
+| Outside both arms is one colour | 3 (held out) | 618 / 494 (622 / 568) | 619 / 186 (641 / 207) | 50 (67) | 90,875 (90,938) |
+| The paper differs on at least one side | 1 | 552 / 1,047 | 509 / 189 | 56 | 85,211 |
+| The paper differs on at least one side | 2 (held out) | 563 / 561 | 630 / 303 | 63 (77) | 75,386 |
+| The paper differs on at least one side | 3 (held out) | 617 / 521 | 627 / 188 | 54 (67) | 90,906 |
+
+Reading the table:
+
+- The proposal removes 169 of the 1,097 cells moved away, and 56 of the 64 repaired jaggies. Most injected jaggies sit on outlines, where the paper differs on the two sides, so the restriction switches the pass off exactly where it works.
+- The two milder restrictions hold on the held-out seeds, but each gives up 10–27 % of the repairs to remove 46–74 cells moved away. The native wrong-cell total improves by 32–63 cells of 75,000–91,000 (under 0.1 %) and the defect total does not improve.
+- No case is worse or better under the per-case rule for any row: the pass changes too few cells.
+
+Verdict: no restriction is kept. None separates a drawn corner from an added one; each trades repairs for damage at about the same rate. The pass stays a style normalisation.
+
+## Round 2: the Clean palette (0.14.15, D80)
+
+**Why.** Faithful and Clean differed on 0.25 % of native pixels after round 1. The owner requires each style to have a purpose of its own. On the raster route Clean is the flatter, tidier palette; this change gives it the same purpose on a grid. Faithful keeps the exact recovered colours.
+
+**What the palettes look like.** **OBSERVED.** On the 288 truth cases Faithful's palette is already smaller than the truth's (mean 10.8 colours against 15.8 on native cases): the showcase art uses many close shades and the palette builder merges those within 0.045. A new colour that the truth does not have is rare there. On real generated pixel art the picture is different: one material is often shaded with four to seven shades 0.05–0.07 apart, sprinkled among each other. So the truth cases can only measure what a fold costs; whether it helps has to be judged on real images.
+
+**The rule** ([tidyPalette](../../prototype/src/lib/core/cleanup.ts), before the other Clean rules, native grid-route cells only). Colour *i* folds into a colour *j* that covers more cells when all of these hold:
+
+1. *i* is sprinkled: its cells have fewer than 2 same-colour 8-neighbours on average, and it lies in at least 10 separate pieces.
+2. *i*, and every colour already folded into it, is within 0.08 of *j*. The distance is toe-corrected OKLab with the a and b differences doubled.
+3. Fewer than half of *i*'s cells are exact (pure) cells.
+4. The sampled cell colours of *i* and *j* form a continuum: along the line from *j* to *i*, the cells in the middle third number at least a quarter of the cells around *i*. Cells that straddle an edge (dominance below 0.6) are not counted.
+
+*j* keeps its own colour, so no entry is averaged and no cell moves further than 0.08. The closest pair folds first. The raster route, exact grids, an imported palette and the cleanup after a reduction do not use the rule.
+
+**How each condition was chosen.** **OBSERVED**, seed 1, 192 native cases: wrong cells, and cases worse than Clean at `719a31f` under the per-case rule (the round 1 Clean has none). For the real images (the 19 of the first set that have a grid; local-only, not rights-cleared): mean share of pixels where Clean differs from Faithful. Every variant requires fewer than 2 same-colour neighbours and doubles the a and b differences; the purity condition was added after the first row.
+
+| Variant | Native wrong cells | Cases worse | Real images: differs from Faithful |
+| --- | ---: | ---: | ---: |
+| Round 1 Clean (no fold) | 85,246 | 0 | not run |
+| Within 0.08, at least 3 pieces | 86,389 | 14 | 1.84 % |
+| Within 0.08, any number of pieces | 86,461 | 15 | not run |
+| Within 0.08, at least 10 pieces | 85,965 | 8 | 1.77 % |
+| Within 0.10, at least 10 pieces | 86,908 | 12 | not run |
+| Within 0.08, at least 10 pieces, continuum ≥ 0.25 (**chosen**) | 85,704 | 6 | 1.80 % |
+| Within 0.08, at least 6 pieces, continuum ≥ 0.5 | 85,561 | 3 | 1.26 % (run with 3 pieces) |
+
+Doubling the a and b differences was chosen from a per-colour count on seed 1 (each Faithful colour folded into its nearest larger colour, 1,325 candidates): with a plain distance a fold added 0.43 wrong cells per recoloured cell, with the doubled one 0.24, because a ramp of one material is mostly a lightness ramp. The piece count protects small details: without it the two golds of a 10-cell belt buckle on a real sprite merged. The continuum test keeps two colours that the picture really separates. At 0.25 it costs nothing on the real images and removes a third of the remaining loss on the truth; at 0.5 (the value for an evenly spread colour) it also stops the folds that make the real images tidier.
+
+**Against the truth.** **OBSERVED**, current Clean against the round 1 Clean. Seed 1 was used for tuning; seeds 2 and 3 were run once with the final rule. Showcase rows are local-only, not rights-cleared.
+
+| Seed | Kind | Sprites | Cases | Cases with a fold | Colours: truth / Faithful / before / after | Wrong cells before → after | Differs from Faithful before → after | Cases worse (per-case rule) | Largest `emSnap` fall |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 (tuning) | native | procedural | 72 | 0 | 4.2 / 4.6 / 4.5 / 4.5 | 3,027 → 3,027 | 0.06 → 0.06 % | 0 | 0 |
+| 1 (tuning) | native | showcase | 120 | 30 | 22.9 / 14.6 / 13.8 / 13.4 | 82,219 → 82,677 | 0.36 → 0.68 % | 8 | 0.113 |
+| 1 (tuning) | defects | procedural | 36 | 0 | 4.2 / 4.3 / 4.3 / 4.3 | 797 → 797 | 0.16 → 0.16 % | 0 | 0 |
+| 1 (tuning) | defects | showcase | 60 | 10 | 22.9 / 17.4 / 17.0 / 16.8 | 23,522 → 23,714 | 0.33 → 0.48 % | 1 | 0.036 |
+| 2 (held out) | native | procedural | 72 | 1 | 4.2 / 4.6 / 4.4 / 4.4 | 1,272 → 1,268 | 0.17 → 0.17 % | 0 | 0 |
+| 2 (held out) | native | showcase | 120 | 32 | 22.9 / 14.6 / 13.7 / 13.3 | 74,149 → 74,697 | 0.32 → 0.69 % | 5 | 0.098 |
+| 2 (held out) | defects | procedural | 36 | 0 | 4.2 / 4.3 / 4.3 / 4.3 | 362 → 362 | 0.15 → 0.15 % | 0 | 0 |
+| 2 (held out) | defects | showcase | 60 | 9 | 22.9 / 17.7 / 17.2 / 17.0 | 29,545 → 29,639 | 0.37 → 0.67 % | 2 | 0.051 |
+| 3 (held out) | native | procedural | 72 | 1 | 4.2 / 4.7 / 4.6 / 4.6 | 2,859 → 2,859 | 0.08 → 0.08 % | 0 | 0 |
+| 3 (held out) | native | showcase | 120 | 33 | 22.9 / 14.5 / 13.7 / 13.2 | 88,079 → 88,588 | 0.31 → 0.74 % | 0 | 0.025 |
+| 3 (held out) | defects | procedural | 36 | 0 | 4.2 / 4.3 / 4.3 / 4.3 | 313 → 313 | 0.13 → 0.13 % | 0 | 0 |
+| 3 (held out) | defects | showcase | 60 | 8 | 22.9 / 17.4 / 17.1 / 16.9 | 29,118 → 29,292 | 0.32 → 0.44 % | 2 | 0.043 |
+
+Reading the table:
+
+- Stated tolerance: Clean has at most 1 % more wrong cells than the round 1 Clean on the native and defect totals. Measured: +0.54 %, +0.72 % and +0.56 % on native cases (seeds 1, 2, 3) and +0.79 %, +0.31 % and +0.59 % on defect cases. Against Faithful, Clean now has 1.2 %, 0.8 % and 0.5 % more wrong cells on native cases.
+- The rule is silent on the procedural sprites (2 folds in 324 case runs) and fires on about a quarter of the showcase cases. It never moved towards the truth on balance: the folded shades were real ones.
+- **Per-case losses.** 9, 7 and 2 case runs (seeds 1, 2, 3; 18 of 864) are worse than the round 1 Clean under the per-case rule; the list follows. The largest falls are a 16 × 16 texture tile (`emSnap` −0.113 and −0.098), whose texture is a sprinkle of close shades by design, and three character sprites with dense palettes (−0.03 to −0.06). In several of them the wrong-cell count is unchanged or lower: the folded shades were within 0.05 of their target, which `emSnap` counts and the wrong-cell measure does not.
+- The injected-defect repairs are unchanged (jaggies shown correctly: 87, 101 and 95, against 88, 102 and 94).
+
+Cases worse under the per-case rule (`emSnap` change):
+
+- Seed 1: `mc-tile16/gpt-image-like` −0.113, `mc-tile16/mixel-detail` −0.070, `mz-front/gpt-image-like` −0.052, `mz-front/drift-heavy` −0.052, `vxace-side/drift-heavy` −0.049, `potion/fake-alpha` −0.042, `pip/jpeg-heavy` −0.040, `fire/gpt-image-like` −0.033, `pip/defects+gpt-image-like` −0.036.
+- Seed 2: `mc-tile16/gpt-image-like` −0.098, `mz-front/gpt-image-like` −0.055, `pip/gemini-like` −0.040, `pip/mixel-detail` −0.037, `mz-front/fake-alpha` −0.036, `mz-front/defects+gpt-image-like` −0.051, `pip/defects+gemini-like` −0.035.
+- Seed 3: `mz-front/defects+gpt-image-like` −0.043, `pip/defects+gpt-image-like` −0.032.
+
+These losses are the price of the purpose, not a defect that tuning removed: a texture made of close, sprinkled shades is what the rule tidies, on a true sprite and on a generated one alike. The project's acceptance rule (no case worse) is therefore **not met for the Clean style measured against the truth**. It is met for the recommended output, because of the recommendation change below. Keeping the rule is an owner decision.
+
+**On real generated images.** **OBSERVED, local-only, not rights-cleared**, with [clean-real.mjs](../../prototype/scripts/clean-real.mjs): every image converted on the grid route at its suggested size, old Clean at `719a31f`. The first set (26 images) was used while choosing the rule. The second set (40 images) was run once with the final rule.
+
+| Set | Images | With a grid | Colours: Faithful / old Clean / Clean (mean) | Images with a fold | Cells recoloured by folds (mean, largest) | Differs from Faithful: old Clean → Clean (mean) | Differs on ≥ 1 % of pixels |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tuning | 26 | 19 | 23.2 / 22.7 / 21.0 | 9 | 2.6 %, 18.9 % | 1.22 → 1.80 % | 5 |
+| Held out | 40 | 26 | 30.0 / 29.9 / 26.4 | 17 | 2.6 %, 12.8 % | 2.16 → 2.05 % | 14 |
+
+- The effect is concentrated in larger pictures with shaded surfaces (scenes, tiles, detailed objects of about 80 cells a side and up). There Clean drops up to 12 colours and differs from Faithful on 2–10 % of the pixels. A mossy stone tile lost its two speckle greys and went from six moss greens to three; flat stone faces are visibly flatter.
+- Small sprites (about 50 cells a side and below) have too few cells of any shade to count as a sprinkle. Clean stays within 0.5 % of Faithful on them, as after round 1.
+- On the held-out set the old Clean differed from Faithful slightly more than the new one does. Most of the old difference was the isolated-cell rule that round 1 narrowed; the new difference is the palette.
+- **Visual check** (10 of the 45 sheets viewed at full size, including the largest changes of both sets and two characters with eyes): no subject lost, no shading collapsed (silver stays silver, ramps keep dark, middle and light), eyes and glints present, dithered skies unchanged. The difference is clear in the close-ups and subtle at thumbnail size.
+- The 21 images without a detected grid are not affected: their Clean is the raster route.
+
+**Style judge.** **OBSERVED**, [style-judge.mjs](../../prototype/scripts/style-judge.mjs), 3,760 cases (3,361 with ground truth, 399 raster), tuning seeds 101–112, showcase and study images local-only.
+
+| Compared with | Style | Ground truth W / T / L | Outputs changed | Raster W / T / L | Blank (current, reference) | Clean differs from Faithful (current, reference) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `719a31f` (before both rounds) | Clean | 167 / 3,145 / 49 | 546 | 8 / 386 / 5 | 1.2 %, 1.2 % | 2.30 %, 2.54 % |
+| `719a31f` | Faithful | 0 / 3,361 / 0 | 0 | 0 / 399 / 0 | 1.0 %, 1.0 % | |
+| Round 1 (`6378ef2`) | Clean | 8 / 3,329 / 24 | 67 | 0 / 399 / 0 | 1.2 %, 1.2 % | 2.30 %, 2.23 % |
+| Round 1 (`6378ef2`) | Faithful | 0 / 3,361 / 0 | 0 | 0 / 399 / 0 | 1.0 %, 1.0 % | |
+
+The judge's corpus is small sprites, where the palette rule rarely fires (67 of 3,361 outputs). Where it fires it loses to the truth three times as often as it wins, as in the audit above; the largest loss is `potion/bilinear8` (`emSnap` −0.063), the others are below 0.01. Both rounds together win 167 and lose 49. The blank counts did not move.
+
+**Recommendation.** A Clean that folded a shade is a style choice, not a light touch, so the recommendation now stays with Faithful whenever `report.cleanup.changed.tidy` is above zero (rule `grid`, evidence "Clean tidied the palette"). Without this, the recommended output's score fell in 75 of 906 benchmark cases, by up to 0.070, because folds within 0.05 still count as agreement.
+
+**Gates.** **OBSERVED** against the round-1 engine (6378ef2). `bench --seeds 1` (906 cases): the headline is identical (`emSnapRec` 0.9874, `emSnap` 0.9595, recommended 0.9774, errors 0, false-grid rate 0) and the share of cases whose recommendation is the best candidate rises from 0.7476 to 0.7667. Per case the recommended score rises in 31, falls in 48, by at most 0.0097, and none is worse under the D40 rule; the recommendation moves from Clean to Faithful in 121 cases. `compare.mjs --seeds 1` (390 cases): 5 up, 4 down, largest fall 0.0097, none worse under D40, target-size interior match 0.9874 unchanged. Engine tests: 18 files, 420 passed, 2 expected failures, 22 skipped. App tests: 169 passed, including parity. Both type checks pass. No baseline was rewritten.
+
 ## Remaining failures
 
 1. **Crisp stray pixels, islands and pinholes stay.** No tested cell-level feature separates them from eyes, glints and texture dots at useful precision. Removing them needs either an owner decision to give up lone accents without a twin, or evidence from outside the cell grid.
-2. **Staircase corners.** `pixelPerfect` moves 15 cells towards the truth and 232 away on the native cases, and it restores 67 of the 194 injected jaggies that Faithful leaves. No tested feature (arm length, transparency, colour share, contrast, which side is paper) separates a drawn corner from an added one. The rule is unchanged here. It is a style normalisation and should be an owner decision: keep, or limit to strokes with paper on both sides.
+2. **Staircase corners.** `pixelPerfect` moves 15 cells towards the truth and 232 away on the native cases, and it restores 67 of the 194 injected jaggies that Faithful leaves. No tested feature (arm length, transparency, colour share, contrast, which side is paper, a mixed corner cell) separates a drawn corner from an added one. Round 2 measured the restrictions and kept none.
 3. **Broken outlines at native size.** Nothing repairs a one-cell outline gap unless the image is an exact-grid reduction.
 4. **Outline rebuild after a failed grid.** When grid detection reads every pixel as a cell (seen on `onebit-ss/jpeg-heavy`), the reduction's outline rebuild recolours a white outline. The cause is upstream in grid detection.
 5. **Reductions.** They have no truth here. Clean differs most from Faithful on them (about 3 %), through the reducer's own orphan and outline passes, which this audit did not score.
+7. **Clean's palette costs fidelity on true pixel art.** The fold cannot tell a noisy generated ramp from a deliberate texture of close shades. See the per-case losses above.
+8. **Small sprites are still close to Faithful.** The palette rule needs a sprinkle of at least ten pieces, so Clean differs from Faithful by well under 1 % on sprites of about 50 cells a side and below.
 6. **Mixed cells in busy areas.** 0.14.14 gives up about a third of the old rule's correct repairs (836 → 556 on seed 1) to avoid twice as many wrong ones.
 
 ## Reproduce
@@ -172,7 +292,10 @@ PIXILATE_REFERENCE=719a31f node scripts/clean-sheets.mjs --no-sheets --kind nati
 PIXILATE_REFERENCE=719a31f node scripts/clean-sheets.mjs --no-sheets --kind native,defects --seed 2
 PIXILATE_REFERENCE=719a31f node scripts/clean-sheets.mjs --no-sheets --kind native,defects --seed 3
 node scripts/clean-sheets.mjs --filter terrain/jpeg --tile 500 --rows 1 --cols truth,clean,overlay   # close-up
+PIXILATE_REFERENCE=6378ef2 node scripts/clean-sheets.mjs --no-sheets --kind native,defects --seed 1   # round 2 against round 1
+PIXILATE_REFERENCE=719a31f node scripts/clean-real.mjs --in <folder of real images>            # source | Faithful | old Clean | Clean
+node scripts/style-judge.mjs --engine current=. --engine old=git:719a31f --jobs 8
 npm test && npm run check
 ```
 
-Sheets, `index.txt` and `stats.json` go to the gitignored `.local/clean-sheets/`. Without the local showcase crops the script runs the procedural sprites and the bundled samples only.
+Sheets, `index.txt` and `stats.json` go to the gitignored `.local/clean-sheets/` (`clean-real.mjs`: `.local/clean-sheets-2/`). The staircase restrictions and the rule variants were temporary switches in the working tree and are not in the code. Without the local showcase crops the script runs the procedural sprites and the bundled samples only.
