@@ -277,9 +277,21 @@ export function areaCells(img: Image, sw: number, sh: number) {
  * SAT Kuwahara (r = 2), then the Step 5b selection (with thin-feature ridges).
  * When the source resolves the working grid on both axes, recover paired interior dots.
  */
-export function resampleToTarget(img: Image, targetW: number, targetH: number) {
+export function resampleToTarget(img: Image, targetW: number, targetH: number, continuous = false) {
   const { lab, A } = areaResample(linearPremul(img), img.width, img.height, targetW * 4, targetH * 4)
   const cells = select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab)
+  // On continuous-tone reductions a single glint can dominate the entire cell.
+  // Keep half its contrast and average the other half over the unfiltered footprint.
+  if (continuous) {
+    for (let p = 0; p < cells.alpha.length; p++) {
+      const start = (Math.floor(p / targetW) * 4 * targetW + p % targetW) * 12
+      for (let k = 0; k < 3; k++) {
+        let sum = 0
+        for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) sum += lab[start + y * targetW * 12 + x * 3 + k]
+        cells.lab[p * 3 + k] = (cells.lab[p * 3 + k] + sum / 16) / 2
+      }
+    }
+  }
   if (img.width >= targetW * 4 && img.height >= targetH * 4) restorePairedDots(lab, A, cells)
   return cells
 }

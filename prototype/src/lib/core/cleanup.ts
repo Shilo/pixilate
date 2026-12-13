@@ -244,7 +244,7 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
  *    of 8-adjacent candidates only the lowest raster.
  */
 export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pure?: Uint8Array },
-  { pixelPerfect = true, native }: { pixelPerfect?: boolean; native?: Indexed } = {}) {
+  { pixelPerfect = true, native, continuous = false }: { pixelPerfect?: boolean; native?: Indexed; continuous?: boolean } = {}) {
   const { w, h, palette } = indexed, n = w * h, dom = cells.dominance!, P = toe(palette)
   const prot = ditherMask(indexed.index, w, h)
   if (cells.pure) for (let p = 0; p < n; p++) prot[p] |= cells.pure[p] // exact cells are content, not noise
@@ -273,19 +273,33 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
     }
     return true
   }
+  // Prefer repeated nearby shades over an arbitrary palette index on busy edges.
+  const shade = (v: number, m: number) => {
+    if (!continuous) return mode(vals, m)
+    let best = v, cost = Infinity
+    for (let i = 0; i < m; i++) {
+      let count = 0
+      for (let j = 0; j < m; j++) if (vals[i] === vals[j]) count++
+      const d = d2(P, v * 3, P, vals[i] * 3)
+      if (d / count < cost) { best = vals[i]; cost = d / count }
+    }
+    return best
+  }
   // 1a. orphans
   let old = indexed.index, cur = Int16Array.from(old)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const p = y * w + x, v = old[p]
       if (v < 0 || prot[p]) continue
-      let m = neigh(old, x, y), same = false
+      // Read preceding assignments on photographic texture so two neighboring
+      // orphans can form a pair instead of exchanging colors in the same pass.
+      let m = neigh(continuous ? cur : old, x, y), same = false
       for (let i = 0; i < m; i++) if (vals[i] === v) same = true
       if (same) continue
       m = opaqueOnly(m)
       if (m === 0) continue // island: alpha step
       if (m === 8 && accent(old, x, y, v)) continue
-      const md = mode(vals, m)
+      const md = shade(v, m)
       if (dom[p] < 0.6 || d2(P, v * 3, P, md * 3) < 0.08 * 0.08) cur[p] = md
     }
   }
@@ -301,7 +315,7 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
       if ((x > 0 && old[p - 1] === v) || (x < w - 1 && old[p + 1] === v) || (y > 0 && old[p - w] === v) || (y < h - 1 && old[p + w] === v)) continue
       const m = opaqueOnly(neigh(old, x, y))
       if (m === 8 && accent(old, x, y, v)) continue
-      if (m) cur[p] = mode(vals, m)
+      if (m) cur[p] = shade(v, m)
     }
   }
   changed.rareLone = diff(old, cur)

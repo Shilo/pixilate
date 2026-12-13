@@ -1,0 +1,63 @@
+// Compare the same editor slots across versions. JSON lines contain no source pixels.
+import { readdirSync } from 'node:fs'
+import { previous, historical } from './historical-engine.mjs'
+import * as current from '../src/lib/core/pipeline.ts'
+import { areaCells } from '../src/lib/core/resample.ts'
+import { createImage, oklabToSrgb, srgbToOklab, dist2 } from '../src/lib/core/color.ts'
+import { indexImage, q4 } from '../src/lib/core/orphans.ts'
+import { readPng, repoPath, proceduralSprites } from '../test/fixtures.js'
+import { degrade, PRESETS, noGrid, NO_GRID } from '../test/synth.js'
+import { g2, g7, g8, scoreCase } from '../test/metrics.js'
+
+const engines = [previous, await historical('719a31f'), current]
+function area(img, w, h) {
+  const {lab,alpha} = areaCells(img,w,h), ref = createImage(w,h)
+  for (let i = 0; i < w*h; i++) {
+    oklabToSrgb(lab[3*i], lab[3*i+1], lab[3*i+2], ref.data, 4*i)
+    ref.data[4*i+3] = alpha[i]
+  }
+  return ref
+}
+function distinct(a,b) {
+  const x = new Float64Array(3), y = new Float64Array(3)
+  let n = 0
+  for (let i = 0; i < a.length; i += 4) {
+    srgbToOklab(a[i],a[i+1],a[i+2],x)
+    srgbToOklab(b[i],b[i+1],b[i+2],y)
+    if (a[i+3] !== b[i+3] || (a[i+3] && dist2(x,0,y,0) > 0.05**2)) n++
+  }
+  return n * 4 / a.length
+}
+function trial(group, id, img, targetW, gt) {
+  const targetH = gt?.sprite.height ?? Math.max(1,Math.round(targetW * img.height/img.width))
+  const ref = gt?.sprite ?? area(img,targetW,targetH)
+  for (const engine of engines) {
+    const {candidates} = engine.editorCandidates(img,{targetW,targetH,fit:'stretch'})
+    const [smooth,clean] = ['smooth','clean'].map(key => candidates.find(c => c.id === key))
+    const diff = distinct(smooth.image.data,clean.image.data)
+    for (const {image,id:style,report} of [smooth,clean]) {
+      const ix = indexImage(image), q = q4(ix)
+      const {emSnap,deMean,iou,g8Recall} = gt ? scoreCase(image,ref,{truth:gt}) : {...g2(image,ref),...g7(image,ref),...g8(image,ref)}
+      console.log(JSON.stringify({group,id,targetW,style,version:engine.ENGINE.version,route:report.route,
+        emSnap,deMean,iou,g8Recall,orphans:q.orphan.reduce((a,b)=>a+b,0),noise:q.noise,colors:ix.rgb.length,diff}))
+    }
+  }
+}
+if (process.argv[2] === 'gallery') {
+  const dir = repoPath('.local/style-study/')
+  for (const [i,file] of readdirSync(dir).filter(f=>f.endsWith('.png')).sort().entries()) {
+    const img = readPng(dir+file)
+    for (const w of [24,48]) trial(i < 38 ? 'gallery-dev' : 'gallery-test',i,img,w)
+  }
+} else {
+  for (const seed of [1,2,1201,1202,1203,1204]) {
+    const split = seed < 900 ? 'dev' : 'test'
+    for (const kind of Object.keys(NO_GRID)) trial('scene-'+split,kind+seed,noGrid(kind,seed),24)
+    for (const {img,id} of proceduralSprites(seed)) for (const preset of ['gpt-image-like','gemini-like','mixel-detail','drift-heavy']) {
+      // Use a transparent canvas so retaining a synthetic matte cannot swamp
+      // the score for a plain editor resize. Opaque scenes keep their background.
+      const input = degrade(img,{...PRESETS[preset],cellSize:8,internalScale:1,bgMode:'keep-alpha'},seed)
+      trial('sprite-'+split,id+preset+seed,input.img,input.truth.cellsX,input.truth)
+    }
+  }
+}

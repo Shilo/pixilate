@@ -26,8 +26,8 @@ import { indexImage, q4 } from './orphans.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.10', constants: 40 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/3' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.11', constants: 41 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/4' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -421,13 +421,17 @@ function run(A: Analysis, o: NormalizedOptions) {
   const changed: Record<string, number> = {}
   let reduce = null // D62: core reduction steps (reduceToTarget `steps`), never cleanup counts
   const add = (ch: Record<string, number>, prefix = "") => { for (const k in ch) { const key = prefix ? prefix + k[0].toUpperCase() + k.slice(1) : k; changed[key] = (changed[key] || 0) + ch[k] } }
-  const clean = (cells: Cells) => {
+  const clean = (cells: Cells, continuous = false) => {
     // D48: deconvolved smooth-upscale cells pass the kernel residual (the palette may keep close colours apart)
     const kernelRms = grid.profile === 'd2' && route === 'grid' && A.kernel?.a != null ? A.kernel.rms : null
-    let ix: Indexed = memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms })) // same cells, same options
+    // A smaller Auto palette joins nearby shades before Clean removes isolated pixels.
+    // Keep it out of the shared cache so Smooth always sees its full palette.
+    let ix: Indexed = continuous && o.cleanup && o.colors === 'auto' && !o.palette
+      ? buildPalette(cells, { colors: 24 })
+      : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms }))
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
-    if (o.cleanup && !exact) { ix = cleanup(ix, cells); add(ix.changed!); lap('cleanup') }
+    if (o.cleanup && !exact) { ix = cleanup(ix, cells, { continuous }); add(ix.changed!); lap('cleanup') }
     return ix
   }
   // D50: basis 'cells' (explicit option) = opaque cells on the grid route, alpha > 127 on the raster route
@@ -589,9 +593,13 @@ function run(A: Analysis, o: NormalizedOptions) {
     if (geo.crop) box = [box[0] + geo.crop[0], box[1] + geo.crop[1], box[0] + geo.crop[2], box[1] + geo.crop[3]]
     const src = box[0] || box[1] || box[2] < W || box[3] < H ? cropImage(img, ...box as Box) : img
     fw = geo.fw; fh = geo.fh
-    const cells = noteBg(memo(`raster ${box} ${fw}x${fh}`, () => dropBg(resampleToTarget(src, fw, fh), boxUV(box, fw, fh))))
+    // Background keying needs unmixed colors. Avoid blending through alpha edges
+    // or treating compression noise on a limited palette as continuous shading.
+    const continuous = !hasGrid && !B && !o.trim && src.width >= 6 * fw && src.height >= 6 * fh &&
+      memo('continuous', () => !limitedPalette(src) && richOpaque(src))
+    const cells = noteBg(memo(`raster ${box} ${fw}x${fh}`, () => dropBg(resampleToTarget(src, fw, fh, continuous), boxUV(box, fw, fh))))
     lap('sample')
-    out = clean(cells)
+    out = clean(cells, continuous)
   }
   if (geo.warning) warnings.push(geo.warning)
 
@@ -754,6 +762,17 @@ function outlineCoverage(img: Image) {
     else if (!n) ol += 0.5
   }
   return nb ? ol / nb : null
+}
+
+function richOpaque({ data }: Image) {
+  const bins = new Uint8Array(4096)
+  let count = 0
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] !== 255) return false
+    const key = (data[i] >> 4) * 256 + (data[i + 1] >> 4) * 16 + (data[i + 2] >> 4)
+    if (!bins[key]) { bins[key] = 1; count++ }
+  }
+  return count > 64
 }
 
 function limitedPalette(img: Image) {
