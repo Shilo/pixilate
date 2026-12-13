@@ -933,3 +933,102 @@ export function lockGrid(img: Image, countX: number, countY: number, { mask, pre
   const { cls, confidence } = classify(pr, X, Y, jpeg, ev, null)
   return { x: X, y: Y, class: cls, confidence, evidence: ev, profile }
 }
+
+/** Edge magnitudes in alpha and premultiplied OKLab, across evenly sampled scan lines. */
+function phaseEnergy(img: Image, vertical: boolean) {
+  const { width, height, data } = img
+  const len = vertical ? height : width, across = vertical ? width : height
+  const stride = vertical ? width * 4 : 4, lineStride = vertical ? 4 : width * 4
+  const energy = new Float64Array(len), lab = new Float64Array(3)
+  const lines = Math.min(LINES, across)
+  for (let line = 0; line < lines; line++) {
+    const base = Math.floor((line + 0.5) * across / lines) * lineStride
+    let alpha = 0, lightness = 0, a = 0, b = 0, rgb = -1
+    for (let i = 0; i < len; i++) {
+      const p = base + i * stride, nextAlpha = data[p + 3] / 255
+      const key = (data[p] << 16) | (data[p + 1] << 8) | data[p + 2]
+      if (nextAlpha && key !== rgb) {
+        srgbToOklab(data[p], data[p + 1], data[p + 2], lab, 0)
+        rgb = key
+      }
+      const nextLightness = nextAlpha * lab[0], nextA = nextAlpha * lab[1], nextB = nextAlpha * lab[2]
+      if (i) {
+        const edge = Math.sqrt((nextAlpha - alpha) ** 2 + (nextLightness - lightness) ** 2 + (nextA - a) ** 2 + (nextB - b) ** 2)
+        if (edge > 0.015) energy[i] += edge
+      }
+      alpha = nextAlpha
+      lightness = nextLightness
+      a = nextA
+      b = nextB
+    }
+  }
+  return energy
+}
+
+function positionedAxis(energy: Float64Array, count: number, detected: Axis) {
+  const len = energy.length, p = len / count
+  let real = 0, imaginary = 0, mass = 0
+  for (let i = 1; i < len; i++) {
+    const angle = TWO_PI * i / p
+    real += energy[i] * cosDet(angle)
+    imaginary += energy[i] * sinDet(angle)
+    mass += energy[i]
+  }
+  if (mass < 0.1 || real * real + imaginary * imaginary < (0.52 * mass) ** 2) return null
+  // Penalize strong edges left inside a cell. Include the detector's phase
+  // when its period agrees, and keep the zero phase on close scores.
+  const residual = (phase: number) => {
+    let loss = 0
+    for (let i = 1; i < len; i++) {
+      const cycles = i / p - phase
+      loss += energy[i] * (cycles - Math.round(cycles)) ** 2
+    }
+    return loss
+  }
+  let phase = 0, loss = residual(0)
+  const zero = loss
+  const detectedPhase = detected.phase / detected.period
+  const trials = [-0.5, -0.375, -0.25, -0.125, 0.125, 0.25, 0.375]
+  if (Math.abs(detected.period / p - 1) < 0.02) trials.push(detectedPhase - Math.round(detectedPhase))
+  for (const candidate of trials) {
+    const next = residual(candidate)
+    if (next < loss) {
+      phase = candidate
+      loss = next
+    }
+  }
+  // Refine the winner for subpixel edges split between two source pixels.
+  const coarse = phase
+  for (let i = -7; i <= 7; i++) {
+    const nextPhase = coarse + i / 64
+    const signed = nextPhase - Math.round(nextPhase)
+    const next = residual(signed)
+    if (next < loss) {
+      phase = signed
+      loss = next
+    }
+  }
+  if (Math.abs(phase) > 0.39) return null
+  if (loss > 0.85 * zero) phase = 0
+  const axis = regularAxis(len, p)
+  // First and last cells absorb the clipped edge slivers. Interior cell k
+  // stays paired with the nearest origin-aligned output cell k.
+  axis.phase = (phase < 0 ? phase + 1 : phase) * p
+  for (let k = 1; k < count; k++) axis.cuts[k] = (k + phase) * p
+  return axis
+}
+
+/** Recover a requested lattice only when both axes have independent phase evidence. */
+export function alignRequestedGrid(img: Image, grid: Grid, w: number, h: number): Grid | null {
+  const px = img.width / w, py = img.height / h
+  if (w < 4 || h < 4 || Math.min(px, py) < 2.25 || Math.max(px, py) > 8 ||
+      Math.abs(px / py - 1) > 0.04 || grid.class === 'grid' ||
+      grid.class === 'exact' || grid.profile === 'd2') return null
+  const x = positionedAxis(phaseEnergy(img, false), w, grid.x)
+  const y = positionedAxis(phaseEnergy(img, true), h, grid.y)
+  if (!x || !y || (!x.phase && !y.phase)) return null
+  const suggestedSize = grid.suggestedSize === undefined && grid.class === 'weak'
+    ? [grid.x.count, grid.y.count] as Pair : grid.suggestedSize ?? null
+  return { ...grid, x, y, class: 'weak', profile: 'aligned', suggestedSize,
+    evidence: [...grid.evidence, 'requested grid: phase aligned by alpha and OKLab edges'] }
+}
