@@ -66,6 +66,27 @@ async function importGrid(page: Page) {
   }
 }
 
+test('magnified Before and Split preserve original colours without smoothing', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('input[type=file]').setInputFiles(gridFile())
+  await expect(gridPreview(page)).toBeVisible()
+  for (const name of ['Before', 'Split']) {
+    await page.getByRole('button', { name, exact: true }).click()
+    const source = preview(page).locator('img.src')
+    await source.evaluate((img: HTMLImageElement) => img.decode())
+    await expect(source).toHaveCSS('image-rendering', /pixelated|crisp-edges/)
+    const { img } = await decodeImage(await preview(page).locator('.art').screenshot(), 'image/png')
+    // Sample the source side clear of the divider, handle and rounded screenshot edges.
+    let blended = 0
+    for (let y = 2; y < img.height - 2; y++) for (let x = 2; x < img.width / 2 - 32; x++) {
+      const i = 4 * (y * img.width + x)
+      const [red, green, blue] = [img.data[i], img.data[i + 1], img.data[i + 2]]
+      if (red % 16 || green % 16 || blue !== 255 - red / 16 - green / 16) blended++
+    }
+    expect(blended).toBe(0)
+  }
+})
+
 async function savePng(page: Page) {
   const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
   const { img } = await decodeImage(await readFile(await file.path()), 'image/png')
@@ -188,4 +209,32 @@ test('drop and paste replace the example even when a local filename matches it',
   await expect(menu).toHaveText('Pasted image')
   await expect(page.locator('#save')).toBeEnabled()
   expect(await savePng(page)).toEqual([16, 16])
+})
+
+test('native pixels stay aligned when switching to Before at Fit', async ({ page }) => {
+  const width = 128, height = 128, data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const dx = x % 22 - 6, dy = y % 22 - 6
+    if (dx * dx + dy * dy > 9) continue
+    const c = (x + 3 * y) % 13 === 0 ? 120 : 220
+    data.set([c, c, c, 255], (y * width + x) * 4)
+  }
+  await page.goto('/')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'native.png', mimeType: 'image/png', buffer: Buffer.from(encodePng({ width, height, data })),
+  })
+  await expect(page.locator('#save')).toHaveAccessibleName(/128\s*×\s*128/)
+  const art = preview(page).locator('.art')
+  await page.getByRole('button', { name: 'After', exact: true }).click()
+  const pixels = async () => {
+    await art.scrollIntoViewIfNeeded()
+    const box = (await art.boundingBox())!
+    const clip = { ...box, x: Math.round(box.x), y: Math.round(box.y) }
+    const shot = await page.screenshot({ clip, animations: 'disabled' })
+    return Buffer.from((await decodeImage(shot, 'image/png')).img.data)
+  }
+  const after = await pixels()
+  await page.getByRole('button', { name: 'Before', exact: true }).click()
+  await expect(art.locator('img.src')).toBeAttached()
+  expect((await pixels()).equals(after)).toBe(true)
 })

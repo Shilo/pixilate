@@ -31,6 +31,9 @@
   const p = $derived(z / dpr) // CSS px per art pixel
   const before = $derived(!!candidate && mode === 'before' && !!report)
   const split = $derived(!!candidate && mode === 'split' && !!report)
+  // Original is the unmodified decoded buffer. Keep a single rasterization at
+  // fractional zoom, where <img> and <canvas> can round opposite ways.
+  const original = $derived(report?.path === 'noop')
   let position = $state(50)
   // Only manual views have scroll space beyond the art. Leave an edge in reach.
   const gutterX = $derived(zoom == null ? padding : width - Math.min(64, width / 2, w * p / 2))
@@ -316,15 +319,15 @@
         >
           <!-- Never clip or rescale the result when entering Split. At fractional
                zoom a new clipping layer can shift nearest-neighbour sampling. -->
-          <div class={['pic', { hidden: before }]} role="img" aria-label={label} aria-hidden={before}>
+          <div class={['pic', { hidden: before && !original }]} role="img" aria-label={label} aria-hidden={before}>
             <canvas {@attach draw}></canvas>
             {#if showGrid && !before && p >= 6}
-              <div class="pixgrid" style:background-size="{p}px {p}px" aria-hidden="true"></div>
+              <div class="pixgrid" class:splitGrid={original && split} style:background-size="{p}px {p}px" aria-hidden="true"></div>
             {/if}
           </div>
           {#if (before || split) && geo}
             <!-- The source's opaque checker masks the result even in transparent areas. -->
-            <div class={['source', 'checker', { split }]}>
+            <div class={['source', { checker: !original, split }]}>
               <div
                 class={['crop', { outline: before && !geo.full }]}
                 style:left={px(geo.dst[0])} style:top={px(geo.dst[1])}
@@ -335,7 +338,8 @@
                   style:left={px(geo.img[0] - geo.dst[0])} style:top={px(geo.img[1] - geo.dst[1])}
                   style:width={px(geo.img[2])} style:height={px(geo.img[3])}
                 >
-                  <img class="src" src={source.url} alt={sourceAlt(source.width, source.height)} draggable="false" />
+                  <img class="src" class:shared={original} class:sharp={geo.img[2] * z >= source.width && geo.img[3] * z >= source.height}
+                    src={source.url} alt={sourceAlt(source.width, source.height)} draggable="false" />
                   {#if showGrid && cuts}
                     <svg class="cuts" aria-hidden="true" viewBox="0 0 {source.width} {source.height}" preserveAspectRatio="none">
                       {#each cuts.x as x (x)}<line x1={x} x2={x} y1={cuts.y[0]} y2={cuts.y[cuts.y.length - 1]} />{/each}
@@ -369,7 +373,7 @@
       <img class="sample" alt="" src={thumbnail} bind:naturalWidth={thumbnailW} bind:naturalHeight={thumbnailH}
         style:width={px(w)} style:height={px(h)} draggable="false" />
     {:else if source.url}
-      <img class={['whole', { faded }]} src={source.url} style:--aspect={source.width / source.height}
+      <img class={['whole', { faded, sharp: (width - 2 * padding) * dpr >= source.width && (height - 2 * padding) * dpr >= source.height }]} src={source.url} style:--aspect={source.width / source.height}
         alt={sourceAlt(source.width, source.height)} draggable="false" />
     {/if}
   </div>
@@ -391,11 +395,13 @@
   .frame { position: relative; }
   .frame.dim { opacity: 0.4; }
   .art, .crop, .original, .comparison { position: absolute; }
-  .sample, .art canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .sample, .art canvas, .sharp { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
   .art, .whole, .sample { box-shadow: var(--art-shadow); }
   .pic, .source, .cuts { position: absolute; inset: 0; }
   .pic.hidden { visibility: hidden; }
   .source { pointer-events: none; }
+  .shared { opacity: 0; }
+  .splitGrid { clip-path: inset(0 0 0 var(--seam)); }
   .source.split { clip-path: inset(0 calc(100% - var(--seam)) 0 0); }
   .split .crop { overflow: clip; }
   .art canvas { width: 100%; height: 100%; }

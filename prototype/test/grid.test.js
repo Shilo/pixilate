@@ -6,6 +6,27 @@ import { analyzeBackground } from '../src/lib/core/cleanup.ts'
 import { PRESETS, degrade, noGrid } from './synth.js'
 import { proceduralSprites, readPng, repoPath } from './fixtures.js'
 
+// Repeated motifs have a spatial period, but their outlines contain native detail.
+function tiles(seed) {
+  const width = 128, height = 128, data = new Uint8ClampedArray(width * height * 4)
+  const step = 12 + seed % 18, radius = 3 + Math.floor(seed / 18)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const dx = x % step - 6, dy = y % step - 6
+    if (dx * dx + dy * dy > radius * radius) continue
+    const c = (x + 3 * y) % 13 === 0 ? 120 : 220
+    data.set([c, c, c, 255], (y * width + x) * 4)
+  }
+  return { width, height, data }
+}
+
+it('keeps native transparent motifs instead of mistaking their spacing for pixels', () => {
+  for (const seed of [10, 28, 82, 103]) {
+    const grid = detectGrid(tiles(seed))
+    expect(grid.suggestedSize).toEqual([128, 128])
+    expect(grid.evidence.join(' ')).toContain('rejected coarse')
+  }
+})
+
 // ---- tiny seeded renderer (explicit cell size, phase and drift, so truth is exact) ----
 
 function prng(seed) {

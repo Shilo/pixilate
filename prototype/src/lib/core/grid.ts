@@ -727,7 +727,7 @@ function latticeAxis(len: number, s: number, phase: number) {
  * 1:1 heuristic, not proof: <= 256 exact colours, binary alpha, and >= 3 consecutive changing
  * columns/rows on one axis (>= 2 on the other). An NN upscale by s >= 3 (integer or not, seams
  * anti-aliased over <= 1 px) changes at most 2 lines in a row. ponytail: NN upscales below 3x can
- * pass; they then rely on the spectral path ('grid' overrides this heuristic).
+ * pass; they then rely on the spectral path unless the sparse-art guard below applies.
  */
 function nativeLooking(img: Image, u32: Uint32Array, [sx, sy]: number[]) {
   if (Math.max(sx, sy) < 3 || Math.min(sx, sy) < 2) return null
@@ -809,6 +809,14 @@ export function detectGrid(img: Image, opts: GridOptions = {}): Grid {
     return exactOf(inst || top, 1, ev, f.under ? null : [top.countX, top.countY])
   }
   const g = spectralGrid(img, opts), native = nativeLooking(img, f.u32, f.streaks)
+  // D67: flat transparent cells can dominate median purity. A coarse grid needs
+  // corroboration when *both* axes have more consecutive changes than cells.
+  if (native && g.class === 'grid' && top.sx === 1 && top.sy === 1 &&
+      [g.x, g.y].every((axis, i) => axis.count < 12 && f.streaks[i] > axis.count &&
+        axis.support != null && axis.support < 0.7) && f.u32.includes(0)) {
+    return exactOf(top, 0.9, [`1:1 candidate (heuristic, not proof): ${native}`,
+      `rejected coarse ${g.x.count}x${g.y.count} grid: weak edge support on both axes and consecutive changes within cells`, ...g.evidence], [W, H])
+  }
   if (!native || g.class === 'grid') {
     if (native) g.evidence.unshift(`not 1:1: ${native}, but a pure grid was found`)
     return done(g, g.class === 'none' ? null : [g.x.count, g.y.count])
