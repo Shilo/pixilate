@@ -92,6 +92,18 @@ These percentages use a color tolerance. They differ from the exact-match metric
 
 ## Reproducible comparison
 
+### Does stroke repair need its own style?
+
+**OBSERVED, December 13, 2026, Node 24.22.1.** The [style experiment](../prototype/scripts/style-ablation.mjs) compares Faithful, repair alone, cleanup alone and current Clean. It flips the repair gate in memory for a second editor run and verifies that Nearest and Smooth stay byte-identical.
+
+Across 657 conversions (528 procedural, 28 bundled sample, 89 degraded and 12 raster), cleanup alone changed 318 results relative to Faithful. Adding repair to cleanup changed two. Offering repair alone alongside the existing styles would have added one distinct target-size result. These are pixel differences across settings, not estimates of user preference.
+
+The 28 additional controls include a radio with a transparent handle opening. Repair alone can restore its antenna and preserve the opening. Clean restores the antenna and fills the opening as a pinhole. Faithful was recommended in all seven conversions where repair changed Clean, including the controls. Three of those seven also had other cleanup edits, so automatically selecting Clean on every repair could alter unrelated details.
+
+Keep the five stable choices. If more examples show this tradeoff, test independent repair under Faithful before adding another style.
+
+### Running the checks
+
 **OBSERVED · December 13, 2026 · Node 24.22.1.** The [comparison script](../prototype/scripts/style-comparison.mjs) runs six project-owned procedural sprites through each of five [synthetic presets](../prototype/test/synth.js). It requests the known native canvas size, stretch fit, automatic colors and no background removal. Original matched the canonical decoded input in all 30 checks. Its dimensions differ from the target, so it has no resize score.
 
 Each cell reports **exact foreground RGBA match % / mean Oklab error**. Higher match and lower error are better. Each sprite has equal weight. Pixels transparent in the reference are excluded to avoid scoring the synthetic backdrop. The [G2 error](../prototype/test/metrics.js) counts a missing opaque pixel as an error of 1. Rounded values can hide small differences.
@@ -113,6 +125,7 @@ Run from the repository root with the pinned Node version. Install dependencies 
 ```sh
 cd prototype
 node scripts/style-comparison.mjs
+node scripts/style-ablation.mjs
 node scripts/stroke-challenge.mjs
 node scripts/stroke-challenge.mjs --identity
 node scripts/stroke-eval.mjs
