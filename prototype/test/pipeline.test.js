@@ -865,7 +865,7 @@ describe('convertCandidates', () => {
       const { img, truth } = degrade(sprite('proc-blob'), PRESETS['fake-alpha'], 9)
       const r = run(img, truth.sprite)
       expect(rec(r)).toEqual(['clean', 'light-touch-clean'])
-      expect(r.recommendation.evidence).toBe('recommended clean: light touch (agreement 100 % >= 97 %, outline kept 0.23 vs 0.23)')
+      expect(r.recommendation.evidence).toBe('recommended clean: light touch (agreement 99.4 % >= 97 %, outline kept 0.23 vs 0.23)')
       expect(em(r, 'clean', truth.sprite, truth)).toBeGreaterThanOrEqual(em(r, 'grid', truth.sprite, truth) - 0.03)
     })
 
@@ -899,8 +899,8 @@ describe('convertCandidates', () => {
       }
       const { img } = degrade(N, { ...PRESETS['gpt-image-like'], marginFrac: 0, cellSize: [4, 6.5] }, 1)
       const r = run(img, { width: w, height: h })
-      expect(rec(r)).toEqual(['grid', 'grid']) // below light touch; too few noise orphans for the D55 gate (D91: agreement 92.9 %)
-      expect(r.recommendation.evidence).toMatch(/^recommended grid: Clean declined \(agreement [\d.]+ % < 97 %; noise orphans [\d.]+ % but \d+ px < 12\)$/)
+      expect(rec(r)).toEqual(['grid', 'grid']) // below light touch; too few noise orphans for the D55 gate (D91: agreement 89.3 %)
+      expect(r.recommendation.evidence).toMatch(/^recommended grid: Clean declined \(agreement [\d.]+ % < 97 %(; noise orphans [\d.]+ % but \d+ px < 12)?\)$/)
     })
 
     it('a rule id deduped into an earlier candidate resolves to the survivor (no-grid gradient seed 2)', () => {

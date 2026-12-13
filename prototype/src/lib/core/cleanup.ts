@@ -358,7 +358,9 @@ export function tidyPalette(indexed: Indexed, cells: { lab: Float32Array; domina
  *    ΔE(pixel, mode) < 0.08. With `lattice` (cells sampled on a detected grid, D91) instead: dominance
  *    < 0.6 and either ORPHAN_AGREE neighbours hold the mode or ΔE < ORPHAN_NEAR (a mixed cell in a calm
  *    spot or close to its surroundings), or ΔE < 0.08 with all 8 neighbours one colour (a near-shade dot
- *    in a flat field); full cells and contrasting cells in busy texture are drawn details.
+ *    in a flat field); full cells and contrasting cells in busy texture are drawn details. A cell on the
+ *    silhouette (fewer than 8 opaque neighbours) goes when it is mixed and half of its opaque neighbours
+ *    hold the mode or ΔE < ORPHAN_NEAR, or when ΔE < 0.08 (the first form for near shades).
  *    Never inside a 3x3 checker dither. Then lone
  *    4-connected pixels of a color used ≤ 2 times with dominance < 0.5.
  * 2. alpha pinholes enclosed by one index unless confirmed by the native grid; opaque islands with dominance < 0.6.
@@ -431,7 +433,11 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
         let agree = 0
         for (let i = 0; i < m; i++) if (vals[i] === md) agree++
         const de2 = d2(P, v * 3, P, md * 3)
-        if ((dom[p] < 0.6 && (agree >= ORPHAN_AGREE || de2 < ORPHAN_NEAR * ORPHAN_NEAR)) || (agree === 8 && de2 < 0.08 * 0.08)) cur[p] = md
+        const mixed = dom[p] < 0.6, near = de2 < 0.08 * 0.08
+        // m < 8: a silhouette cell. Its neighbours cannot reach ORPHAN_AGREE and it is not inside a texture:
+        // a mixed cell follows half of its neighbours, and a near shade goes as it did before D91.
+        if (m < 8 ? (mixed && (agree * 2 >= m || de2 < ORPHAN_NEAR * ORPHAN_NEAR)) || near
+          : (mixed && (agree >= ORPHAN_AGREE || de2 < ORPHAN_NEAR * ORPHAN_NEAR)) || (agree === 8 && near)) cur[p] = md
       } else if (dom[p] < 0.6 || d2(P, v * 3, P, md * 3) < 0.08 * 0.08) cur[p] = md
     }
   }

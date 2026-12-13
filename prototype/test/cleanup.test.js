@@ -82,6 +82,21 @@ describe('cleanup', () => {
     expect(rows(cleanup(ix, cells, { lattice: true }))[1][2]).toBe('1')
   })
 
+  it('on grid cells treats a silhouette cell by its opaque neighbours (D91)', () => {
+    const o = { lattice: true, pixelPerfect: false }
+    // near-body shade at (1,1) under transparency: 4 of its 5 opaque neighbours are body, so it goes at full dominance
+    let [ix, cells] = grid(['....', '1214', '1141'])
+    expect(rows(cleanup(ix, cells, o))[1][1]).toBe('1')
+    // a red cell there: removed when mixed and half of its opaque neighbours agree (3 of 5), kept as a full cell
+    for (const [dominance, kept] of [[0.55, false], [1, true]]) {
+      ;[ix, cells] = grid(['...', '164', '114'], { [1 * 3 + 1]: dominance })
+      expect(rows(cleanup(ix, cells, o))[1][1]).toBe(kept ? '6' : '1')
+    }
+    // mixed, but its 3 opaque neighbours all differ, so fewer than half agree and red is far from each: kept
+    ;[ix, cells] = grid(['...', '.64', '.13'], { [1 * 3 + 1]: 0.55 })
+    expect(rows(cleanup(ix, cells, o))[1][1]).toBe('6')
+  })
+
   it('sparse sparks survive (recall 1)', () => {
     const r = ['00000000000', '00500000050', '00000000000', '00000500000', '05000000000', '00000000500', '00000000000']
     const [ix, cells] = grid(r)
