@@ -101,7 +101,7 @@ This conservative rule can leave a missing bar inside a closed frame. Even one n
 
 Smooth can discard fine texture or simplify an intentional outline. Compare it with Faithful when a source grid seems plausible. [Content-Adaptive Image Downscaling](https://johanneskopf.de/publications/downscaling/) studies feature-aligned sampling using optimized kernels. Pixilate uses a different, deterministic sequence. See [resampling tests](../prototype/test/resample.test.js).
 
-**Related experiment.** The [adaptive downscaling review](reviews/content-adaptive-downscaling.md) compares feature-aligned sampling with the current editor on thin lines, text and color sprites. The numerical reference runs only in the research scripts.
+**Related experiment.** The [adaptive downscaling review](reviews/content-adaptive-downscaling.md) compares feature-aligned sampling with the current editor on thin lines, text and color sprites. The numerical reference runs only in the research scripts. Adaptive, a sixth style that relabeled Smooth's pixels jointly, was measured on the final Smooth and not shipped. It changed only 1.4–4.1 % of Smooth's pixels on real AI images and looked the same. See the [Adaptive review](reviews/adaptive-style.md#final-re-measurement-after-d80d90) and decision D95.
 
 ### Shared color processing
 
