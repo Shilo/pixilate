@@ -1,197 +1,269 @@
-# AI grid recovery, December 13, 2026 (round 2)
+# AI grid recovery, December 14, 2026 (round 3)
 
-**Status: two per-case losses on data not used for tuning.** Branch `t3/recover-drifting-ai-grids` adds a drift fallback to grid detection on top of main at engine 0.14.19 ([decision D-drift](../planning/prototype-algorithm-design.md#deviations)). On real AI images it recovers a grid in most cases where main reports a weak grid or none, and the size it recovers agrees with human raters more often. The committed and showcase ratchets hold. Round 2 removed every per-case loss on the development seeds (0, 1 and 2) with three rules: the drift lattice serves only a request that takes its count cell for cell, a band moves off the global cuts only by a margin, and soft matte ramps are no lattice evidence. On the fresh seeds 3, 4 and 5, run once, seed 4 still has one loss under the D40 rule, and the [comparison](#synthetic-regression) seed has one recommendation flip that loses (below). The [style judge](style-judge.md) against main also shows a few losses (below). [AGENTS.md](../../AGENTS.md) accepts an engine change only when no case gets worse, so merging needs an owner decision. See [Faithful](../algorithm-reference.md#3-faithful).
+**Status: one fresh style-judge case loses; owner decision needed.** Branch `t3/recover-drifting-ai-grids` adds a drift fallback to grid detection on top of main at engine 0.14.21 ([decision D-drift](../planning/prototype-algorithm-design.md#deviations)). On real AI images it recovers a grid in most cases where main reports none. Where main reports a weak grid, it often places better cuts at the size the raters measured. The committed and showcase ratchets hold. Round 3 removed every loss found in round 2 with four general rules (below). It then ran once on data never used before: bench seeds 6, 7 and 8, the comparison at seedBase 2000, and the style judge at seeds 5001–5012 and 9501–9508. That fresh data has no per-case loss under the D40 rule, in either the default output or the recommended style. The comparison's recommended outputs are unchanged. The style judge has three cases that score lower than main:
 
-## What changed in round 2
+- **Two are exact-colour artifacts.** The branch's output is correct within the snapped palette; main's is not.
+- **One is a real loss.** A UI box with mixel regions gets a drift lattice whose phase is a third of a cell off on one side, which doubles its border. It is analysed [below](#fresh-style-judge-losses).
+
+[AGENTS.md](../../AGENTS.md) accepts an engine change only when no case gets worse, so merging needs an owner decision. See [Faithful](../algorithm-reference.md#3-faithful).
+
+## Design
 
 **CODE-DERIVED.** Details are in [the detector design](../planning/prototype-algorithm-design.md#approximate-grid-detector), step 13.
 
-- **The request decides.** The drift reading is a count suggestion. With a requested size, the drift lattice is used only when the request equals its count on both axes; otherwise detection keeps the spectral reading, as main does. Under Trim the request sizes the trimmed basis, so the pipeline converts again from the spectral reading (`grid.base`) when the fitted trimmed size is not the trimmed drift count. A drift lattice is therefore never relocked to another count, and `lockGrid` lost its drift path.
-- **Band margin.** A band keeps its own cuts only when their edge capture beats the global cuts' by 5 %. On lattices without drift, half-pixel band noise otherwise moved cells, for example a procedural UI bar on a painted checker where the border cells then kept the subject's colour and background removal refused.
-- **Soft mattes and faint contrast.** In an image with soft alpha, a step inside a run of two or more mid-alpha pixels (32 to 223) is not counted, because a feathered matte sits where the matte is, not on the lattice. A strength gate (comb contrast over the zero-lag autocorrelation ≥ 0.008) rejects faint periodicity.
-- **Anti-octave check.** When edges also sit halfway between the cuts (noise-corrected midpoint excess ≥ 0.15), the cell is halved. The excess is measured on the band profiles at the band cuts, against the mean at the quarter points.
-- **Precedence with D90.** Requested-grid phase alignment declines `grid` classes, so an accepted or corroborated drift lattice takes precedence. When the fallback declines, or the request is not its count, D90 aligns the weak or undetected lattice at the requested period exactly as on main.
-- Per-line autocorrelation now uses at most 256 lines per axis (128 lost accuracy on tuning images).
+Round 3 added four rules:
+
+- **Drift keeps main's verdict unless it finds a new lattice.**
+  - **Drift agrees with the spectral reading.** Both drift periods equal the spectral ones, or the lattice is weak and within one cell of the drift counts on both axes. The spectral reading then stands whole: its cuts, its class and its recommendation.
+  - **Drift replaces the cuts of a weak lattice.** The class stays `weak`, so the app still recommends Smooth and prompts for the size, and offers the drift count. Only the cuts change.
+  - **Drift finds a lattice where main found none.** Only then does the class become `grid`. This is the one case where the recommendation changes, from Smooth to Faithful or Clean.
+  - In round 2, a drift that merely agreed promoted a weak lattice to `grid`, and that changed a recommendation for the worse in the comparison.
+- **Flat cells.** A drift lattice is rejected with more than two edge terms per line per cell on either axis.
+  - Flat cells change colour only at their cuts, so each cut carries at most a boundary blurred over two pixels.
+  - Accepted real lattices measure at most 1.36. A 256 × 256 effect sheet of 32-pixel frames measured 3.44: its frame tiling had been read as a 16-pixel lattice.
+- **Trim keeps the background decision.** A drift lattice kept at its own count under Trim reuses the cropped native cells, which carry the full canvas's background removal. Re-sampling the crop re-ran removal on a border that is mostly subject, and the 60 % border-coverage gate then refused it.
+- **D90 precedence.** Requested-grid phase alignment declines any lattice with band cuts as well as `grid` classes.
+
+From rounds 1 and 2:
+
+- **The request decides.** With a requested size, the drift lattice is used only when the request equals its count on both axes. Otherwise detection keeps the spectral reading, as main does. Under Trim the pipeline converts again from the spectral reading (`grid.base`) when the fitted trimmed size is not the trimmed drift count.
+- **Band cuts.** The lattice is split into bands about five cells deep, which follow a slow slip. A band leaves the global cuts only when its edge capture beats them by 5 %.
+- **Soft mattes and faint contrast.** A step inside a run of two or more mid-alpha pixels is not counted. A strength gate rejects faint periodicity.
+- **Anti-octave check.** A midpoint excess of at least 0.15 halves the cell.
 
 ## Method
 
-**CODE-DERIVED.** [ai-grid-eval](../../prototype/scripts/ai-grid-eval.mjs) runs this engine and an unpacked copy of main (commit 284d3df, engine 0.14.19) on every image in a folder. For each image it records the grid class and recovered size, then scores block fidelity. Each output at its recovered size is expanded back through its own cuts, including band cuts, and compared with the source. The score is the mean over pixels that are opaque in either image of min(ΔE OKLab, 0.25), and an alpha mismatch costs 0.25. Lower is better. Fidelity falls as the cell count rises, so it compares methods fairly only at equal counts. Smooth is scored at the same size as the new Faithful. When main found no grid, its Faithful style was the raster output, so "before" is that output at the new size. The clean-room [Pixel Snapper reference](../../prototype/test/reference-tools.js) chooses its own size and is listed for context.
+**CODE-DERIVED.** [ai-grid-eval](../../prototype/scripts/ai-grid-eval.mjs) runs this engine and an unpacked copy of main (commit 349c287, engine 0.14.21) on every image in a folder. For each image it records:
+
+- the grid class and recovered size;
+- whether drift replaced a weak lattice's cuts;
+- the recommended style.
+
+It then scores block fidelity. Each output at its recovered size is expanded back through its own cuts, including band cuts, and compared with the source. The score is the mean of min(ΔE OKLab, 0.25) over pixels that are opaque in either image, and an alpha mismatch costs 0.25. Lower is better. Fidelity falls as the cell count rises, so it compares methods fairly only at equal counts.
+
+Smooth is scored at the same size as the new Faithful. When main found no grid, its Faithful style was the raster output, so "before" is that output at the new size. The clean-room [Pixel Snapper reference](../../prototype/test/reference-tools.js) chooses its own size and is listed for context.
 
 **Ground truth.** Two independent visual raters measured approximate cell sizes on every image. "Rater cell ±5 %" means the recovered cell (image size divided by count) is within 5 % of either rater on both axes. Only two images have exact consensus counts.
 
-**Data use.** **OBSERVED, local-only, not rights-cleared.** The images are AI generations from a pixel-art prompt list, kept outside the repository. Round 2 tuned on the tuning batch (T01 to T24), the second batch and synthetic seeds 0, 1 and 2, which round 1 had already shown. The held-out batch (H01 to H40) was seen in round 1, so it is no longer blind: H17 is reported as a held-out check only. Seeds 3, 4 and 5 had never been run; they were run once on the final rules and not tuned on. One change came after them: the anti-octave threshold rose from 0.09 to 0.15 because it halved the correct tuning image T07 (excess 0.11). All six seeds were run again on that code and every case came out the same.
+**Data use.** **OBSERVED, local-only, not rights-cleared.** The images are AI generations from a pixel-art prompt list, kept outside the repository.
+
+- Rounds 1–3 tuned on the tuning batch (T01 to T24), the second batch, bench seeds 0 to 5, the comparison at seedBase 1000 and the style judge's default seeds (101–112 and 9001–9008). All of these are development data.
+- The held-out batch (H01 to H40) was seen in round 1 and is no longer blind.
+- The fresh data was run once, on the committed round-3 engine merged with main 349c287:
+  - bench seeds 6, 7 and 8;
+  - the comparison at seedBase 2000;
+  - the style judge at seeds 5001–5012 (tuning corpus) and 9501–9508 (holdout corpus).
+
+  One candidate fix was tried after that run and rejected (see [Rejected experiments](#rejected-experiments)), so no engine change followed it.
 
 ## Summary
 
-**OBSERVED, local-only, not rights-cleared.** Main (284d3df) versus this branch.
+**OBSERVED, local-only, not rights-cleared.** Main (349c287) versus this branch. "New lattice" counts images where main found no grid and the drift fallback did, so they are now class `grid`. "Weak, drift cuts" counts weak lattices that keep their class but take the drift cuts.
 
-| Batch | Images | Grid before | Grid after | Rater cell ±5 % before | After | New Faithful better than Smooth at equal size |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tuning | 24 | 9 | 23 | 12 | 18 | 22 of 23 |
-| Held out | 40 | 14 | 30 | 18 | 24 | 33 of 34 (H29 ties) |
-| Second batch | 4 | 0 | 4 | – | – | 4 of 4 |
+| Batch | Images | Grid before | Grid after | Weak, drift cuts | Rater cell ±5 % before | After | New Faithful better than Smooth at equal size | Recommendation changed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tuning | 24 | 9 | 14 | 4 | 12 | 18 | 22 of 23 | 5 |
+| Held out | 40 | 14 | 21 | 5 | 18 | 23 | 33 of 33 | 7 |
+| Second batch | 13 | 0 | 2 | 1 | – | – | 4 of 4 changed | 2 |
 
-The exact consensus image in each batch keeps its count: T09 stays 156 × 156 and H06 stays 64 × 64. No image that main classified as a grid changed. Gains reported in round 1 are kept: T05, T10, T14, T16 and T21 (none to a grid at the raters' size, or one axis for T21), H07, H22, H37 and H39 (none to the raters' size), and H27, where the weak main lattice breaks a short word and the new lattice renders every letter. Compared with round 1:
+Every recommendation change is from Smooth to Faithful or Clean on an image where main found no grid and the branch recovers one: T05, T10, T14, T16, T21, H05, H07, H17, H22, H32, H37, H39, C02 and C03. Weak lattices keep main's Smooth recommendation. The exact consensus image in each batch keeps its count: T09 stays 156 × 156 and H06 stays 64 × 64. No image that main classified as a grid changed.
 
-- **H15** is back at the raters' size (143 × 50; round 1 read 139 × 46).
-- **H17** (a font sheet, held-out check, seen in round 1) is now halved by the anti-octave check: 151 × 49, against 76 × 25 in round 1. The y axis matches one rater and Pixel Snapper (152 × 50); x is 10 % finer than the nearer rater.
-- **T15** keeps x but its y now reads 45 rows against the raters' 41 (round 1 read 42). Its share of mid-alpha pixels is 0.125, the highest of the tuning batch, so the soft-ramp rule removes much of its evidence.
-- **H11, H25 and H29** are corroborated by period now (the drift period equals the spectral one after the 3 % swap), so they keep the spectral cuts without band cuts, at the same sizes. Their fidelity is worse than round 1's band cuts (H29 0.070 against 0.048, equal to Smooth; H25 0.052 against 0.043; H11 0.013 against 0.010), but not worse than main.
-- **C02** is still not halved: 58 × 58 against Pixel Snapper's 93 × 92. Its midpoint excess is 0.03, where correct images reach 0.11, so the anti-octave check cannot separate it.
+Compared with round 2, every Faithful output on these images is identical except H29. Round 2 read it as a drift grid at 96 × 64 because the drift period equalled the spectral one. Its fidelity there was 0.070, equal to Smooth. Under the agreement rule it now keeps main's reading (`none`). As a result, rater agreement on the held-out batch is 23 rather than round 2's 24. The other changes from round 2 are only in class and recommendation:
 
-The second batch now holds 13 images. Nine are crops, enlargements or reference-tool outputs that both engines read as exact (7) or none (2), unchanged. C03 and C04 are sprite sheets added after round 1.
+- **Drift cuts on a weak lattice:** T04, T07, T15, T19, H15, H23, H27, H33, H40 and C04 were `grid` in round 2 and are now weak.
+- **Agreement:** T03, T17, T22, T23, T24, H11, H18, H25 and C01 are weak with main's cuts and Smooth recommended, as on main. On these images the drift cuts and the spectral cuts give the same Faithful output.
+
+The second batch holds 13 images. Nine are crops, enlargements or reference-tool outputs that both engines read as exact (7) or none (2), unchanged. C03 and C04 are sprite sheets.
 
 ## Per-image results
 
-**OBSERVED, local-only, not rights-cleared.** Fidelity is the block-fidelity error above. "Before" is main's Faithful, or its raster output at the new size when it had no grid. Pixel Snapper's size is its own.
+**OBSERVED, local-only, not rights-cleared.** Fidelity is the block-fidelity error above. "Before" is main's Faithful, or its raster output at the new size when it had no grid. "(drift)" marks a lattice main did not find. "(drift cuts)" marks a weak lattice whose cuts drift replaced. Pixel Snapper's size is its own.
 
 ### Tuning batch
 
-| Image | Before (main) | After | Rater cell ±5 % (before → after) | Fidelity before | After | Smooth | Pixel Snapper |
-| --- | --- | --- | --- | ---: | ---: | ---: | --- |
-| T01 | grid 35×35 | grid 35×35 | yes → yes | 0.031 | 0.031 | 0.046 | 36×36, 0.032 |
-| T02 | grid 43×43 | grid 43×43 | yes → yes | 0.006 | 0.006 | 0.014 | 43×43, 0.006 |
-| T03 | weak 35×35 | grid (drift) 35×35 | yes → yes | 0.056 | 0.056 | 0.098 | 38×39, 0.053 |
-| T04 | weak 50×51 | grid (drift) 41×44 | no → yes | 0.017 | 0.016 | 0.063 | 49×50, 0.014 |
-| T05 | none | grid (drift) 82×83 | – → yes | 0.113 | 0.063 | 0.112 | 146×158, 0.049 |
-| T06 | grid 68×97 | grid 68×97 | yes → yes | 0.010 | 0.010 | 0.032 | 67×100, 0.011 |
-| T07 | weak 52×55 | grid (drift) 52×50 | one axis → yes | 0.037 | 0.035 | 0.061 | 59×58, 0.034 |
-| T08 | grid 119×122 | grid 119×122 | yes → yes | 0.021 | 0.021 | 0.065 | 120×123, 0.020 |
-| T09 | grid 156×156 | grid 156×156 | yes → yes | 0.021 | 0.021 | 0.020 | 157×157, 0.021 |
-| T10 | none | grid (drift) 58×30 | – → yes | 0.045 | 0.011 | 0.045 | 23×13, 0.055 |
-| T11 | grid 212×215 | grid 212×215 | no → no | 0.039 | 0.039 | 0.071 | 216×220, 0.050 |
-| T12 | grid 64×64 | grid 64×64 | yes → yes | 0.009 | 0.009 | 0.011 | 71×72, 0.009 |
-| T13 | grid 134×73 | grid 134×73 | yes → yes | 0.026 | 0.026 | 0.064 | 139×71, 0.027 |
-| T14 | none | grid (drift) 124×123 | – → yes | 0.044 | 0.031 | 0.044 | 157×156, 0.036 |
-| T15 | weak 148×49 | grid (drift) 127×45 | no → one axis | 0.042 | 0.043 | 0.112 | 208×68, 0.037 |
-| T16 | none | grid (drift) 176×174 | – → yes | 0.053 | 0.028 | 0.052 | 184×193, 0.031 |
-| T17 | weak 142×75 | grid (drift) 142×75 | yes → yes | 0.040 | 0.040 | 0.102 | 144×75, 0.046 |
-| T18 | none | none | – → – | – | – | – | – |
-| T19 | weak 72×106 | grid (drift) 63×97 | no → one axis | 0.031 | 0.032 | 0.076 | 83×123, 0.029 |
-| T20 | grid 120×119 | grid 120×119 | yes → yes | 0.023 | 0.023 | 0.041 | 126×126, 0.021 |
-| T21 | none | grid (drift) 171×106 | – → one axis | 0.123 | 0.037 | 0.123 | 228×162, 0.036 |
-| T22 | weak 114×79 | grid (drift) 114×79 | yes → yes | 0.017 | 0.017 | 0.053 | 116×79, 0.021 |
-| T23 | weak 254×167 | grid (drift) 254×167 | yes → yes | 0.049 | 0.049 | 0.090 | 256×169, 0.057 |
-| T24 | weak 58×55 | grid (drift) 58×55 | one axis → one axis | 0.044 | 0.044 | 0.091 | 58×53, 0.047 |
+| Image | Before (main) | After | Recommended (main → branch) | Rater cell ±5 % (before → after) | Fidelity before | After | Smooth | Pixel Snapper |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | --- |
+| T01 | grid 35×35 | grid 35×35 | Clean → Clean | yes → yes | 0.031 | 0.031 | 0.046 | 36×36, 0.032 |
+| T02 | grid 43×43 | grid 43×43 | Clean → Clean | yes → yes | 0.006 | 0.006 | 0.014 | 43×43, 0.006 |
+| T03 | weak 35×35 | weak 35×35 | Smooth → Smooth | yes → yes | 0.056 | 0.056 | 0.098 | 38×39, 0.053 |
+| T04 | weak 50×51 | weak (drift cuts) 41×44 | Smooth → Smooth | no → yes | 0.017 | 0.016 | 0.063 | 49×50, 0.014 |
+| T05 | none | grid (drift) 82×83 | Smooth → Clean | – → yes | 0.113 | 0.063 | 0.112 | 146×158, 0.049 |
+| T06 | grid 68×97 | grid 68×97 | Clean → Clean | yes → yes | 0.010 | 0.010 | 0.032 | 67×100, 0.011 |
+| T07 | weak 52×55 | weak (drift cuts) 52×50 | Smooth → Smooth | one axis → yes | 0.037 | 0.035 | 0.061 | 59×58, 0.034 |
+| T08 | grid 119×122 | grid 119×122 | Clean → Clean | yes → yes | 0.021 | 0.021 | 0.065 | 120×123, 0.020 |
+| T09 | grid 156×156 | grid 156×156 | Faithful → Faithful | yes → yes | 0.021 | 0.021 | 0.020 | 157×157, 0.021 |
+| T10 | none | grid (drift) 58×30 | Smooth → Faithful | – → yes | 0.045 | 0.011 | 0.045 | 23×13, 0.055 |
+| T11 | grid 212×215 | grid 212×215 | Faithful → Faithful | no → no | 0.039 | 0.039 | 0.071 | 216×220, 0.050 |
+| T12 | grid 64×64 | grid 64×64 | Clean → Clean | yes → yes | 0.009 | 0.009 | 0.011 | 71×72, 0.009 |
+| T13 | grid 134×73 | grid 134×73 | Clean → Clean | yes → yes | 0.026 | 0.026 | 0.064 | 139×71, 0.027 |
+| T14 | none | grid (drift) 124×123 | Smooth → Clean | – → yes | 0.044 | 0.031 | 0.044 | 157×156, 0.036 |
+| T15 | weak 148×49 | weak (drift cuts) 127×45 | Smooth → Smooth | no → one axis | 0.042 | 0.043 | 0.112 | 208×68, 0.037 |
+| T16 | none | grid (drift) 176×174 | Smooth → Clean | – → yes | 0.053 | 0.028 | 0.052 | 184×193, 0.031 |
+| T17 | weak 142×75 | weak 142×75 | Smooth → Smooth | yes → yes | 0.040 | 0.040 | 0.102 | 144×75, 0.046 |
+| T18 | none | none | – → – | – → – | – | – | – | – |
+| T19 | weak 72×106 | weak (drift cuts) 63×97 | Smooth → Smooth | no → one axis | 0.031 | 0.032 | 0.076 | 83×123, 0.029 |
+| T20 | grid 120×119 | grid 120×119 | Clean → Clean | yes → yes | 0.023 | 0.023 | 0.041 | 126×126, 0.021 |
+| T21 | none | grid (drift) 171×106 | Smooth → Faithful | – → one axis | 0.123 | 0.037 | 0.123 | 228×162, 0.036 |
+| T22 | weak 114×79 | weak 114×79 | Smooth → Smooth | yes → yes | 0.017 | 0.017 | 0.053 | 116×79, 0.021 |
+| T23 | weak 254×167 | weak 254×167 | Smooth → Smooth | yes → yes | 0.049 | 0.049 | 0.090 | 256×169, 0.057 |
+| T24 | weak 58×55 | weak 58×55 | Smooth → Smooth | one axis → one axis | 0.044 | 0.044 | 0.091 | 58×53, 0.047 |
 
 ### Held-out batch
 
-| Image | Before (main) | After | Rater cell ±5 % (before → after) | Fidelity before | After | Smooth | Pixel Snapper |
-| --- | --- | --- | --- | ---: | ---: | ---: | --- |
-| H01 | grid 40×35 | grid 40×35 | yes → yes | 0.019 | 0.019 | 0.116 | 38×37, 0.055 |
-| H02 | grid 24×26 | grid 24×26 | yes → yes | 0.006 | 0.006 | 0.043 | 26×27, 0.005 |
-| H03 | grid 64×42 | grid 64×42 | yes → yes | 0.026 | 0.026 | 0.089 | 65×43, 0.025 |
-| H04 | grid 81×79 | grid 81×79 | yes → yes | 0.023 | 0.023 | 0.045 | 82×83, 0.027 |
-| H05 | none | grid (drift) 112×106 | – → no | 0.099 | 0.044 | 0.099 | 125×127, 0.050 |
-| H06 | grid 64×64 | grid 64×64 | yes → yes | 0.015 | 0.015 | 0.016 | 64×64, 0.017 |
-| H07 | none | grid (drift) 122×119 | – → yes | 0.068 | 0.040 | 0.068 | 140×145, 0.047 |
-| H08 | grid 103×106 | grid 103×106 | yes → yes | 0.026 | 0.026 | 0.070 | 102×105, 0.030 |
-| H09 | none | none | – → – | – | – | – | – |
-| H10 | none | none | – → – | – | – | – | – |
-| H11 | weak 147×145 | grid (drift) 147×145 | yes → yes | 0.013 | 0.013 | 0.023 | 141×146, 0.012 |
-| H12 | grid 208×202 | grid 208×202 | yes → yes | 0.041 | 0.041 | 0.089 | 209×207, 0.055 |
-| H13 | grid 104×103 | grid 104×103 | no → no | 0.040 | 0.040 | 0.068 | 104×104, 0.047 |
-| H14 | grid 106×107 | grid 106×107 | no → no | 0.070 | 0.070 | 0.098 | 229×224, 0.056 |
-| H15 | weak 152×50 | grid (drift) 143×50 | yes → yes | 0.049 | 0.048 | 0.076 | 395×133, 0.047 |
-| H16 | none | none | – → – | – | – | – | – |
-| H17 | none | grid (drift) 151×49 | – → one axis | 0.069 | 0.026 | 0.060 | 152×50, 0.026 |
-| H18 | weak 281×158 | grid (drift) 281×158 | yes → yes | 0.033 | 0.033 | 0.035 | 286×163, 0.039 |
-| H19 | grid 94×145 | grid 94×145 | yes → yes | 0.041 | 0.041 | 0.089 | 94×142, 0.032 |
-| H20 | grid 45×47 | grid 45×47 | yes → yes | 0.011 | 0.011 | 0.039 | 49×51, 0.010 |
-| H21 | weak 81×84 | weak 81×84 | yes → yes | 0.054 | 0.054 | 0.105 | 84×84, 0.048 |
-| H22 | none | grid (drift) 79×79 | – → yes | 0.023 | 0.011 | 0.017 | 168×165, 0.009 |
-| H23 | weak 129×66 | grid (drift) 130×63 | one axis → one axis | 0.032 | 0.025 | 0.079 | 127×62, 0.043 |
-| H24 | weak 170×261 | weak 170×261 | yes → yes | 0.027 | 0.027 | 0.051 | 174×262, 0.029 |
-| H25 | weak 192×128 | grid (drift) 192×128 | yes → yes | 0.052 | 0.052 | 0.057 | 197×132, 0.056 |
-| H26 | weak 225×128 | weak 225×128 | no → no | 0.059 | 0.059 | 0.092 | 227×141, 0.062 |
-| H27 | weak 92×61 | grid (drift) 85×54 | no → yes | 0.010 | 0.008 | 0.035 | 87×56, 0.011 |
-| H28 | grid 159×99 | grid 159×99 | no → no | 0.074 | 0.074 | 0.102 | 160×100, 0.038 |
-| H29 | none | grid (drift) 96×64 | – → yes | 0.070 | 0.070 | 0.070 | 180×127, 0.038 |
-| H30 | none | none | – → – | – | – | – | – |
-| H31 | weak 203×270 | weak 203×270 | no → no | 0.070 | 0.070 | 0.092 | 230×277, 0.078 |
-| H32 | none | grid (drift) 96×63 | – → no | 0.091 | 0.057 | 0.091 | 247×161, 0.044 |
-| H33 | weak 87×58 | grid (drift) 86×60 | no → no | 0.021 | 0.020 | 0.040 | 93×61, 0.020 |
-| H34 | grid 120×110 | grid 120×110 | yes → yes | 0.021 | 0.021 | 0.045 | 118×109, 0.018 |
-| H35 | none | none | – → – | – | – | – | – |
-| H36 | grid 128×88 | grid 128×88 | yes → yes | 0.022 | 0.022 | 0.062 | 131×89, 0.026 |
-| H37 | none | grid (drift) 169×108 | – → yes | 0.021 | 0.013 | 0.020 | 183×115, 0.013 |
-| H38 | none | none | – → – | – | – | – | – |
-| H39 | none | grid (drift) 124×140 | – → yes | 0.154 | 0.047 | 0.154 | 133×145, 0.054 |
-| H40 | weak 117×130 | grid (drift) 118×128 | yes → yes | 0.041 | 0.040 | 0.095 | 121×131, 0.045 |
+| Image | Before (main) | After | Recommended (main → branch) | Rater cell ±5 % (before → after) | Fidelity before | After | Smooth | Pixel Snapper |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | --- |
+| H01 | grid 40×35 | grid 40×35 | Faithful → Faithful | yes → yes | 0.019 | 0.019 | 0.116 | 38×37, 0.055 |
+| H02 | grid 24×26 | grid 24×26 | Faithful → Faithful | yes → yes | 0.006 | 0.006 | 0.043 | 26×27, 0.005 |
+| H03 | grid 64×42 | grid 64×42 | Clean → Clean | yes → yes | 0.026 | 0.026 | 0.089 | 65×43, 0.025 |
+| H04 | grid 81×79 | grid 81×79 | Clean → Clean | yes → yes | 0.023 | 0.023 | 0.045 | 82×83, 0.027 |
+| H05 | none | grid (drift) 112×106 | Smooth → Clean | – → no | 0.099 | 0.044 | 0.099 | 125×127, 0.050 |
+| H06 | grid 64×64 | grid 64×64 | Clean → Clean | yes → yes | 0.015 | 0.015 | 0.016 | 64×64, 0.017 |
+| H07 | none | grid (drift) 122×119 | Smooth → Faithful | – → yes | 0.068 | 0.040 | 0.068 | 140×145, 0.047 |
+| H08 | grid 103×106 | grid 103×106 | Faithful → Faithful | yes → yes | 0.026 | 0.026 | 0.070 | 102×105, 0.030 |
+| H09 | none | none | – → – | – → – | – | – | – | – |
+| H10 | none | none | – → – | – → – | – | – | – | – |
+| H11 | weak 147×145 | weak 147×145 | Smooth → Smooth | yes → yes | 0.013 | 0.013 | 0.023 | 141×146, 0.012 |
+| H12 | grid 208×202 | grid 208×202 | Clean → Clean | yes → yes | 0.041 | 0.041 | 0.089 | 209×207, 0.055 |
+| H13 | grid 104×103 | grid 104×103 | Clean → Clean | no → no | 0.040 | 0.040 | 0.068 | 104×104, 0.047 |
+| H14 | grid 106×107 | grid 106×107 | Faithful → Faithful | no → no | 0.070 | 0.070 | 0.098 | 229×224, 0.056 |
+| H15 | weak 152×50 | weak (drift cuts) 143×50 | Smooth → Smooth | yes → yes | 0.049 | 0.048 | 0.076 | 395×133, 0.047 |
+| H16 | none | none | – → – | – → – | – | – | – | – |
+| H17 | none | grid (drift) 151×49 | Smooth → Faithful | – → one axis | 0.069 | 0.026 | 0.060 | 152×50, 0.026 |
+| H18 | weak 281×158 | weak 281×158 | Smooth → Smooth | yes → yes | 0.033 | 0.033 | 0.035 | 286×163, 0.039 |
+| H19 | grid 94×145 | grid 94×145 | Clean → Clean | yes → yes | 0.041 | 0.041 | 0.089 | 94×142, 0.032 |
+| H20 | grid 45×47 | grid 45×47 | Clean → Clean | yes → yes | 0.011 | 0.011 | 0.039 | 49×51, 0.010 |
+| H21 | weak 81×84 | weak 81×84 | Smooth → Smooth | yes → yes | 0.054 | 0.054 | 0.105 | 84×84, 0.048 |
+| H22 | none | grid (drift) 79×79 | Smooth → Clean | – → yes | 0.023 | 0.011 | 0.017 | 168×165, 0.009 |
+| H23 | weak 129×66 | weak (drift cuts) 130×63 | Smooth → Smooth | one axis → one axis | 0.032 | 0.025 | 0.079 | 127×62, 0.043 |
+| H24 | weak 170×261 | weak 170×261 | Smooth → Smooth | yes → yes | 0.027 | 0.027 | 0.051 | 174×262, 0.029 |
+| H25 | weak 192×128 | weak 192×128 | Smooth → Smooth | yes → yes | 0.052 | 0.052 | 0.057 | 197×132, 0.056 |
+| H26 | weak 225×128 | weak 225×128 | Smooth → Smooth | no → no | 0.059 | 0.059 | 0.092 | 227×141, 0.062 |
+| H27 | weak 92×61 | weak (drift cuts) 85×54 | Smooth → Smooth | no → yes | 0.010 | 0.008 | 0.035 | 87×56, 0.011 |
+| H28 | grid 159×99 | grid 159×99 | Faithful → Faithful | no → no | 0.074 | 0.074 | 0.102 | 160×100, 0.038 |
+| H29 | none | none | – → – | – → – | – | – | – | – |
+| H30 | none | none | – → – | – → – | – | – | – | – |
+| H31 | weak 203×270 | weak 203×270 | Smooth → Smooth | no → no | 0.070 | 0.070 | 0.092 | 230×277, 0.078 |
+| H32 | none | grid (drift) 96×63 | Smooth → Faithful | – → no | 0.091 | 0.057 | 0.091 | 247×161, 0.044 |
+| H33 | weak 87×58 | weak (drift cuts) 86×60 | Smooth → Smooth | no → no | 0.021 | 0.020 | 0.040 | 93×61, 0.020 |
+| H34 | grid 120×110 | grid 120×110 | Clean → Clean | yes → yes | 0.021 | 0.021 | 0.045 | 118×109, 0.018 |
+| H35 | none | none | – → – | – → – | – | – | – | – |
+| H36 | grid 128×88 | grid 128×88 | Faithful → Faithful | yes → yes | 0.022 | 0.022 | 0.062 | 131×89, 0.026 |
+| H37 | none | grid (drift) 169×108 | Smooth → Clean | – → yes | 0.021 | 0.013 | 0.020 | 183×115, 0.013 |
+| H38 | none | none | – → – | – → – | – | – | – | – |
+| H39 | none | grid (drift) 124×140 | Smooth → Faithful | – → yes | 0.154 | 0.047 | 0.154 | 133×145, 0.054 |
+| H40 | weak 117×130 | weak (drift cuts) 118×128 | Smooth → Smooth | yes → yes | 0.041 | 0.040 | 0.095 | 121×131, 0.045 |
 
 ### Second batch (no ratings)
 
-| Image | Before (main) | After | Rater cell ±5 % (before → after) | Fidelity before | After | Smooth | Pixel Snapper |
-| --- | --- | --- | --- | ---: | ---: | ---: | --- |
-| C01 | weak 47×47 | grid (drift) 47×47 | – → – | 0.049 | 0.049 | 0.076 | 62×60, 0.046 |
-| C02 | none | grid (drift) 58×58 | – → – | 0.089 | 0.060 | 0.088 | 93×92, 0.057 |
-| C03 | none | grid (drift) 587×64 | – → – | 0.017 | 0.006 | 0.017 | 222×25, 0.035 |
-| C04 | weak 854×93 | grid (drift) 571×62 | – → – | 0.014 | 0.016 | 0.040 | 556×63, 0.024 |
+| Image | Before (main) | After | Recommended (main → branch) | Rater cell ±5 % (before → after) | Fidelity before | After | Smooth | Pixel Snapper |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | --- |
+| C01 | weak 47×47 | weak 47×47 | Smooth → Smooth | – → – | 0.049 | 0.049 | 0.076 | 62×60, 0.046 |
+| C02 | none | grid (drift) 58×58 | Smooth → Clean | – → – | 0.089 | 0.060 | 0.088 | 93×92, 0.057 |
+| C03 | none | grid (drift) 587×64 | Smooth → Faithful | – → – | 0.017 | 0.006 | 0.017 | 222×25, 0.035 |
+| C04 | weak 854×93 | weak (drift cuts) 571×62 | Smooth → Smooth | – → – | 0.014 | 0.016 | 0.040 | 556×63, 0.024 |
 
 ## Synthetic regression
 
-**VERIFIED.** `npm test` passes, including the committed and showcase ratchets in [the regression gates](../../prototype/test/regression.test.js), with no baseline rewritten. `npm run check` passes in prototype and app, and the app tests pass. [Drift tests](../../prototype/test/drift.test.js) cover a sheared lattice (band cuts sample it at 0.958 to 1.000 within 0.08 OKLab of the truth, above flat cuts), a request that is not the drift count, Trim with a strong shear (1.6 cells across: the request falls back to the spectral reading unless it is the trimmed drift basis), and the anti-octave check.
+**VERIFIED.** `npm test` passes, including the committed and showcase ratchets in [the regression gates](../../prototype/test/regression.test.js), with no baseline rewritten. `npm run check` passes in prototype and app, and the app tests pass. [Drift tests](../../prototype/test/drift.test.js) cover:
 
-**OBSERVED, procedural plus local-only fixtures, not rights-cleared.** Per-case rule D40: a case is worse when snapped exact match drops by more than 0.03 and mean ΔE or G8 recall gets worse. The stricter rule (exact match −0.03, G8 −0.03 or ΔE +0.01) is shown too. Against main at 284d3df, 902 cases per seed (`matrixCases` with the extra presets; seed 0 is the bench seed).
+- a sheared lattice: band cuts sample it at 0.958 to 1.000 within 0.08 OKLab of the truth, above flat cuts;
+- a request that is not the drift count;
+- Trim with a strong shear;
+- the anti-octave check;
+- the three round-3 rules: a weak lattice drift only agrees with keeps its class, cuts and Smooth recommendation; cells textured along every line are no drift lattice; Trim keeps the full canvas's background decision.
 
-| Seed | Use | Outputs changed | Better | Worse (D40) | Worse (stricter rule) |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 0 | development | 4 | 3 | 0 | 0 |
-| 1 | development | 6 | 5 | 0 | 0 |
-| 2 | development | 12 | 10 | 0 | 0 |
-| 3 | fresh | 6 | 5 | 0 | 1 |
-| 4 | fresh | 6 | 4 | 1 | 1 |
-| 5 | fresh | 9 | 4 | 0 | 0 |
+**OBSERVED, procedural plus local-only fixtures, not rights-cleared.** The per-case rule is D40: a case is worse when snapped exact match drops by more than 0.03 and either mean ΔE or G8 recall gets worse. A stricter rule (exact match −0.03, G8 −0.03 or ΔE +0.01) is shown too. Both the default output and the recommended style are scored, so recommendation changes are visible. The runs compare against main at 349c287, with 902 cases per seed (`matrixCases` with the extra presets; seed 0 is the bench seed).
 
-- **Seed 4, D40 loss:** a procedural UI subject under Trim goes from the raster route to the drift grid at the requested trimmed size. Exact match falls from 0.887 to 0.852 and mean ΔE rises from 0.091 to 0.152, while G8 recall rises from 0.760 to 1.000.
-- **Seed 3, stricter rule only:** an eroded soft-alpha platformer under Trim (cell basis) rises from 0.286 to 0.726 exact match, but G8 falls from 0.866 to 0.824.
+| Seed | Use | Default output changed | Better | Worse (D40) | Worse (stricter rule) | Recommended style changed | Better | Worse (D40) | Worse (stricter rule) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | development | 2 | 2 | 0 | 0 | 1 | 1 | 0 | 0 |
+| 1 | development | 3 | 2 | 0 | 0 | 1 | 1 | 0 | 0 |
+| 2 | development | 8 | 6 | 0 | 0 | 4 | 1 | 0 | 0 |
+| 3 | development | 6 | 5 | 0 | 1 | 1 | 0 | 0 | 0 |
+| 4 | development | 5 | 4 | 0 | 0 | 2 | 2 | 0 | 0 |
+| 5 | development | 6 | 2 | 0 | 0 | 3 | 1 | 0 | 0 |
+| 6 | fresh | 11 | 4 | 0 | 5 | 1 | 1 | 0 | 0 |
+| 7 | fresh | 7 | 2 | 0 | 1 | 1 | 1 | 0 | 0 |
+| 8 | fresh | 3 | 2 | 0 | 1 | 2 | 1 | 0 | 0 |
 
-Before round 2 the development seeds had 15 D40 losses against the previous main. Soft-ramp exclusion and the strength gate cut them to 9, a drift relock (since removed) to 8 and the anti-octave reject to 6. After the merge of main at 0.14.18 the full rerun had 8 (two families: a near-miss count where main's spectral relock to the request was better, and soft mattes under Trim with a pixel-basis box larger than the subject) all went once the request decided the lattice; one checker-background case needed the band margin. The gains on seeds 0 to 5 are UI and platformer subjects under Trim, Gemini- and GPT-like presets, JPEG and non-integer nearest presets, and the cell-basis Trim of soft-alpha UI bars (exact match 0.72 to 0.84).
+Round 2's D40 loss on seed 4 (a Trim UI subject, exact match 0.887 → 0.852) is now a gain (0.887 → 1.000), from the Trim background rule. The recommended-style gains are UI subjects under Trim and JPEG or GPT-like UI sprites where main found no grid (for example 0.640 → 1.000 and 0.974 → 1.000). The default-output gains also include weak lattices with drift cuts (drift-heavy, mixel-detail and soft-ref UI sprites, 0.89–0.92 → 0.998–1.000).
 
-**Bench** (`npm run bench -- --seeds 1`, seed 0, 420 synthetic cases in 24 families; OBSERVED, procedural plus local-only fixtures, not rights-cleared), main → branch: snapped exact match on recoverable cells 0.9874 → 0.9880, snapped exact match 0.9595 → 0.9603, recommended style 0.9765 → 0.9774, best style 0.9805 → 0.9818, recommended = best 0.743 → 0.750. The false-grid rate on true no-grid scenes stays 0 in both.
+The stricter-rule cases are all G8 or ΔE shifts with exact match within 0.03, or with exact match rising:
 
-**Comparison with reference tools** (`node scripts/compare.mjs --seeds 1`, run in 8 shards and merged; 390 in-subject cases at seedBase 1000, a seed the D40 runs above did not use; OBSERVED, procedural plus local-only fixtures, not rights-cleared), main → branch for Pixilate's recommended output: in-subject exact match at the known target 0.9863 → 0.9872 (best style 0.9882 → 0.9885), with the true colour count 0.9887 → 0.9902, capped at 16 colours 0.9226 → 0.9226; exact match on all cells stays 1.000. No-grid scenes where Pixilate asserts a lattice stay 0, and there are 0 errors. Four cases change: three UI sprites gain (gpt-image-like 0.980 → 1.000, jpeg-heavy 0.996 → 1.000, fake-alpha 0.917 → 1.000), and one loses: a 1-bit sprite under heavy JPEG (111 × 111 to 24 × 24) drops 0.927 → 0.849. Its Grid pixels are identical on both engines. Drift corroborates main's weak 24 × 24 lattice and promotes it to class grid, so the recommendation changes from Smooth (0.927) to Grid (0.849). This is a per-case loss under the D40 rule (−0.078, ΔE 0.055 → 0.107), and the seed runs above cannot see it because they score the default output, not the recommended style. It is reported, not tuned on. A candidate fix, untested: let corroboration keep main's class (and so the recommendation) and change only the cuts.
+- **UI bar under Trim** (cell basis, soft-alpha presets; five cases on seed 6 and one on seed 7). Both engines lock the same 496 × 70 count. The drift cuts slip by about one cell at the far end of a 198-cell bar, which shifts the end cap and a highlight row. Exact match changes by −0.029 to +0.014, G8 by −0.017 to −0.080.
+- **Seed 8, drift-heavy UI box.** Exact match rises from 0.957 to 0.964 and G8 from 0.981 to 1.000, but ΔE rises from 0.029 to 0.039. The left border is doubled, the same phase error as the [fresh style-judge loss](#fresh-style-judge-losses).
+- **Seed 3, eroded soft-alpha platformer under Trim** (development). Exact match rises from 0.286 to 0.726, while G8 falls from 0.866 to 0.824. The y period refines to 9.56 against the truth's 9.43 under 6 % local scale variation.
 
-**Style judge** (`node scripts/style-judge.mjs --engine current=. --engine old=git:main`, 6 workers so the total stayed at 8 processes; OBSERVED, procedural plus local-only, not rights-cleared). Wins, ties and losses against main by exact match, then IoU, then ΔE, ties within 0.002:
+**Comparison with reference tools** (`node scripts/compare.mjs --seeds 1 --seed-base N`, run in 6 shards and merged; 390 in-subject cases; OBSERVED, procedural plus local-only fixtures, not rights-cleared). Scores are for Pixilate's recommended output against main:
 
-| Corpus | Grid style emSnap (main → branch) | Grid W/T/L | Clean W/T/L | Raster grid ΔE (main → branch) | Raster W/T/L |
-| --- | --- | --- | --- | --- | --- |
-| Tuning seeds 101–112, 3,470 cases | 0.850 → 0.851 | 26 / 3,334 / 1 | 23 / 3,337 / 1 | 0.1374 → 0.1385 | 0 / 108 / 1 |
-| Holdout seeds 9001–9008, 2,353 cases | 0.843 → 0.845 | 15 / 2,226 / 3 | 14 / 2,227 / 3 | 0.1374 → 0.1385 | 0 / 108 / 1 |
+- **seedBase 1000 (development).** The recommended output's scores are identical to main's in all 390 cases; two report a different native size behind the same Smooth output. Round 2's loss is gone: a 1-bit sprite under heavy JPEG is again recommended Smooth (0.927), because agreement no longer promotes its weak lattice. Mean in-subject exact match stays 0.8521; the oracle best-of-candidates gains on one case (gpt-image-like 0.980 → 1.000). No errors, and no false lattices on the no-grid scenes.
+- **seedBase 2000 (fresh, run once).** The recommended output's scores are identical to main's in all 390 cases. Six cases report a different native size behind the same recommended output. Mean in-subject exact match stays 0.8530. The oracle best-of-candidates rises from 0.8616 to 0.8618, with gains on three UI sprites (gpt-image-like 0.974 → 0.996, drift-heavy 0.972 → 1.000, fake-alpha 0.983 → 1.000). No case loses, there are no errors, and no-grid scenes where Pixilate asserts a lattice stay at 0. The four no-grid scenes use seed 1 at every seedBase, so they are not fresh.
 
-The losses: a procedural UI drift case on holdout seed 9007 (exact match −0.70; colours, IoU and G8 are perfect, so the cells are offset by one), two non-integer shape cases (−0.055 and −0.035) on holdout and one non-integer line case (−0.081) on tuning, and one raster showcase effect at 16 × 16 (ΔE 0.83 to 0.95), where the drift lattice reads the requested count.
+**Bench** (`npm run bench -- --seeds 1`, seed 0; round 2, OBSERVED, procedural plus local-only fixtures, not rights-cleared), main 284d3df → branch: snapped exact match on recoverable cells 0.9874 → 0.9880, and the false-grid rate on true no-grid scenes stays 0. Seed 0 is in the table above against 349c287.
+
+## Style judge
+
+**OBSERVED, procedural plus local-only, not rights-cleared.** The command is `node scripts/style-judge.mjs --engine current=. --engine old=git:main`, with 6 workers so the total stayed at 8 processes. Wins, ties and losses are counted against main by exact match, then IoU, then ΔE, with ties within 0.002. Raster showcase cases are identical to main in every run (0 / 109 / 0, ΔE 0.1374).
+
+| Corpus | Use | Grid W/T/L | Clean W/T/L | Losses |
+| --- | --- | --- | --- | --- |
+| Tuning seeds 101–112, 3,361 cases | development | 10 / 3,351 / 0 | 10 / 3,351 / 0 | none |
+| Holdout seeds 9001–9008, 2,244 cases | development | 10 / 2,233 / 1 | 10 / 2,233 / 1 | UI drift s9007 (colour artifact) |
+| Tuning seeds 5001–5012, 3,375 cases | fresh | 4 / 3,369 / 2 | 4 / 3,369 / 2 | UI drift s5006 (colour artifact), blob mixel-detail s5008 (−0.009) |
+| Holdout seeds 9501–9508, 2,248 cases | fresh | 2 / 2,245 / 1 | 2 / 2,245 / 1 | UI mixel-detail s9501 (IoU −0.031) |
+
+Round 2 had 26 / 3,334 / 1 and 15 / 2,226 / 3 on the development corpora, and a raster loss. Three of its four grid losses and the raster loss are gone. The fourth grid loss is the s9007 colour artifact [below](#development-loss-s9007-is-a-scoring-artifact).
+
+- **Three non-integer cases at 3.5 px cells** (lines on tuning s101, shapes on holdout s9003 and s9007). Drift agreed with main's undetected lattice at the same period and promoted it, but chose the opposite phase. The canvas cuts both edge cells near half: for example, the truth origin is 1.68 px against a detected phase of 2.0, which is 0.48 against 0.52 of a cell. The sprite's edge pixels are all transparent (lines) or all opaque (shapes), so nothing in the image says which way to round, and the output landed one cell off (0.991–1.000 at a one-cell shift). It was not a D90 interaction: D90 runs only without Trim, background or mask, and the judge's editor options enable background removal. The agreement rule now keeps main's reading. That gives up 16 tuning and 5 holdout wins that came from such promotions.
+- **The raster effect at 16 × 16** (ΔE 0.83 → 0.95) is fixed by the flat-cells rule.
+
+### Development loss: s9007 is a scoring artifact
+
+The holdout loss on proc-ui/drift/s9007 (exact match −0.701) is not a one-cell offset, as round 2 reported. The judge's exact match counts identical RGB values. On 354 cells the branch's dominant colour is 136, 78, 57 against the truth's 137, 78, 58 (ΔE 0.003). Main happened to hit the exact value in 70 % of its cells. The branch has palette-snapped match 1.000, IoU 1 and G8 1, and its best shift is 0.
+
+### Fresh style-judge losses
+
+**OBSERVED, local-only, not rights-cleared.**
+
+- **proc-ui/drift/s5006** (exact match −0.173) is the same kind of colour artifact. Counting a cell wrong only when it is more than 24 RGB levels from the truth or its alpha differs, the branch has 1 wrong cell of 1,053 and main has 23. Main reads a 6.5 px period, 36 cells, and resamples to 39 with a doubled left border. The branch finds the true 6 px period and samples 39 cells directly.
+- **proc-blob/mixel-detail/s5008** (exact match −0.009). Neither engine removes the white canvas background, and that counts against both (978 and 931 wrong cells of 1,152). Inside the subject, the branch's drift cuts follow the outline, while main's spectral cuts double the right edge.
+- **proc-ui/mixel-detail/s9501** (IoU −0.031) is a real loss.
+  - Main reads no x lattice (period 48) and falls back to the raster route: 11 wrong cells.
+  - Drift finds the true period (5.97 against 6.00) and 39 × 27 cells, but its x phase is 2.28 px, about a third of a cell. The truth's is about 0.3. The box border, whose edges sit at 36 and 42 px, then straddles two cells on each side. The output doubles the left and right border: 55 wrong cells.
+  - **Cause:** the phase is chosen on the edge signal clipped at its 90th percentile. Inside the box, cell texture and mixel regions saturate that signal, so every phase scores between 0.475 and 0.505, a near-flat profile. The four border edges that carry the registration count no more than texture.
+  - A phase chosen on unclipped edge mass fixes this case and s5006 (0 wrong cells), but it is not a principled improvement (see [Rejected experiments](#rejected-experiments)): one global phase cannot fit both borders of a box when the local scale varies by 6 %.
 
 ## Timing
 
-Analyze plus editor candidates on a 2048 × 2048 image, mean of 6 repetitions on a quiet machine (`analyze` then `editorCandidates` at the size the engine suggests; OBSERVED, local-only, not rights-cleared):
+Timing was measured in round 2: analyze plus editor candidates on a 2048 × 2048 image, mean of 6 repetitions on a quiet machine (OBSERVED, local-only, not rights-cleared). Round 3 adds only comparisons and reuses cells under Trim (CODE-DERIVED), so it was not measured again.
 
 | Image | main | branch | Ratio as used | Same target (branch's size) |
 |---|---|---|---|---|
 | Synthetic drifting grid | none → 64 × 64: 417 + 668 ms | grid 181 × 181: 592 + 1,247 ms | 1.69 | main convert 1,491 ms, ratio incl. analyze 0.98 |
-| Real AI image | weak → 64 × 64: 204 + 351 ms | grid 120 × 47: 302 + 441 ms | 1.34 | main convert 533 ms, ratio incl. analyze 0.95 |
+| Real AI image | weak → 64 × 64: 204 + 351 ms | drift lattice 120 × 47: 302 + 441 ms | 1.34 | main convert 533 ms, ratio incl. analyze 0.95 |
 
-Detection costs about 100–190 ms more per analysis on 2048² (the per-line FFTs in `lineAcf`; a CPU profile shows about 190 ms on the synthetic image). The rest of the as-used increase comes from the different route: main falls back to a 64 × 64 raster reduction, while the branch samples a grid at the recovered size. At the same target the branch is as fast as main or faster, because band cuts replace main's lock search. **The 1.3× target is met only at the same target, not as used** (1.69 and 1.34). No speedup that leaves outputs unchanged was found, so performance is left as it is.
+Detection costs about 100–190 ms more per analysis on 2048². The rest of the increase as used comes from the different route: main falls back to a 64 × 64 raster reduction, while the branch samples a grid at the recovered size. At the same target the branch is as fast as main or faster.
 
 ## Rejected experiments
 
-**OBSERVED, on the development seeds and the tuning batch unless stated.** No code from these was kept.
+**OBSERVED, on development data unless stated.** No code from these was kept.
 
-- **Edge-support margin over the spectral reading.** The drift lattice's chance-corrected edge support beats the spectral lattice's on development losses (mixel-detail 0.23/0.27 against 0.06/0.16) as often as on gains, so it does not separate them.
-- **Fine-band cut capture** of the drift relock against the spectral relock at the same count: ratios 0.34 to 2.9 on both losses and gains.
-- **Band displacement** (RMS of the smoothed band-cut offsets): 0.05 to 0.09 cells on losses, 0.02 to 0.17 on real images.
-- **A warped Trim box** (each line's outermost visible pixels mapped through its own band cuts) and per-band end cuts in the crop: the band cuts under-follow a 1.6-cell shear, and on development seeds Trim gains turned into raster fallbacks.
-- **Keeping near-empty bands on their neighbour's cuts** in the band-margin test brought a development loss back.
-- **Round 2 dead ends before the request rule:** full mid-alpha exclusion halved T10 and worsened T15 and T21; a minimum period from the autocorrelation's central peak blocked a true 6 px cell; joint refinement within ±3 % anisotropy left T10 without a grid; 128 lines doubled T07 and weakened T17; an uncorrected midpoint ratio, purity, step and band-capture gain did not separate doubled lattices.
+- **Drift phase from unclipped edge mass** (round 3, after the fresh run). It fixed the fresh losses s9501 and s5006, the stricter-rule seed-8 case and judge holdout s9501 (5 / 2,243 / 0). It added a D40 loss on seed 0 (proc-ui/mixel-detail, exact match 0.954 → 0.923, G8 0.990 → 0.827): the outer edge of the left border captured the phase, and the inner edge landed in the next cell. It also added stricter-rule cases on seeds 2, 4 and 7, and lowered an oracle comparison case from 0.996 to 0.974.
+- **Persistence and neighbour-count capture** (round 3) as discriminators for the seed-4 Trim loss: neither separated it from gains. The real cause was the crop's background gate, now fixed.
+- **D90 alignment for an agreeing `none` lattice** (round 3): D90 does not run with background removal on, as in the editor options, and these sprites carry no origin cue. Keeping main's reading is the only rule that removes the one-cell outcomes.
+- **Edge-support margin, fine-band cut capture and band displacement** (round 2): these did not separate losses from gains.
+- **A warped Trim box and per-band end cuts** (round 2): band cuts under-follow a 1.6-cell shear, and Trim gains turned into raster fallbacks.
+- **Round 2 dead ends before the request rule:** full mid-alpha exclusion, a minimum period from the central peak, joint refinement within ±3 % anisotropy, 128 lines, and uncorrected midpoint, purity, step and band-capture gates.
 
 ## Remaining failure types
 
-1. **Fresh-seed loss** on a Trim subject (seed 4) and the style-judge losses above.
-2. **Doubled cells** the anti-octave check cannot see (C02, midpoint excess 0.03).
-3. **Mixed resolution**: details thinner than the dominant cell are averaged away (H29).
-4. **Corroborated lattices keep spectral cuts** (H11, H25, H29), so they do not benefit from band cuts.
-5. **Soft sources** (T15, H15) lose evidence to the soft-ramp rule or are approximate for every method.
-6. **Unchanged spectral grids** keep their own errors (T11, H13, H14, H28), and small or disputed cells of 2.5 to 5.5 px stay without a grid.
-7. **Requests that are not the drift count** (a smaller export size) get main's result, not the drift lattice.
+1. **Phase on low-texture subjects with local scale variation** (s9501 and the seed-8 stricter-rule case): one global phase cannot fit both borders of a box.
+2. **Band slip at the far end of very long lattices** (the UI bar, 198 cells): exact match within 0.03, G8 lower.
+3. **Doubled cells** the anti-octave check cannot see (C02, midpoint excess 0.03).
+4. **Mixed resolution:** details thinner than the dominant cell are averaged away.
+5. **Soft sources** (T15, H15) lose evidence to the soft-ramp rule, or are approximate for every method.
+6. **Unchanged spectral grids** keep their own errors (T11, H13, H14, H28). Small or disputed cells of 2.5 to 5.5 px stay without a grid.
+7. **Requests that are not the drift count**, such as a smaller export size, get main's result rather than the drift lattice.
 
 ## Reproduce
 
@@ -199,6 +271,9 @@ From prototype, with an unpacked main source tree (for example `git archive main
 
 ```
 node scripts/ai-grid-eval.mjs --in <images>/ --truth <ratings>/ --out <out>/ --base <main>/prototype/src
+node scripts/compare.mjs --seeds 1 --seed-base 2000 [--engine <main>/prototype/src]
+node scripts/style-judge.mjs --engine current=. --engine old=git:main --seed-base 5001
+node scripts/style-judge.mjs --engine current=. --engine old=git:main --holdout --seed-base 9501
 ```
 
-Ratings are optional: `<ratings>/<rater>/ratings.json` entries `{ id, cellX, cellY }` and an optional `consensus.json`. Inputs, ratings, sheets and results stay in the gitignored `.local/`.
+Ratings are optional: `<ratings>/<rater>/ratings.json` entries `{ id, cellX, cellY }`, plus an optional `consensus.json`. Inputs, ratings, sheets and results stay in the gitignored `.local/`.
