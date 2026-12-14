@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.14.20 · Clean profile `ai-sprite-crisp/11` · December 14, 2026
+Engine 0.14.21 · Clean profile `ai-sprite-crisp/12` · December 14, 2026
 
 ## Which style should I use?
 
@@ -80,6 +80,7 @@ Clean applies [indexed cleanup](../prototype/src/lib/core/cleanup.ts) to grid re
 
 **Tidy palette on a grid.** Generated pixel art often shades one material with several shades that are almost the same, sprinkled among each other. Before the other rules run, Clean folds such a shade into a larger one. All of these must hold:
 
+- The output keeps the recovered grid cells (the suggested size, or a whole-number enlargement of it). When the requested size is smaller, nothing folds: the size reduction keeps a small highlight only while its color is distinct, so folding first made lit windows and metal bands disappear into their surroundings (0.14.21, [decision D97](planning/prototype-algorithm-design.md#deviations)).
 - The picture is large enough for its palette: at least 100 opaque cells per color in use. Below that, a few scattered cells of a shade are as likely drawn texture as noise, so small sprites keep every shade.
 - The shade is sprinkled: its cells have fewer than two neighbors of their own color on average, and it lies in at least ten separate pieces. A small detail drawn in one or a few pieces, such as a buckle, an eye or a highlight, is left alone.
 - A larger color lies within 0.08. The distance counts a hue or saturation difference twice, so a lightness step folds before a hue step and distinct hues stay apart.
