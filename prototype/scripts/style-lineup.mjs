@@ -24,6 +24,7 @@ if (!engine.startsWith('current=')) throw Error('Use --engine current=<path or g
 const spec = engine.slice('current='.length)
 const prototype = [resolve(spec), resolve(spec, 'prototype')].find(dir => existsSync(join(dir, 'src/lib/core/pipeline.ts')))
 if (!spec.startsWith('git:') && !prototype) throw Error('Pass a Pixilate repository root or prototype directory')
+const blindSeed = option('--blind-seed', 'pixilate-style-lineup-v1')
 const old = await loadEngine('887e3e3')
 const current = spec.startsWith('git:') ? await loadEngine(spec.slice(4))
   : await import(pathToFileURL(join(prototype, 'src/lib/core/pipeline.ts')).href)
@@ -126,6 +127,8 @@ async function reviewCase({ id, corpus, input }) {
   const requested = [Math.max(1, roundHalfEven(img.width * long, longest)), Math.max(1, roundHalfEven(img.height * long, longest))]
   const sizes = [['preset', requested]]
   if (suggested) sizes.push(['suggested', suggested])
+  let clear = 0
+  for (let i = 3; i < img.data.length; i += 4) if (img.data[i] < 128) clear++
   const result = { id, corpus, suggested, rows: [] }
   for (const [mode, [targetW, targetH]] of sizes) {
     const key = `${id}-${mode}`
@@ -134,11 +137,13 @@ async function reviewCase({ id, corpus, input }) {
     const before = old.editorCandidates(img, opts, bytes)
     const a = Object.fromEntries(now.candidates.map(c => [c.id, c.image]))
     const b = Object.fromEntries(before.candidates.map(c => [c.id, c.image]))
-    const row = { key, targetW, targetH, recommendation: now.recommendation.id, rule: now.recommendation.rule,
+    const clean = now.candidates.find(c => c.id === 'clean')
+    const row = { key, targetW, targetH, cleanRoute: clean?.report.route, clearFraction: clear / (img.width * img.height),
+      recommendation: now.recommendation.id, rule: now.recommendation.rule,
       metrics: pairs.map(([x, y]) => a[x] && a[y] ? difference(a[x], a[y]) : null),
       equivalent: styles.filter(style => a[style] && a[now.recommendation.id] && same(a[style], a[now.recommendation.id])), ab: {} }
     for (const style of styles) {
-      const flip = createHash('sha256').update(`pixilate-style-lineup-v1:${style}:${key}`).digest()[0] & 1
+      const flip = createHash('sha256').update(`${blindSeed}:${style}:${key}`).digest()[0] & 1
       const sides = flip ? [b[style], a[style]] : [a[style], b[style]]
       const status = sides.every(Boolean) ? (same(...sides) ? 'exact' : 'visual') : 'unavailable'
       png(join(out, 'tiles', `${style}-${key}.png`), strip(sides))
@@ -190,7 +195,7 @@ if (worker >= 0) {
     child.on('exit', code => code === 0 ? done() : reject(Error(`Worker exited ${code}`)))
   })))
   const rows = cases.flatMap(({ id }) => readJson(join(out, 'key', 'cases', `${id}.json`)).rows)
-  json(join(out, 'key', 'results.json'), { engine: current.ENGINE, reference: old.ENGINE, pairs, rows })
+  json(join(out, 'key', 'results.json'), { engine: current.ENGINE, blindSeed, reference: old.ENGINE, pairs, rows })
   for (const style of styles) {
     await sheets('blind', style, rows.map(row => row.key), 3, 12)
     await sheets('rate', style, rows.filter(row => row.ab[style].status === 'visual').map(row => row.key), 3, 12)

@@ -3,7 +3,7 @@ import { convert, editorCandidates, indexedToImage } from '../src/lib/core/pipel
 import { buildPalette } from '../src/lib/core/palette.ts'
 import { cleanup } from '../src/lib/core/cleanup.ts'
 import { resampleToTarget } from '../src/lib/core/resample.ts'
-import { createImage } from '../src/lib/core/color.ts'
+import { createImage, srgbToOklab } from '../src/lib/core/color.ts'
 import { noGrid } from './synth.js'
 
 const img = noGrid('shapes', 1)
@@ -134,4 +134,42 @@ it('avoids a second opaque average once each subcell covers more than 4 by 4 pix
   expect(smooth.report.grid.class).toBe('none')
   expect(smooth.image).toEqual(indexedToImage(palette))
   expect(convert(image, { ...settings, cleanup: true }).image).toEqual(indexedToImage(cleanup(palette, cells)))
+})
+
+it('keeps dark ink, relative shadows and bright glints in mixed cutout cells', () => {
+  // One or two columns of a 4x4 footprint. The first stroke is dark but
+  // close to its mean, the second is above the ink cutoff on a bright fill.
+  for (const [ink, fill, width] of [[24, 88, 6], [112, 237, 3], [230, 30, 3]]) {
+    const image = createImage(108, 108)
+    for (let y = 12; y < 96; y++) for (let x = 12; x < 96; x++) {
+      const v = x >= 51 && x < 51 + width && y >= 48 && y < 60 ? ink : fill
+      image.data.set([v, v, v, 255], 4 * (y * 108 + x))
+    }
+    const selected = resampleToTarget(image, 9, 9)
+    const clean = resampleToTarget(image, 9, 9, 'flat')
+    const center = 4 * 9 + 4
+    const L = selected.lab[3 * center]
+    const expected = new Float64Array(3)
+    srgbToOklab(ink, ink, ink, expected)
+    expect(L).toBeCloseTo(expected[0], 5)
+    expect(clean.lab[3 * center]).toBe(L)
+    expect(clean.alpha).toEqual(selected.alpha)
+  }
+})
+
+it('carries a narrow ink mark through cutout Clean quantization and cleanup', () => {
+  const image = createImage(256, 256)
+  for (let y = 17; y < 239; y++) for (let x = 18; x < 236; x++) {
+    const ink = x >= 132 && x < 136 && y >= 128 && y < 144
+    const rgb = ink ? [20, 32, 44] : [142 + x * 0.4, 155 + y * 0.35, 105 + x * 0.56]
+    image.data.set([...rgb, 255], 4 * (y * 256 + x))
+  }
+  const clean = convert(image, { targetW: 16, targetH: 16, cleanup: true })
+  expect(clean.report.grid.class).toBe('none')
+  const p = 4 * (8 * 16 + 8)
+  const [r, g, b, a] = clean.image.data.subarray(p, p + 4)
+  const lab = new Float64Array(3)
+  srgbToOklab(r, g, b, lab)
+  expect(a).toBe(255)
+  expect(lab[0]).toBeLessThanOrEqual(0.35)
 })

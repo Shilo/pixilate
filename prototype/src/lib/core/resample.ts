@@ -303,8 +303,11 @@ export function resampleToTarget(img: Image, targetW: number, targetH: number, b
       let pick = first
       if (!rim || dark < 2) {
         const c = p * 3, L = cells.lab[c]
-        if (blend === 'flat' ? L > 0.65 : sum / n - L < 0.15) continue
-        const aim = blend === 'flat' ? L + (sum / n - L) * 0.8 : L * 0.55 + sum / n * 0.45
+        const lift = sum / n - L
+        // Keep ink and glints. A colored stroke can sit well below the
+        // footprint mean even when it is lighter than the outline cutoff.
+        if (blend === 'flat' ? L <= 0.35 || L > 0.65 || lift >= 0.15 : lift < 0.15) continue
+        const aim = blend === 'flat' ? L + lift * 0.8 : L * 0.55 + sum / n * 0.45
         let best = Infinity
         for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
           const q = start + j * sw + i
