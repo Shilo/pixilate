@@ -25,6 +25,8 @@ const spec = engine.slice('current='.length)
 const prototype = [resolve(spec), resolve(spec, 'prototype')].find(dir => existsSync(join(dir, 'src/lib/core/pipeline.ts')))
 if (!spec.startsWith('git:') && !prototype) throw Error('Pass a Pixilate repository root or prototype directory')
 const blindSeed = option('--blind-seed', 'pixilate-style-lineup-v1')
+const blindPicks = process.argv.includes('--blind-picks')
+const hash = (value) => createHash('sha256').update(value).digest()
 const old = await loadEngine('887e3e3')
 const current = spec.startsWith('git:') ? await loadEngine(spec.slice(4))
   : await import(pathToFileURL(join(prototype, 'src/lib/core/pipeline.ts')).href)
@@ -139,17 +141,23 @@ async function reviewCase({ id, corpus, input }) {
     const b = Object.fromEntries(before.candidates.map(c => [c.id, c.image]))
     const clean = now.candidates.find(c => c.id === 'clean')
     const row = { key, targetW, targetH, cleanRoute: clean?.report.route, clearFraction: clear / (img.width * img.height),
-      recommendation: now.recommendation.id, rule: now.recommendation.rule,
+      recommendation: now.recommendation.id, rule: now.recommendation.rule, gridClass: now.analysis.grid.class,
       metrics: pairs.map(([x, y]) => a[x] && a[y] ? difference(a[x], a[y]) : null),
       equivalent: styles.filter(style => a[style] && a[now.recommendation.id] && same(a[style], a[now.recommendation.id])), ab: {} }
     for (const style of styles) {
-      const flip = createHash('sha256').update(`${blindSeed}:${style}:${key}`).digest()[0] & 1
+      const flip = hash(`${blindSeed}:${style}:${key}`)[0] & 1
       const sides = flip ? [b[style], a[style]] : [a[style], b[style]]
       const status = sides.every(Boolean) ? (same(...sides) ? 'exact' : 'visual') : 'unavailable'
       png(join(out, 'tiles', `${style}-${key}.png`), strip(sides))
       row.ab[style] = { current: flip ? 'B' : 'A', status }
     }
     png(join(out, 'tiles', `lineup-${key}.png`), strip([img, ...styles.map(style => a[style])]))
+    if (blindPicks) {
+      const order = styles.map(style => ({ style, rank: hash(`${blindSeed}:pick:${key}:${style}`) }))
+        .sort((a, b) => Buffer.compare(a.rank, b.rank)).map(({ style }) => style)
+      row.pickOrder = order
+      png(join(out, 'tiles', `pick-${key}.png`), strip([img, ...order.map(style => a[style])]))
+    }
     result.rows.push(row)
   }
   json(join(out, 'key', 'cases', `${id}.json`), result)
@@ -200,8 +208,9 @@ if (worker >= 0) {
     await sheets('blind', style, rows.map(row => row.key), 3, 12)
     await sheets('rate', style, rows.filter(row => row.ab[style].status === 'visual').map(row => row.key), 3, 12)
   }
-  await sheets('picks', 'lineup', rows.map(row => row.key), 1, 5)
+  await sheets('picks', blindPicks ? 'pick' : 'lineup', rows.map(row => row.key), 1, 5)
   await sheets('representative', 'lineup', rows.filter(row => row.key.endsWith('-preset') && sources.has(row.key.split('-')[0])).map(row => row.key), 1, 4)
   json(join(out, 'guide.json'), { names, blindColumns: 'Three A/B pairs per row, A left, B right, read pairs across then down',
-    lineupColumns: ['Source', ...names], blank: 'Unavailable candidate', count: cases.length })
+    lineupColumns: ['Source', ...names], pickColumns: blindPicks ? ['Source', 1, 2, 3, 4, 5] : ['Source', ...names],
+    blank: 'Unavailable candidate', count: cases.length })
 }
