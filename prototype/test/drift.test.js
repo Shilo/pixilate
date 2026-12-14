@@ -1,13 +1,13 @@
 import { it, expect } from 'vitest'
 import { detectGrid } from '../src/lib/core/grid.ts'
 import { sampleCells, cellRanges } from '../src/lib/core/sample.ts'
-import { convert } from '../src/lib/core/pipeline.ts'
+import { convert, convertCandidates } from '../src/lib/core/pipeline.ts'
 import { srgbToOklab } from '../src/lib/core/color.ts'
 
 // D-drift: a drifting AI-style lattice. N x M logical cells of size c whose cut phase slides across the other
 // axis (x cuts shift by +-slip c from top to bottom, y cuts from left to right: a shear no single set of
 // global cuts follows), 3 x 3 box-blurred edges (or, with blur 'jitter', a random mix of blurred and sharp per
-// pixel) and small deterministic noise per cell. Truth: the logical cells.
+// pixel) and small deterministic noise per cell; rects [x0, y0, x1, y1, colour] are drawn first. Truth: the logical cells.
 function prng(seed) {
   let a = seed | 0
   return () => {
@@ -18,9 +18,10 @@ function prng(seed) {
   }
 }
 const PALETTE = [[24, 20, 37], [190, 38, 51], [235, 137, 49], [247, 226, 107], [68, 137, 26], [49, 162, 242], [178, 220, 239], [255, 255, 255]]
-function drifting(seed, { N = 40, M = 40, c = 11.3, slip = 0.45, margin = 0, blur = 'box', twoCell = false, dots = 0 } = {}) {
+function drifting(seed, { N = 40, M = 40, c = 11.3, slip = 0.45, margin = 0, blur = 'box', twoCell = false, dots = 0, rects = [] } = {}) {
   const r = prng(seed), logical = new Int32Array(N * M).fill(-1)
   for (let j = margin; j < M - margin; j++) for (let i = margin; i < N - margin; i++) logical[j * N + i] = 0
+  for (const [x0, y0, x1, y1, col] of rects) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) logical[y * N + x] = col
   for (let k = 0; k < 60; k++) { // random palette rectangles of 1-6 cells
     // twoCell: 2, 4 or 6 cells on even cells (art drawn in 2 x 2 blocks)
     const w = twoCell ? 2 * (1 + Math.floor(r() * 3)) : 1 + Math.floor(r() * 6), h = twoCell ? 2 * (1 + Math.floor(r() * 3)) : 1 + Math.floor(r() * 6)
@@ -141,4 +142,38 @@ it('D-drift: art in 2 x 2 blocks keeps its 2-cell lattice; single-cell details h
   const g = detectGrid(dotted.img)
   expect(g.evidence.some((e) => e.includes('halved'))).toBe(true)
   expect([g.x.count, g.y.count]).toEqual([64, 40])
+})
+
+it('D-drift: a weak spectral lattice drift only confirms keeps its class, cuts and Smooth recommendation', () => {
+  // slip 0.39: the spectral gates read the 40 x 40 lattice as weak; drift agrees on the count
+  const { img } = drifting(1, { slip: 0.39, blur: 'jitter' })
+  const g = detectGrid(img)
+  expect(g.class).toBe('weak')
+  expect([g.x.count, g.y.count]).toEqual([40, 40])
+  expect(g.evidence.some((e) => e.startsWith('drift: agrees with the weak 40x40 lattice'))).toBe(true)
+  expect(g.warp ?? null).toBe(null)
+  expect(detectGrid(img, { noDrift: true }).x.cuts).toEqual(g.x.cuts)
+  expect(convertCandidates(img, { targetW: 40, targetH: 40 }).recommended).toBe('smooth')
+})
+
+it('D-drift: cells textured along every line (more than two edge steps per cell) are no drift lattice', () => {
+  // +-8 per channel per pixel: share, purity, step and strength all pass (0.64, 0.06, 0.15, 0.096); 2.9 steps per cell
+  const { img } = drifting(1, { blur: 'jitter' }), r = prng(100)
+  for (let i = 0; i < img.data.length; i += 4) { const n = Math.floor((r() * 2 - 1) * 8); for (let c = 0; c < 3; c++) img.data[i + c] = Math.max(0, Math.min(255, img.data[i + c] + n)) }
+  const g = detectGrid(img)
+  expect(g.class).not.toBe('grid')
+  expect(g.evidence.some((e) => e.startsWith('drift: rejected') && /, [\d.]+ <= 2 edges per line per cell\)$/.test(e))).toBe(true)
+  expect(g.warp ?? null).toBe(null)
+})
+
+it('D-drift: under Trim a drift lattice at its own count keeps the full canvas background decision', () => {
+  // a rectangular panel and a one-cell spark beyond its corner on an opaque near-white ground: the trimmed box's
+  // border is mostly panel, so removal judged again on the crop refused it (58 % border coverage) and kept the ground
+  const { img } = drifting(7, { margin: 6, slip: 0.8, blur: 'jitter', rects: [[6, 6, 34, 34, 6], [37, 2, 38, 3, 1]] })
+  for (let o = 0; o < img.data.length; o += 4) if (!img.data[o + 3]) img.data.set([251, 251, 251, 255], o)
+  const r = convert(img, { targetW: 32, targetH: 32, trim: true, background: 'auto' })
+  expect(r.report.route).toBe('grid')
+  expect(r.report.grid.warp).toBeTruthy()
+  expect(r.report.background.applied).toBe(true)
+  expect(r.image.data[3]).toBe(0) // the ground between the panel and the spark is removed
 })

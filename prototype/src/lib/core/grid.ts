@@ -918,11 +918,17 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
     if (D && ok) {
       // the spectral reading, for a Trim whose request does not take the drift count 1:1 (pipeline)
       const base: Grid = { x: X, y: Y, class: cls, confidence, evidence: ev.slice(), alternatives, profile }
-      // a weak spectral lattice within one cell of the drift counts on both axes is corroborated, not replaced:
-      // it keeps its own cuts (and no band cuts) and only takes the class
-      if ((cls === 'weak' && Math.abs(D.X.count - X.count) <= 1 && Math.abs(D.Y.count - Y.count) <= 1) || (D.X.period === X.period && D.Y.period === Y.period)) {
-        ev.push(`drift: corroborates the ${cls} ${X.count}x${Y.count} lattice, which keeps its cuts`)
-        return { x: X, y: Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, base }
+      // where drift only agrees with the spectral reading (both its periods, or a weak lattice within one cell of its
+      // counts) that reading stands whole: its cuts, class and so the recommendation.
+      // A weak lattice drift replaces keeps its class (the recommendation and size prompt stay) and takes the drift
+      // cuts; only a lattice the spectral reading did not find (none) becomes grid
+      if ((D.X.period === X.period && D.Y.period === Y.period) || (cls === 'weak' && Math.abs(D.X.count - X.count) <= 1 && Math.abs(D.Y.count - Y.count) <= 1)) {
+        ev.push(`drift: agrees with the ${cls === 'weak' ? 'weak' : 'undetected'} ${X.count}x${Y.count} lattice, which keeps its cuts and class`)
+        return { x: X, y: Y, class: cls, confidence, evidence: ev, alternatives, profile }
+      }
+      if (cls === 'weak') {
+        ev.push(`drift: replaces the cuts of the weak ${X.count}x${Y.count} lattice, which keeps its class`)
+        return { x: D.X, y: D.Y, class: cls, confidence, evidence: ev, alternatives, profile, warp: D.warp, base }
       }
       return { x: D.X, y: D.Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, warp: D.warp, base }
     }
@@ -1247,14 +1253,16 @@ function driftGrid(img: Image, pr: EdgeProfile, axes: AxisSetup[], mask: Uint8Ar
  * ratio < DRIFT_PURITY and cell step ratio < DRIFT_STEP on the global cuts (gridded <= 0.10 and <= 0.27,
  * the scene 0.70 and 1.51), >= 8 cells per axis and >= DRIFT_EVENTS edge terms per sampled line on both
  * axes (real images >= 7.8; a few sparks on a masked checker 0.3-1.0, too little evidence for a lattice).
- * Confidence = min share x (1 - purity).
+ * At most DRIFT_PER_CELL edge terms per line per cell on both axes: edges of flat cells sit on the cuts, at most a
+ * boundary blurred over two pixels each (accepted real lattices <= 1.36; a sprite sheet's frame tiling 3.4, rejected
+ * textured images 4.3-19.8). Confidence = min share x (1 - purity).
  */
-const DRIFT_SHARE = 0.15, DRIFT_PURITY = 0.3, DRIFT_STEP = 0.5, DRIFT_EVENTS = 2, DRIFT_STRENGTH = 0.008
+const DRIFT_SHARE = 0.15, DRIFT_PURITY = 0.3, DRIFT_STEP = 0.5, DRIFT_EVENTS = 2, DRIFT_STRENGTH = 0.008, DRIFT_PER_CELL = 2
 function driftAccepted(pr: EdgeProfile, D: NonNullable<ReturnType<typeof driftGrid>>, ev: string[]) {
   const { ratio, step } = purity(pr, D.X.cuts, D.Y.cuts), share = Math.min(D.share[0], D.share[1])
-  const events = Math.min(D.events[0], D.events[1])
-  const ok = share >= DRIFT_SHARE && ratio < DRIFT_PURITY && step < DRIFT_STEP && Math.min(D.X.count, D.Y.count) >= 8 && events >= DRIFT_EVENTS && Math.min(D.strength[0], D.strength[1]) >= DRIFT_STRENGTH
-  ev.push(`drift: ${ok ? 'accepted' : 'rejected'} (min contrast share ${f2(share)} >= ${DRIFT_SHARE}, purity ${f2(ratio)} < ${DRIFT_PURITY}, step ${f2(step)} < ${DRIFT_STEP}, ${D.X.count}x${D.Y.count} >= 8 cells, ${f2(events)} >= ${DRIFT_EVENTS} edges per line, strength ${Math.min(D.strength[0], D.strength[1]).toFixed(3)} >= ${DRIFT_STRENGTH})`)
+  const events = Math.min(D.events[0], D.events[1]), perCell = Math.max(D.events[0] / D.X.count, D.events[1] / D.Y.count)
+  const ok = share >= DRIFT_SHARE && ratio < DRIFT_PURITY && step < DRIFT_STEP && Math.min(D.X.count, D.Y.count) >= 8 && events >= DRIFT_EVENTS && Math.min(D.strength[0], D.strength[1]) >= DRIFT_STRENGTH && perCell <= DRIFT_PER_CELL
+  ev.push(`drift: ${ok ? 'accepted' : 'rejected'} (min contrast share ${f2(share)} >= ${DRIFT_SHARE}, purity ${f2(ratio)} < ${DRIFT_PURITY}, step ${f2(step)} < ${DRIFT_STEP}, ${D.X.count}x${D.Y.count} >= 8 cells, ${f2(events)} >= ${DRIFT_EVENTS} edges per line, strength ${Math.min(D.strength[0], D.strength[1]).toFixed(3)} >= ${DRIFT_STRENGTH}, ${f2(perCell)} <= ${DRIFT_PER_CELL} edges per line per cell)`)
   return ok ? { confidence: Math.round(share * Math.max(0, 1 - ratio) * 1000) / 1000 } : null
 }
 
@@ -1373,7 +1381,7 @@ function strayInk(img: Image, vertical: boolean, axis: Axis, count: number) {
 export function alignRequestedGrid(img: Image, grid: Grid, w: number, h: number): Grid | null {
   const px = img.width / w, py = img.height / h
   if (w < 4 || h < 4 || Math.min(px, py) < 2.25 || Math.max(px, py) > 8 ||
-      Math.abs(px / py - 1) > 0.04 || grid.class === 'grid' ||
+      Math.abs(px / py - 1) > 0.04 || grid.class === 'grid' || !!grid.warp ||
       grid.class === 'exact' || grid.profile === 'd2') return null
   const x = positionedAxis(phaseEnergy(img, false), w, grid.x)
   const y = positionedAxis(phaseEnergy(img, true), h, grid.y)

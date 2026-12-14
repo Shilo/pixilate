@@ -549,7 +549,9 @@ function run(A: Analysis, o: NormalizedOptions) {
       lap('grid')
       return L
     }
-    const resample = (nx: number, ny: number) => sample(src, lock(nx, ny), m, 'cells ' + at(nx, ny))
+    // D-drift: a drifting lattice kept at its own count is the crop of the native cells, which carry the full canvas's
+    // background decision; re-sampling the crop would re-gate removal on a border that is mostly subject
+    const resample = (nx: number, ny: number) => cells && g.warp && nx === g.x.count && ny === g.y.count ? cells : sample(src, lock(nx, ny), m, 'cells ' + at(nx, ny))
     if (exact && N === fw && M === fh) {
       path = 'exact'
       out = clean(base())

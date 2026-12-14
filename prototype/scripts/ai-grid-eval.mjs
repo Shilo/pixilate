@@ -74,7 +74,9 @@ function styles(E, img, w, h) {
 }
 function verdict(E, img) {
   const t = performance.now(), a = E.analyze(img), ms = performance.now() - t
-  return { class: a.grid.class, confidence: a.grid.confidence, native: a.suggestedSize, period: a.grid.period, ms, drift: a.grid.evidence.some((e) => e.startsWith('drift: accepted')) }
+  return { class: a.grid.class, confidence: a.grid.confidence, native: a.suggestedSize, period: a.grid.period, ms, drift: a.grid.evidence.some((e) => e.startsWith('drift: accepted')),
+    // a weak lattice keeps its class (and Smooth stays recommended) when drift only replaces its cuts
+    driftCuts: a.grid.evidence.some((e) => e.startsWith('drift: replaces the cuts')) }
 }
 const agree = (id, cell, axis) => {
   const rs = (raters[id] ?? []).map((r) => (axis ? r.cellY : r.cellX)).filter((v) => v)
@@ -152,16 +154,17 @@ for (const f of files) {
   if (!flag('no-sheets')) writeFileSync(`${OUT}sheet-${id}.png`, encodePng(sheet(rows)))
   results.push(R)
   const f3 = (v) => (v == null ? '-' : v.toFixed(3))
-  console.log(`${id} ${W}x${H} base ${R.base ? `${R.base.class} ${R.base.native?.join('x') ?? '-'} err ${f3(R.base.fid?.error)}` : '-'} | cur ${R.cur.class}${R.cur.drift ? '(drift)' : ''} ${N?.join('x') ?? '-'} err ${f3(R.cur.fid?.error)} | smooth ${f3(R.smooth?.error)} | snapper ${R.snapper ? `${R.snapper.cells.join('x')} ${f3(R.snapper.error)}` : '-'} | raters ${R.raters.map((r) => r.join('/')).join(' ')} agree ${R.cur.agree?.join('/') ?? '-'} | ${Math.round(R.cur.ms)} ms`)
+  console.log(`${id} ${W}x${H} base ${R.base ? `${R.base.class} ${R.base.native?.join('x') ?? '-'} err ${f3(R.base.fid?.error)}` : '-'} | cur ${R.cur.class}${R.cur.driftCuts ? '(drift cuts)' : R.cur.drift ? '(drift)' : ''} ${N?.join('x') ?? '-'} rec ${R.cur.recommended ?? '-'} err ${f3(R.cur.fid?.error)} | smooth ${f3(R.smooth?.error)} | snapper ${R.snapper ? `${R.snapper.cells.join('x')} ${f3(R.snapper.error)}` : '-'} | raters ${R.raters.map((r) => r.join('/')).join(' ')} agree ${R.cur.agree?.join('/') ?? '-'} | ${Math.round(R.cur.ms)} ms`)
 }
 writeFileSync(OUT + 'results.json', JSON.stringify(results, null, 1))
 
 // ---- summary table
 const f3 = (v) => (v == null ? '–' : v.toFixed(3)), yn = (v) => (v == null ? '–' : v ? 'yes' : 'no')
 const lines = ['| ID | Base class | Base size | Class | Size | Rater cells | Agree x/y | Error base | Error Faithful | Error Smooth | Snapper (size, error) | Analyze ms |', '|---|---|---|---|---|---|---|---|---|---|---|---|']
-for (const R of results) lines.push(`| ${R.id} | ${R.base?.class ?? '–'} | ${R.base?.native?.join('×') ?? '–'} | ${R.cur.class}${R.cur.drift ? ' (drift)' : ''} | ${R.cur.native?.join('×') ?? '–'} | ${R.raters.map((r) => r.map((v) => v ?? '?').join('/')).join(', ') || '–'} | ${R.cur.agree ? R.cur.agree.map(yn).join('/') : '–'} | ${f3(R.base?.fid?.error)} | ${f3(R.cur.fid?.error)} | ${f3(R.smooth?.error)} | ${R.snapper ? `${R.snapper.cells.join('×')}, ${f3(R.snapper.error)}` : '–'} | ${Math.round(R.cur.ms)} |`)
+for (const R of results) lines.push(`| ${R.id} | ${R.base?.class ?? '–'} | ${R.base?.native?.join('×') ?? '–'} | ${R.cur.class}${R.cur.driftCuts ? ' (drift cuts)' : R.cur.drift ? ' (drift)' : ''} | ${R.cur.native?.join('×') ?? '–'} | ${R.raters.map((r) => r.map((v) => v ?? '?').join('/')).join(', ') || '–'} | ${R.cur.agree ? R.cur.agree.map(yn).join('/') : '–'} | ${f3(R.base?.fid?.error)} | ${f3(R.cur.fid?.error)} | ${f3(R.smooth?.error)} | ${R.snapper ? `${R.snapper.cells.join('×')}, ${f3(R.snapper.error)}` : '–'} | ${Math.round(R.cur.ms)} |`)
 const has = results.filter((R) => R.cur.agree && R.cur.agree.some((v) => v !== null))
 const sum = { images: results.length, grid: results.filter((R) => R.cur.class !== 'none' && R.cur.class !== 'weak').length, baseGrid: base ? results.filter((R) => R.base.class !== 'none' && R.base.class !== 'weak').length : null,
+  lattice: results.filter((R) => (R.cur.class !== 'none' && R.cur.class !== 'weak') || R.cur.driftCuts).length,
   agreeX: `${has.filter((R) => R.cur.agree[0]).length}/${has.length}`, beatsSmooth: results.filter((R) => R.cur.fid && R.cur.fid.error < R.smooth.error).length,
   beatsBase: base ? results.filter((R) => R.cur.fid && R.base.fid && R.cur.fid.error < R.base.fid.error - 1e-4).length : null, worseThanBase: base ? results.filter((R) => R.cur.fid && R.base.fid && R.cur.fid.error > R.base.fid.error + 1e-4).length : null }
 writeFileSync(OUT + 'results.md', `# AI-grid evaluation\n\n${JSON.stringify(sum)}\n\n${lines.join('\n')}\n`)
