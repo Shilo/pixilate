@@ -101,3 +101,125 @@ node prototype/scripts/style-lineup.mjs --engine current=PATH --out .local/style
 ```
 
 `PATH` can be the checkout or its `prototype` directory. Use a fresh output directory and keep the key closed until the selected styles have been rated. For a strict replay of case definitions after a grid change, compare the requested-size rows, where targets do not depend on the current engine's grid suggestion.
+
+## Round 2 · 2026-12-14 · engine 0.15.0
+
+Current `79b4425`, with D96–D98, versus the same `887e3e3` reference. **Faithful improved against the reference at suggested sizes but retained one visual loss. Clean retained visible regressions in all four real-image corpora.** L, M, X and S results below are **OBSERVED, local-only, not rights-cleared**. G results are **OBSERVED**.
+
+### Blind visual verdict
+
+Cells are current wins / ties / losses. The 91 inputs yielded 173 cases. The requested targets were identical to round 1. The engine provided 13 additional suggestions and changed the dimensions of nine existing suggestions. As in round 1, a suggested target that matched the requested target counted once per scenario. The suggested-size totals therefore cover different case sets across rounds.
+
+| Corpus | Cases | Nearest | Faithful | Clean | Smooth |
+| --- | --- | --- | --- | --- | --- |
+| L | 47 | 0/47/0 | 6/41/0 | 9/30/8 | 1/46/0 |
+| M | 73 | 0/73/0 | 4/69/0 | 7/58/8 | 0/73/0 |
+| X | 4 | 0/4/0 | 0/3/1 | 0/2/2 | 0/4/0 |
+| G | 9 | 0/9/0 | 0/9/0 | 0/8/1 | 0/9/0 |
+| S | 40 | 0/40/0 | 0/40/0 | 0/40/0 | 0/40/0 |
+| All | 173 | 0/173/0 | 10/162/1 | 16/138/19 | 1/172/0 |
+| Requested | 91 | 0/91/0 | 1/90/0 | 8/69/14 | 1/90/0 |
+| Suggested | 82 | 0/82/0 | 9/72/1 | 8/69/5 | 0/82/0 |
+
+Nearest was RGBA-identical to the reference in 173/173 cases. Smooth had 162 exact ties, 10 visual ties and one win, L21 at requested size. Across 151 matching image-size cases, the displayed current Nearest, Smooth and Faithful pixels matched round 1, and 32 current Clean previews changed. This is a check of rendered tiles, which can downsample larger outputs. The Faithful preference at L21 requested size reversed from a round-one loss to a round-two win on identical previews. That reversal reflects reviewer variation. Faithful's other nine wins are in suggested-size cases.
+
+### Remaining visual losses
+
+These descriptions identify the advantage seen in the old output. The 19 Clean losses include 14 at requested size. X02's suggested-size loss in both styles was at a target newly suggested in round 2.
+
+| Style | Case | What the old output does better |
+| --- | --- | --- |
+| Clean | L07-suggested | The berry and the frosting edge separate more clearly. |
+| Clean | L09-preset | The central stones are easier to separate from the seams. |
+| Clean | L12-suggested | The cheek and chest markings are more continuous. |
+| Clean | L14-preset | The dark pupils and feather markings give the face more definition. |
+| Clean | L14-suggested | The cheeks and eyes read more cleanly at this size. |
+| Clean | L21-preset | The wing struts and feet are less muddled. |
+| Clean | L23-preset | The cabin's lit windows and the blue stream bank stand apart more clearly. |
+| Clean | L24-suggested | The face and shoulder disks have clearer shapes. |
+| Clean | M04-preset | The gold band and handle have more continuous highlights. |
+| Clean | M05-preset | The hair and skate wheels separate more clearly. |
+| Clean | M06-preset | The teeth and left eye are more distinct. |
+| Clean | M07-preset | Dark porthole borders read more clearly against the yellow hull. |
+| Clean | M08-preset | The eyes stand out more clearly against the face. |
+| Clean | M13-preset | The drum rim and lightning emblem are easier to pick out. |
+| Clean | M36-preset | The goggle and hair highlights are more legible. |
+| Clean | M39-preset | The front foot has more definition, and the shorts retain clearer shading. |
+| Clean | X02-preset | The face reads more clearly, and the boots have sharper edges. |
+| Faithful | X02-suggested | The eyes and hair highlights read more clearly. |
+| Clean | X02-suggested | The face and hair highlights have clearer shapes. |
+| Clean | G04-preset | The bottom contour closes more neatly. |
+
+### Pairwise distinctness
+
+Same neutral matte and OKLab threshold as round 1. Bold marks shares below 5%. Clean and Faithful now fall below 5% on both live sets. All-corpus shares average the 173 case shares.
+
+| Pair | L | M | X | G | S | All |
+| --- | --- | --- | --- | --- | --- | --- |
+| Original × Nearest | 29.35% | 32.49% | 31.40% | 34.04% | 6.05% | 25.58% |
+| Original × Faithful | 28.82% | 31.92% | 29.45% | 25.37% | 5.80% | 24.64% |
+| Original × Clean | 29.10% | 32.11% | 29.61% | 26.11% | 5.89% | 24.86% |
+| Original × Smooth | 25.69% | 29.33% | 30.20% | 28.66% | 5.67% | 22.85% |
+| Nearest × Faithful | 26.49% | 30.34% | 27.50% | 32.40% | **3.24%** | 23.07% |
+| Nearest × Clean | 26.45% | 30.00% | 27.68% | 32.49% | **3.26%** | 22.93% |
+| Nearest × Smooth | 24.36% | 27.79% | 24.25% | 33.58% | **2.98%** | 21.34% |
+| Faithful × Clean | **3.60%** | **4.48%** | 5.35% | **2.65%** | **0.32%** | **3.21%** |
+| Faithful × Smooth | 17.67% | 18.17% | 11.79% | 7.97% | **1.71%** | 13.55% |
+| Clean × Smooth | 19.13% | 19.74% | 14.95% | 9.52% | **1.72%** | 14.77% |
+
+### Recommendation agreement
+
+I picked one numbered output from each shuffled five-style set, with the source fixed on the left. I recorded and hashed the 133 position picks before opening the recommendation or the style-position key. A style match counts the exact chosen label. An output match also credits byte-identical RGBA under another label. Labels of visually equivalent columns can vary with the shuffle.
+
+| Corpus | Requested style | Requested output | Suggested style | Suggested output | All style | All output |
+| --- | --- | --- | --- | --- | --- | --- |
+| L | 8/24 | 11/24 | 6/23 | 6/23 | 14/47 | 17/47 |
+| M | 9/40 | 13/40 | 12/33 | 13/33 | 21/73 | 26/73 |
+| X | 1/2 | 2/2 | 1/2 | 1/2 | 2/4 | 3/4 |
+| G | 2/5 | 2/5 | 2/4 | 2/4 | 4/9 | 4/9 |
+| All | 20/71 | 28/71 | 21/62 | 22/62 | 41/133 | 50/133 |
+
+Round 2 recommended Smooth 66 times, Faithful 35 times and Clean 32 times. My picks were Original 1, Nearest 37, Faithful 41, Clean 36 and Smooth 18. The recommended label and rule agreed with round 1 in every matched image-size case. All 13 new suggested-size cases had grid class `grid`, with six Faithful and seven Clean recommendations. Five of those 13 matched my pick. The requested-size agreement was 28/71 by output, compared with 26/71 in round 1, under two different blind pick layouts and a fresh visual pass.
+
+#### Rule and grid class on the tuning and validation sets
+
+Grid class is `editorCandidates(...).analysis.grid.class` for the target under review. Output misses are disagreements after crediting identical pixels. Use L for tuning and M to validate.
+
+| Rule | Grid class | L label misses | L output misses | M label misses | M output misses |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `grid` | `grid` | 6/10 | 6/10 | 14/20 | 13/20 |
+| `light-touch-clean` | `grid` | 7/13 | 7/13 | 8/15 | 8/15 |
+| `no-grid` | `none` | 5/6 | 2/6 | 11/14 | 7/14 |
+| `no-grid` | `weak` | 15/18 | 15/18 | 19/24 | 19/24 |
+
+The weak-grid branch always recommended Smooth here and had the highest output miss rate on both sets. L's 15 missed picks split across Clean (6), Nearest (5) and Faithful (4). M's 19 split across Nearest (8), Clean (5), Faithful (5) and Original (1). The preferences span several styles on both sets. The `none` class is more sensitive to how agreement is counted because the Faithful fallback can share Smooth's exact output.
+
+#### Case-level disagreements by rule and class
+
+An asterisk after the preferred style marks a label disagreement with identical pixels. All other entries are output disagreements.
+
+| Corpus | Rule | Grid class | Label misses | Output misses | Cases (recommendation → pick) |
+| --- | --- | --- | --- | --- | --- |
+| G | grid | grid | 2 | 2 | G03-preset (Faithful → Smooth), G04-preset (Faithful → Clean) |
+| G | light-touch-clean | grid | 2 | 2 | G01-suggested (Clean → Faithful), G04-suggested (Clean → Faithful) |
+| G | no-grid | none | 1 | 1 | G05-preset (Smooth → Nearest) |
+| L | grid | grid | 6 | 6 | L06-preset (Faithful → Nearest), L08-preset (Faithful → Nearest), L09-preset (Faithful → Clean), L09-suggested (Faithful → Smooth), L11-suggested (Faithful → Nearest), L13-preset (Faithful → Nearest) |
+| L | light-touch-clean | grid | 7 | 7 | L01-suggested (Clean → Faithful), L02-preset (Clean → Faithful), L02-suggested (Clean → Faithful), L05-suggested (Clean → Nearest), L13-suggested (Clean → Faithful), L14-suggested (Clean → Nearest), L16-suggested (Clean → Faithful) |
+| L | no-grid | none | 5 | 2 | L05-preset (Smooth → Faithful*), L10-preset (Smooth → Nearest), L14-preset (Smooth → Faithful*), L18-preset (Smooth → Nearest), L21-preset (Smooth → Faithful*) |
+| L | no-grid | weak | 15 | 15 | L03-preset (Smooth → Clean), L03-suggested (Smooth → Faithful), L04-suggested (Smooth → Faithful), L07-suggested (Smooth → Faithful), L15-preset (Smooth → Clean), L15-suggested (Smooth → Clean), L17-preset (Smooth → Nearest), L17-suggested (Smooth → Faithful), L19-preset (Smooth → Nearest), L19-suggested (Smooth → Clean), L22-suggested (Smooth → Clean), L23-preset (Smooth → Nearest), L23-suggested (Smooth → Nearest), L24-preset (Smooth → Nearest), L24-suggested (Smooth → Clean) |
+| M | grid | grid | 14 | 13 | M02-preset (Faithful → Nearest), M04-preset (Faithful → Nearest), M07-suggested (Faithful → Clean), M08-preset (Faithful → Clean), M12-preset (Faithful → Nearest), M13-preset (Faithful → Nearest), M14-preset (Faithful → Nearest), M14-suggested (Faithful → Nearest), M17-suggested (Faithful → Clean*), M28-preset (Faithful → Nearest), M32-suggested (Faithful → Clean), M34-preset (Faithful → Nearest), M36-preset (Faithful → Smooth), M36-suggested (Faithful → Clean) |
+| M | light-touch-clean | grid | 8 | 8 | M01-preset (Clean → Smooth), M03-preset (Clean → Nearest), M05-suggested (Clean → Smooth), M06-suggested (Clean → Faithful), M19-suggested (Clean → Nearest), M20-preset (Clean → Nearest), M22-suggested (Clean → Faithful), M37-suggested (Clean → Faithful) |
+| M | no-grid | none | 11 | 7 | M07-preset (Smooth → Faithful*), M09-preset (Smooth → Clean), M10-preset (Smooth → Faithful*), M17-preset (Smooth → Nearest), M22-preset (Smooth → Nearest), M29-preset (Smooth → Clean), M30-preset (Smooth → Clean), M32-preset (Smooth → Faithful*), M35-preset (Smooth → Nearest), M38-preset (Smooth → Nearest), M39-preset (Smooth → Faithful*) |
+| M | no-grid | weak | 19 | 19 | M11-preset (Smooth → Nearest), M11-suggested (Smooth → Clean), M15-preset (Smooth → Faithful), M15-suggested (Smooth → Faithful), M18-preset (Smooth → Nearest), M18-suggested (Smooth → Clean), M23-preset (Smooth → Nearest), M23-suggested (Smooth → Faithful), M24-preset (Smooth → Nearest), M24-suggested (Smooth → Clean), M25-suggested (Smooth → Faithful), M26-preset (Smooth → Nearest), M26-suggested (Smooth → Nearest), M27-preset (Smooth → Nearest), M27-suggested (Smooth → Clean), M31-preset (Smooth → Nearest), M31-suggested (Smooth → Original), M33-suggested (Smooth → Clean), M40-suggested (Smooth → Faithful) |
+| X | no-grid | none | 1 | 0 | X02-preset (Smooth → Faithful*) |
+| X | no-grid | weak | 1 | 1 | X01-suggested (Smooth → Faithful) |
+
+### Reproduction
+
+The same decoding, target-selection method, display scale and visual tie criteria were used as in round 1. The salt `pixilate-style-lineup-r2-79b4425` sets fresh A/B positions. `--blind-picks` independently shuffles the five unlabeled styles in each pick row, with style order, recommendations and grid classes in the separate key. The changed pairs for Nearest, Faithful, Clean and Smooth yielded 152 A/B visual ratings. The positional picks and votes were saved before unblinding.
+
+```powershell
+node prototype/scripts/style-lineup.mjs --engine current=. --blind-seed pixilate-style-lineup-r2-79b4425 --blind-picks --out .local/style-lineup-r2
+```
+
+The run retains 75 A/B pages under `blind/`, 13 changed-pair pages under `rate/`, and 35 shuffled lineup pages under `picks/`, with opaque row manifests. `style-picks.tsv` stores case and chosen column (1–5). `blind-ratings.tsv` stores A/B/tie ratings. `unblinded.tsv` contains the matched style, recommendation rule and grid class for each real case. All of these artifacts are under `.local/style-lineup-r2/`.
