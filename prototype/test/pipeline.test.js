@@ -341,6 +341,10 @@ describe('convert: Step 4 path table on a degraded GPT-like input', () => {
     expect(clean.report.cleanup.changed.tidy).toBeGreaterThan(100)
     expect(clean.report.output.colors).toBeLessThan(faithful.report.output.colors)
     expect(same(convert(img, { ...o, cleanup: true }).image, clean.image)).toBe(true)
+    // D96: before a reduction (20 x 20 from the 40 x 40 grid) Clean does not fold: the reducer needs the highlights distinct
+    const half = convert(img, { ...o, targetW: Nc / 2, targetH: Nc / 2, cleanup: true })
+    expect(half.report.path).toBe('grid-reduce-k')
+    expect(half.report.cleanup.changed.tidy).toBeUndefined()
   })
 
   it('contain and cover also work on the grid route', () => {
