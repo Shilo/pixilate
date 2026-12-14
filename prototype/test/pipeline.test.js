@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { analyze, canonicalHash, convert, convertCandidates, editorCandidates, indexedToImage, PixilateError, CLEAN_PROFILE, rampShare, rampShareNoisy } from '../src/lib/core/pipeline.ts'
 import { degrade, PRESETS, noGrid } from './synth.js'
-import { CANVAS_OPTS, proceduralSprites, readPng, repoPath } from './fixtures.js'
+import { CANVAS_OPTS, matrixCases, proceduralSprites, readPng, repoPath } from './fixtures.js'
 import { indexImage, q4, scoreCase } from './metrics.js'
 import { oklabToSrgb, srgbToOklab } from '../src/lib/core/color.ts'
 import { cases as letterCases, render } from '../scripts/letter-probe.mjs'
@@ -777,11 +777,14 @@ describe('convertCandidates', () => {
     }
   })
 
-  it('grid input: grid / clean / smooth from one analysis, a reduction recommends grid (smooth when weak)', () => {
+  it('grid input: grid / clean / smooth from one analysis, a reduction recommends nearest (D100)', () => {
     const { img } = degrade(BLOB, PRESETS['gpt-image-like'], 11), [N, M] = analyze(img).suggestedSize
     const r = convertCandidates(img, { targetW: Math.round(0.7 * N), targetH: Math.round(0.7 * M), fit: 'stretch' })
     expect(ids(r)).toEqual(['grid', 'clean', 'smooth', 'nearest'])
-    expect(r.recommended).toBe(r.analysis.grid.class === 'weak' ? 'smooth' : 'grid')
+    expect([r.recommended, r.recommendation.rule]).toEqual(['nearest', 'reduction-nearest'])
+    // D100: Nearest skips the colour count, so with one requested the reduction keeps Faithful
+    const capped = convertCandidates(img, { targetW: Math.round(0.7 * N), targetH: Math.round(0.7 * M), fit: 'stretch', colors: 16 })
+    expect(capped.recommended).toBe(capped.analysis.grid.class === 'weak' ? 'smooth' : 'grid')
     expect(r.candidates.map((c) => [c.report.route, c.report.cleanup.profile])).toEqual([['grid', null], ['grid', CLEAN_PROFILE], ['raster', null], [null, null]])
     expect(r.analysis.suggestedSize).toEqual([N, M])
   })
@@ -838,6 +841,17 @@ describe('convertCandidates', () => {
       expect(rampShare(img)).toBeGreaterThanOrEqual(0.3)
       expect(rec(r)).toEqual(['grid', 'grid'])
       expect(em(r, 'grid', truth.sprite, truth)).toBeGreaterThan(em(r, 'smooth', truth.sprite, truth) + 0.5)
+    })
+
+    it('a weak lattice at its own size keeps Smooth with cells under 5 px or Trim (D100 guards)', () => {
+      // bench case proc-1bit/jpeg-heavy/s0: 4.63 px cells under heavy JPEG, where Faithful scored below Smooth
+      const c = matrixCases(proceduralSprites(1), { seedBase: 1000, extra: true }).find((q) => q.id === 'proc-1bit/jpeg-heavy')
+      const { img, truth } = degrade(c.sprite, c.params, c.seed), T = truth.sprite, o = { ...c.opts, targetW: T.width, targetH: T.height }
+      const r = convertCandidates(img, o)
+      expect(r.analysis.grid.class).toBe('weak')
+      expect(r.recommendation.evidence).toBe('recommended smooth: grid class weak and cells of 4.63 px < 5')
+      expect(em(r, 'smooth', T, truth)).toBeGreaterThan(em(r, 'grid', T, truth))
+      expect(convertCandidates(img, { ...o, trim: true }).recommendation.evidence).toBe('recommended smooth: grid class weak and Trim is on')
     })
 
     it('a smooth upscale whose d1 lattice is far off the target recommends smooth', () => {
