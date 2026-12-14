@@ -187,7 +187,7 @@ export function pixelSnapper(img, { colors = 16 } = {}) {
     if (ey > 1.2 * t) cy = snapUniform(py, t, h)
   }
   const image = modeCells(q, cx, cy)
-  return { image, native: [image.width, image.height], info: { step, sx, sy } }
+  return { image, native: [image.width, image.height], info: { step, sx, sy, cuts: { x: cx, y: cy } } }
 }
 
 // ---------------------------------------------------------------------------------------------------

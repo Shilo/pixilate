@@ -28,10 +28,11 @@
 // to K = 16 (`_k16`), so palette caps stop deciding the ranking. `oursBest` is an ORACLE (truth-selected best
 // candidate), not something a user gets.
 // Output: gitignored <repo>/.local/compare/ (results.json, index.html, sheets/*.png, real/*.png).
-// Usage: node scripts/compare.mjs [--seeds 1] [--filter gpt] [--rows 10] [--engine <src dir>] [--clean]
+// Usage: node scripts/compare.mjs [--seeds 1] [--seed-base 1000] [--filter gpt] [--rows 10] [--engine <src dir>] [--clean]
 //          [--shard k/n] [--budget s]   compute missing cases (cached per case in cases/, resumable), then stop
 //          --real-only                  private real samples only (real.json + real/*.png)
 //          --merge [--no-real]           no-grid scenes, summaries, sheets, results.json and index.html from the cache
+// --seed-base N: matrix seed k uses seedBase N + 10000k (default 1000, the bench's); another base gives unseen cases.
 // --engine pins "ours" to a copy of an engine tree (e.g. .local/r3/E/head-src from `git archive HEAD`).
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -45,7 +46,7 @@ import { engineEntry } from './engine-entry.mjs'
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt }
 const flag = (name) => process.argv.includes(`--${name}`)
-const SEEDS = Number(arg('seeds', 1)), FILTER = arg('filter', ''), ROWS = Number(arg('rows', 10)), REAL = !flag('no-real')
+const SEEDS = Number(arg('seeds', 1)), SEED_BASE = Number(arg('seed-base', 1000)), FILTER = arg('filter', ''), ROWS = Number(arg('rows', 10)), REAL = !flag('no-real')
 const ENGINE = arg('engine', null), [SK, SN] = arg('shard', '0/1').split('/').map(Number), BUDGET = Number(arg('budget', Infinity)) * 1000
 const MODE = flag('merge') ? 'merge' : flag('real-only') ? 'real' : 'cases'
 const { analyze, convert, convertCandidates } = await import(engineEntry(ENGINE))
@@ -118,7 +119,7 @@ const slug = (s) => s.replace(/[^a-z0-9-]+/gi, '_')
 // ---- synthetic matrix ----
 const sprites = [...proceduralSprites(1), ...showcaseSprites(), ...localSprites()]
 let cases = []
-for (let k = 0; k < SEEDS; k++) cases.push(...matrixCases(sprites, { seedBase: 1000 + 10000 * k }).map((c) => ({ ...c, id: `${c.id}/s${k}` })))
+for (let k = 0; k < SEEDS; k++) cases.push(...matrixCases(sprites, { seedBase: SEED_BASE + 10000 * k }).map((c) => ({ ...c, id: `${c.id}/s${k}` })))
 cases = cases.filter((c) => c.group !== 'trim-subject' && !c.group.endsWith('+cleanup') && c.id.includes(FILTER))
 const S = 160, rank = new Map(), seenG = {}
 cases.forEach((c, i) => rank.set(i, (seenG[c.group] = (seenG[c.group] ?? -1) + 1)))

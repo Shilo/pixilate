@@ -1,5 +1,5 @@
 import { repair } from './stroke.ts'
-import type { Image, Options, Grid, Axis, Cells, Indexed, Kernel, Pair, Box, Numbers } from './types.ts'
+import type { Image, Options, Grid, Axis, Cells, Indexed, Kernel, Pair, Box, Numbers, WarpAxis } from './types.ts'
 import type { EdgeState } from './grid.ts'
 interface NormalizedBackground { mode: 'auto' | 'key'; key?: [number, number, number]; tolerance?: number; connectivity: 4 | 8 }
 interface NormalizedOptions extends Omit<Options, 'trim' | 'palette' | 'background' | 'targetW' | 'targetH'> {
@@ -27,7 +27,7 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.21', constants: 56 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.0', constants: 72 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/12' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -124,7 +124,12 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
     if (wm) for (let i = 0; i < mask.length; i++) mask[i] |= wm[i]
   }
   lap('background')
-  let grid, ramp = null // ramp: the d2 fallback's rampShare, kept for recommend(); null when not computed
+  // Ramp evidence of a smooth (bilinear/bicubic) upscale, kept for recommend(). It drives the second-difference
+  // fallback below and keeps detection's drift fallback off (D98): ramp share >= 0.15 or noisy ramp share >=
+  // DRIFT_NOISY. OBSERVED: tuning AI images <= 0.07 and <= 0.18; smooth-upscale bench cases the drift lattice
+  // mis-sampled >= 0.33 or >= 0.23 (local-only, not rights-cleared, plus procedural).
+  const ramp = rampShare(img), noisy = ramp >= 0.15 ? null : rampShareNoisy(img) // noisy: D57, only when the exact share fails
+  let grid
   let solveD2 // the second-difference lattice for the smooth-upscale fallback, detected or (manual period) locked
   if (o.manualPeriod) {
     // D65: only the period is imposed; the profile choice (d1 vs d2), phase and cell deconvolution stay the engine's
@@ -134,7 +139,7 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   } else {
     // with Trim the target sizes the trimmed basis, so it is no prior for the full canvas, and the canvas
     // count is not refined over its margins (D52)
-    const dopts = { targetW: o.trim ? undefined : o.targetW ?? undefined, targetH: o.trim ? undefined : o.targetH ?? undefined, mask, preset: gen.preset, noRefine: o.trim, edges }
+    const dopts = { targetW: o.trim ? undefined : o.targetW ?? undefined, targetH: o.trim ? undefined : o.targetH ?? undefined, mask, preset: gen.preset, noRefine: o.trim, edges, noDrift: ramp >= 0.15 || noisy! >= DRIFT_NOISY }
     grid = detectGrid(img, dopts)
     solveD2 = () => detectGrid(img, { ...dopts, profile: 'd2' })
   }
@@ -145,8 +150,6 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   // Ramp share (OBSERVED, procedural + local-only samples): natives 0-0.03, gridded AI 0.03-0.06,
   // smooth upscales 0.25-0.89; noisy smooth upscales fall to ~0.06 and pass on rampShareNoisy (D57).
   if (grid.class === 'none' || grid.class === 'weak' || grid.class === 'grid' || (grid.class === 'exact' && grid.confidence < 1)) {
-    ramp = rampShare(img)
-    const noisy = ramp >= 0.15 ? null : rampShareNoisy(img) // D57: noise-tolerant ramp share, only when the exact one fails
     if (ramp >= 0.15 || noisy! >= RAMP_NOISY) {
       const g2 = solveD2(), c2 = minCoherence(g2), lattice = grid.class === 'weak' || grid.class === 'grid'
       const c1 = lattice ? minCoherence(grid) : 0
@@ -199,7 +202,7 @@ export function rampShare(img: Image) {
 // exact-line test (0.66 -> 0.06). A pixel then counts only where its neighbours really change (some channel
 // |L - R| > RAMP_CHANGE) and lies on the ramp when every channel has |L + R - 2v| <= RAMP_TOL. OBSERVED
 // (synthetic): noisy smooth upscales >= 0.39, gridded AI-like presets <= 0.36, real AI samples <= 0.25.
-const RAMP_TOL = 6, RAMP_CHANGE = 12, RAMP_NOISY = 0.45
+const RAMP_TOL = 6, RAMP_CHANGE = 12, RAMP_NOISY = 0.45, DRIFT_NOISY = 0.2
 export function rampShareNoisy(img: Image) {
   const { width: W, height: H, data: d } = img
   let n = 0, r = 0
@@ -279,6 +282,12 @@ function cropTo(img: Image, grid: Grid, cells: Cells, wm: Uint8Array | null, gma
     cuts[0] = 0; cuts[cuts.length - 1] = len
     return { ...a, cuts, count: i1 - i0 }
   }
+  // D98: band-local cuts follow the crop (cut indices sliced, both coordinates shifted)
+  const subWarp = (w: WarpAxis, i0: number, i1: number, off: number, len: number, offAt: number) => ({
+    at: Float64Array.from(w.at, (t) => t - offAt),
+    cuts: w.cuts.map((c) => { const s = Float64Array.from(c.subarray(i0, i1 + 1), (v) => Math.min(len, Math.max(0, v - off))); s[0] = 0; s[s.length - 1] = len; return s }),
+  })
+  const warp = grid.warp ? { x: subWarp(grid.warp.x, box.x0, box.x1, px0, cw, py0), y: subWarp(grid.warp.y, box.y0, box.y1, py0, ch, px0) } : null
   const bw = box.x1 - box.x0, bh = box.y1 - box.y0, n = bw * bh
   const c: Cells = { w: bw, h: bh, lab: new Float32Array(n * 3), alpha: new Uint8Array(n), dominance: new Float32Array(n) }
   for (const k of ['masked', 'pure'] as const) if (cells[k]) c[k] = new Uint8Array(n)
@@ -291,7 +300,7 @@ function cropTo(img: Image, grid: Grid, cells: Cells, wm: Uint8Array | null, gma
   }
   return {
     src, cells: c, wm: cropMask(wm), gmask: cropMask(gmask), off: [px0, py0],
-    g: { ...grid, x: sub(grid.x, box.x0, box.x1, px0, cw), y: sub(grid.y, box.y0, box.y1, py0, ch) },
+    g: { ...grid, x: sub(grid.x, box.x0, box.x1, px0, cw), y: sub(grid.y, box.y0, box.y1, py0, ch), warp },
   }
 }
 
@@ -315,6 +324,9 @@ function gridReport(grid: Grid, g: Grid, off: number[]) {
     class: grid.class, confidence: grid.confidence, native: [g.x.count, g.y.count], nativeFull: [grid.x.count, grid.y.count],
     period: [r2(g.x.period), r2(g.y.period)], phase: [r2(g.x.phase), r2(g.y.phase)], elastic: [g.x.elastic, g.y.elastic], countDP: [!!g.x.countDP, !!g.y.countDP],
     cuts: { x: Array.from(g.x.cuts, (c) => r2(c + off[0])), y: Array.from(g.y.cuts, (c) => r2(c + off[1])) }, // original source px
+    // D98: band-local cuts of a drifting lattice (x cuts per row band centred at `at`, and y per column band), source px
+    warp: g.warp ? { x: { at: Array.from(g.warp.x.at, (t) => r2(t + off[1])), cuts: g.warp.x.cuts.map((c) => Array.from(c, (v) => r2(v + off[0]))) },
+      y: { at: Array.from(g.warp.y.at, (t) => r2(t + off[0])), cuts: g.warp.y.cuts.map((c) => Array.from(c, (v) => r2(v + off[1]))) } } : null,
     evidence: g.evidence === grid.evidence ? grid.evidence : [...grid.evidence, ...g.evidence],
     candidates: grid.candidates ?? null, ambiguous: grid.ambiguous ?? null, alternatives: grid.alternatives ?? null, suggestedSize: suggestedSizeOf(grid),
   }
@@ -515,6 +527,11 @@ function run(A: Analysis, o: NormalizedOptions) {
     }
     basis = [box[2] - box[0], box[3] - box[1]]
     geo = fitBox(basis[0], basis[1], Tx, Ty, o.fit)
+    // D98: under Trim the request sizes the trimmed basis; a drift lattice serves it only 1:1, else the spectral reading
+    if (grid.base && (geo.fw !== basis[0] || geo.fh !== basis[1])) {
+      const ev = [...grid.base.evidence, `drift: the requested trimmed ${geo.fw}x${geo.fh} is not the drift lattice's ${basis[0]}x${basis[1]}; the spectral reading stays`]
+      return run({ ...A, grid: { ...grid.base, evidence: ev }, memo: new Map() }, o)
+    }
     if (geo.crop) box = [box[0] + geo.crop[0], box[1] + geo.crop[1], box[0] + geo.crop[2], box[1] + geo.crop[3]]
     let src = img, cells: Cells | null = null, m = wm, gmask = mask // cells: the crop's or a relock's; else native()
     if (box[0] || box[1] || box[2] < N0 || box[3] < M0) {
@@ -528,12 +545,15 @@ function run(A: Analysis, o: NormalizedOptions) {
     // nx x ny lattice on src (keyed by the cell box src was cropped to) and its sample
     const at = (nx: number, ny: number) => `${box} ${nx}x${ny}`
     const lock = (nx: number, ny: number) => {
-      const L = memo('lock ' + at(nx, ny), () => src === img && grid.profile === 'aligned' && nx === N0 && ny === M0
-        ? grid : lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null }))
+      // D98: a drifting lattice (or its crop) at its own count is not solved again
+      const L = memo('lock ' + at(nx, ny), () => src === img && grid.profile === 'aligned' && nx === N0 && ny === M0 ? grid
+        : g.warp && nx === g.x.count && ny === g.y.count ? g : lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null }))
       lap('grid')
       return L
     }
-    const resample = (nx: number, ny: number) => sample(src, lock(nx, ny), m, 'cells ' + at(nx, ny))
+    // D98: a drifting lattice kept at its own count is the crop of the native cells, which carry the full canvas's
+    // background decision; re-sampling the crop would re-gate removal on a border that is mostly subject
+    const resample = (nx: number, ny: number) => cells && g.warp && nx === g.x.count && ny === g.y.count ? cells : sample(src, lock(nx, ny), m, 'cells ' + at(nx, ny))
     if (exact && N === fw && M === fh) {
       path = 'exact'
       out = clean(base())

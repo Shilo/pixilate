@@ -1,9 +1,9 @@
-import type { Image, Grid, Axis, Numbers, Pair, GridCandidate } from './types.ts'
+import type { Image, Grid, Axis, Numbers, Pair, GridCandidate, WarpAxis } from './types.ts'
 type EdgeProfile = ReturnType<typeof edgeProfiles>
 type Spectrum = ReturnType<typeof spectrum>
 type AxisSetup = ReturnType<typeof setupAxis>
 export interface EdgeState { pr: EdgeProfile; axes: AxisSetup[] }
-export interface GridOptions { targetW?: number; targetH?: number; mask?: Uint8Array | null; preset?: { jpegStrict?: boolean }; profile?: string; noRefine?: boolean; edges?: Map<string, EdgeState> | null }
+export interface GridOptions { targetW?: number; targetH?: number; mask?: Uint8Array | null; preset?: { jpegStrict?: boolean }; profile?: string; noRefine?: boolean; edges?: Map<string, EdgeState> | null; noDrift?: boolean }
 // Grid detection (contract Step 3): recover the fake-pixel lattice per axis — period, phase and
 // (optionally drifting) cut positions — plus a gridded/illustration verdict with evidence.
 // Deterministic: + - * / sqrt floor round abs only; twiddles come from color.js sinDet/cosDet;
@@ -15,6 +15,7 @@ const FLOOR = 8 // per-term L1 noise floor (sum of 4 premultiplied channels): fl
 const QMIN = 2.1 // smallest period searched
 const QUAL = 0.78 // smallest-qualified rule
 const LINES = 96 // sampled rows/columns for the within-cell uniformity guard
+const FINE = 24 // D98: fine bands per axis for band-local (drifting) cuts
 
 // ---------------------------------------------------------------- FFT (radix-2, table twiddles)
 
@@ -111,15 +112,17 @@ function edgeProfiles(img: Image, mask?: Uint8Array | null, profile = 'd1') {
   }
   const Px = new Float64Array(W + 1), Py = new Float64Array(H + 1)
   const bx = [0, 1, 2].map(() => new Float64Array(W + 1)), by = [0, 1, 2].map(() => new Float64Array(H + 1))
-  const bandX = new Uint8Array(W)
-  for (let x = 0; x < W; x++) bandX[x] = Math.floor((x * 3) / W)
+  const bandX = new Uint8Array(W), fineX = new Uint8Array(W)
+  // D98: FINE row bands of x profiles (and column bands of y profiles) for band-local cuts
+  const fx = Array.from({ length: FINE }, () => new Float64Array(W + 1)), fy = Array.from({ length: FINE }, () => new Float64Array(H + 1))
+  for (let x = 0; x < W; x++) { bandX[x] = Math.floor((x * 3) / W); fineX[x] = Math.floor((x * FINE) / W) }
   for (let y = 0; y < H; y++) {
-    const rowBand = bx[Math.floor((y * 3) / H)]
+    const rowBand = bx[Math.floor((y * 3) / H)], rowFine = fx[Math.floor((y * FINE) / H)]
     for (let x = 0, p = y * W; x < W; x++, p++) {
       let v = tx[p]
-      if (v) rowBand[x] += v < clamp ? v : clamp
+      if (v) { v = v < clamp ? v : clamp; rowBand[x] += v; rowFine[x] += v }
       v = ty[p]
-      if (v) by[bandX[x]][y] += v < clamp ? v : clamp
+      if (v) { v = v < clamp ? v : clamp; by[bandX[x]][y] += v; fy[fineX[x]][y] += v }
     }
   }
   for (let b = 0; b < 3; b++) {
@@ -137,7 +140,7 @@ function edgeProfiles(img: Image, mask?: Uint8Array | null, profile = 'd1') {
     const rest = cnt - bc[m][bi]
     return rest > 0 && tot - s[bi] > 0 ? best / ((tot - s[bi]) / rest) : 1
   })
-  return { W, H, pm, Px, Py, bx, by, blockiness, d2 }
+  return { W, H, pm, Px, Py, bx, by, fx, fy, blockiness, d2 }
 }
 
 // ---------------------------------------------------------------- spectra and scores
@@ -817,14 +820,16 @@ export function detectGrid(img: Image, opts: GridOptions = {}): Grid {
     return exactOf(top, 0.9, [`1:1 candidate (heuristic, not proof): ${native}`,
       `rejected coarse ${g.x.count}x${g.y.count} grid: weak edge support on both axes and consecutive changes within cells`, ...g.evidence], [W, H])
   }
-  if (!native || g.class === 'grid') {
+  // D98: a drift lattice (accepted after the spectral gates failed) does not override the 1:1 heuristic
+  if (!native || (g.class === 'grid' && !g.evidence.some((e) => e.startsWith('drift: accepted')))) {
     if (native) g.evidence.unshift(`not 1:1: ${native}, but a pure grid was found`)
+    if (g.base) done(g.base, g.base.class === 'none' ? null : [g.base.x.count, g.base.y.count])
     return done(g, g.class === 'none' ? null : [g.x.count, g.y.count])
   }
   // <= 256 colours + binary alpha, no pure grid: the trivial candidate, reported as a heuristic.
   return exactOf(top, 0.9, [`1:1 candidate (heuristic, not proof): ${native}`], [W, H])
 }
-function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd1', noRefine = false, edges = null }: GridOptions = {}): Grid {
+function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd1', noRefine = false, edges = null, noDrift = false }: GridOptions = {}): Grid {
   const ev: string[] = [], alternatives: NonNullable<Grid["alternatives"]> = { x: [], y: [] }
   if (img.width < 16 || img.height < 16) return emptyGrid(img, ev, 'none: image smaller than 16 px')
   const { pr, axes } = edgeSetup(img, mask, profile, edges)
@@ -901,6 +906,33 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
     ev.push(`${d}: not confident, borrows period ${f2(src.period)}`)
   }
   const { cls, confidence } = classify(pr, X, Y, jpeg, ev, forced)
+  if (cls !== 'grid' && profile === 'd1' && !noDrift) { // D98: a drifting AI lattice the spectral gates miss
+    const dev: string[] = [], D = driftGrid(img, pr, axes, mask, dev, [X.period, Y.period])
+    let ok = D && driftAccepted(pr, D, dev)
+    // a requested size is the user's count: the drift lattice serves only a request that takes its count 1:1
+    if (D && ok && targetW && targetH && (D.X.count !== targetW || D.Y.count !== targetH)) {
+      dev.push(`drift: the requested ${targetW}x${targetH} is not the drift lattice ${D.X.count}x${D.Y.count}; the spectral reading stays`)
+      ok = null
+    }
+    ev.push(...dev)
+    if (D && ok) {
+      // the spectral reading, for a Trim whose request does not take the drift count 1:1 (pipeline)
+      const base: Grid = { x: X, y: Y, class: cls, confidence, evidence: ev.slice(), alternatives, profile }
+      // where drift only agrees with the spectral reading (both its periods, or a weak lattice within one cell of its
+      // counts) that reading stands whole: its cuts, class and so the recommendation.
+      // A weak lattice drift replaces keeps its class (the recommendation and size prompt stay) and takes the drift
+      // cuts; only a lattice the spectral reading did not find (none) becomes grid
+      if ((D.X.period === X.period && D.Y.period === Y.period) || (cls === 'weak' && Math.abs(D.X.count - X.count) <= 1 && Math.abs(D.Y.count - Y.count) <= 1)) {
+        ev.push(`drift: agrees with the ${cls === 'weak' ? 'weak' : 'undetected'} ${X.count}x${Y.count} lattice, which keeps its cuts and class`)
+        return { x: X, y: Y, class: cls, confidence, evidence: ev, alternatives, profile }
+      }
+      if (cls === 'weak') {
+        ev.push(`drift: replaces the cuts of the weak ${X.count}x${Y.count} lattice, which keeps its class`)
+        return { x: D.X, y: D.Y, class: cls, confidence, evidence: ev, alternatives, profile, warp: D.warp, base }
+      }
+      return { x: D.X, y: D.Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, warp: D.warp, base }
+    }
+  }
   return { x: X, y: Y, class: cls, confidence, evidence: ev, alternatives, profile }
 }
 
@@ -932,6 +964,306 @@ export function lockGrid(img: Image, countX: number, countY: number, { mask, pre
   })
   const { cls, confidence } = classify(pr, X, Y, jpeg, ev, null)
   return { x: X, y: Y, class: cls, confidence, evidence: ev, profile }
+}
+
+// ---------------------------------------------------------------- drifting AI lattices (D98)
+
+// DRIFT_AGREE: an axis whose spectral period is within 3 % of the autocorrelation period takes the spectral one
+// (a whole-profile DFT fit, more precise than the autocorrelation centroids when its lines exist)
+const soft = (a: number) => a >= 32 && a < 224
+// DRIFT_OCTAVE: midpoint excess (midRatio) at or above which the drift cell is halved. OBSERVED, local-only, not
+// rights-cleared: correct tuning cells 0.01-0.11 (one at 0.11, the rest <= 0.05), a two-cell synthetic lattice with
+// one-cell details 0.19
+const DRIFT_OCTAVE = 0.15
+const DRIFT_T = 24, DRIFT_CLAMP = 200, DRIFT_QMIN = 3, DRIFT_K = 6, DRIFT_LINES = 256, DRIFT_AGREE = 0.03
+
+/**
+ * Summed autocorrelation of per-line edge terms (rows for x, columns for y; <= DRIFT_LINES evenly
+ * spaced lines): premultiplied 4-channel L1 step minus DRIFT_T, capped at DRIFT_CLAMP. Each line
+ * keeps its own phase, so a lattice whose phase slips across the image (AI drift) still peaks at
+ * multiples of the cell size, where the projected profile's spectrum smears. Two lines per complex
+ * FFT; one transform of the summed power gives the (unnormalized) autocorrelation.
+ */
+function lineAcf(pr: EdgeProfile, mask: Uint8Array | null | undefined, axis: number, maxLag: number) {
+  const { W, H, pm } = pr, len = axis ? H : W, other = axis ? W : H
+  let N = 1
+  while (N < len + maxLag + 1) N <<= 1
+  const nl = Math.min(other, DRIFT_LINES), pw = new Float64Array(N), re = new Float64Array(N), im = new Float64Array(N)
+  let events = 0, anySoft = false
+  for (let i = 3; i < pm.length && !anySoft; i += 4) anySoft = soft(pm[i])
+  const al = (l: number, i: number) => i < 0 || i >= len ? 0 : pm[4 * (axis ? i * W + l : l * W + i) + 3]
+  const ramp = (l: number, i: number) => soft(al(l, i)) && (soft(al(l, i - 1)) || soft(al(l, i + 1))) // in a run of >= 2 soft pixels
+  const term = (l: number, i: number) => { // step before pixel i on line l
+    const p = axis ? i * W + l : l * W + i, q = axis ? p - W : p - 1
+    if (mask && (mask[p] || mask[q])) return 0
+    const o = 4 * p, r = 4 * q
+    if (anySoft && (ramp(l, i) || ramp(l, i - 1))) return 0 // a soft matte ramp sits where the matte is, not on the lattice
+    const v = Math.abs(pm[o] - pm[r]) + Math.abs(pm[o + 1] - pm[r + 1]) + Math.abs(pm[o + 2] - pm[r + 2]) + Math.abs(pm[o + 3] - pm[r + 3]) - DRIFT_T
+    return v <= 0 ? 0 : v < DRIFT_CLAMP ? v : DRIFT_CLAMP
+  }
+  for (let k = 0; k < nl; k += 2) {
+    re.fill(0); im.fill(0)
+    const la = Math.floor(((k + 0.5) * other) / nl), lb = k + 1 < nl ? Math.floor(((k + 1.5) * other) / nl) : -1
+    for (let i = 1; i < len; i++) { re[i] = term(la, i); if (lb >= 0) im[i] = term(lb, i); if (re[i]) events++; if (im[i]) events++ }
+    fft(re, im)
+    // two real lines in one transform: |A_f|^2 + |B_f|^2 = (|Z_f|^2 + |Z_(N-f)|^2) / 2
+    for (let f = 0; f < N; f++) { const g = (N - f) & (N - 1); pw[f] += (re[f] * re[f] + im[f] * im[f] + re[g] * re[g] + im[g] * im[g]) / 2 }
+  }
+  im.fill(0)
+  fft(pw, im) // the power is real and even: its transform is real, N x the autocorrelation
+  return { a: pw.slice(0, maxLag + 1), events: events / nl }
+}
+
+/** Peak-minus-trough comb on the autocorrelation: mean over k <= DRIFT_K of a(kq) - a((k - 1/2) q); its share of the mean peak. */
+function acfContrast(a: Float64Array, q: number) {
+  let pk = 0, tr = 0, n = 0
+  for (let k = 1; k <= DRIFT_K && k * q <= a.length - 1; k++) { pk += interp(a, k * q); tr += interp(a, (k - 0.5) * q); n++ }
+  return n && pk > 0 ? { s: (pk - tr) / n, share: (pk - tr) / pk } : { s: 0, share: 0 }
+}
+
+/**
+ * One cell size for both axes (square AI cells): argmax over q in [DRIFT_QMIN, qmax] (0.4 % log grid)
+ * of the axes' max-normalized contrast sum. A comb at twice the period puts its troughs on peaks and
+ * scores low, so the argmax is not drawn to multiples; at half the period it scores half, so 2q
+ * replaces q while the best 2q (+-3 %) keeps > 1/2 the score (half-cell features). Each axis then
+ * refines by centroid regression (acfRefine).
+ */
+function driftPeriod(ax: Float64Array, ay: Float64Array, qmaxX: number, qmaxY: number) {
+  const qmin = DRIFT_QMIN, qmax = Math.min(qmaxX, qmaxY)
+  if (qmax < qmin) return null
+  const qs = [], sx = [], sy = []
+  for (let q = qmin; q <= qmax; q *= 1.004) { qs.push(q); sx.push(acfContrast(ax, q).s); sy.push(acfContrast(ay, q).s) }
+  let mx = 0, my = 0
+  for (let i = 0; i < qs.length; i++) { if (sx[i] > mx) mx = sx[i]; if (sy[i] > my) my = sy[i] }
+  if (!(mx > 0 && my > 0)) return null
+  const J = (q: number) => acfContrast(ax, q).s / mx + acfContrast(ay, q).s / my
+  let bi = 0
+  for (let i = 1; i < qs.length; i++) if (sx[i] / mx + sy[i] / my > sx[bi] / mx + sy[bi] / my) bi = i
+  let q = qs[bi]
+  for (let it = 0; it < 2; it++) {
+    let b2 = -Infinity, q2 = 0
+    for (let t = 1.94 * q; t <= 2.06 * q && t <= qmax; t *= 1.004) { const v = J(t); if (v > b2) { b2 = v; q2 = t } }
+    if (q2 && b2 > 0.5 * J(q)) q = q2
+    else break
+  }
+  // per axis (AI cells can be a few % anisotropic); a refinement that leaves +-10 % or loses > 25 % of the axis's
+  // contrast share at q (a weak axis drawn to a trough) keeps q
+  const refined = (a: Float64Array) => { const r = acfRefine([a], q); return Math.abs(r / q - 1) <= 0.1 && acfContrast(a, r).share >= 0.75 * acfContrast(a, q).share ? r : q }
+  return { q, qmin, score: J(q) / 2, x: refined(ax), y: refined(ay) }
+}
+
+/**
+ * Sub-pixel period: an off-integer lattice splits each autocorrelation peak over the integer lags around
+ * k q, so the centroid of the peak (lags within +-0.3 q, above the mean of the two neighbouring troughs)
+ * locates it; q = sum m_k k c_k / sum m_k k^2 over k <= DRIFT_K and the given autocorrelations (m_k = peak
+ * mass, each autocorrelation's masses scaled to sum 1), three rounds. OBSERVED (committed synthetic presets,
+ * per axis): median period error 1.7 % -> 1.0 %.
+ */
+function acfRefine(acfs: Float64Array[], q0: number) {
+  let q = q0
+  for (let it = 0; it < 3; it++) {
+    let num = 0, den = 0
+    for (const a of acfs) {
+      let n = 0, d = 0, mt = 0
+      for (let k = 1; k <= DRIFT_K && (k + 0.5) * q <= a.length - 1; k++) {
+        const base = (interp(a, (k - 0.5) * q) + interp(a, (k + 0.5) * q)) / 2
+        let m = 0, c = 0
+        for (let l = Math.ceil(k * q - 0.3 * q); l <= Math.floor(k * q + 0.3 * q); l++) { const v = a[l] - base; if (v > 0) { m += v; c += v * l } }
+        if (m > 0) { n += m * k * (c / m); d += m * k * k; mt += m }
+      }
+      if (mt > 0) { num += n / mt; den += d / mt }
+    }
+    if (den > 0) q = num / den
+  }
+  return q
+}
+
+/**
+ * Cuts with the anchors' count: interior cut k within +-p/2 of anchor k; quarter-pixel DP minimizing
+ * sum of -w e(c) + 1.2 ((c - anchor) / p)^2 plus 3.5 ((width - anchor width) / p)^2 per cell (so
+ * partial edge cells stay partial); widths >= half the anchor width. The anchors when no path exists.
+ */
+function anchoredCuts(e: Float64Array, len: number, anc: Numbers, p: number, w: number, R = 0.5 * p, S = 4) {
+  const n = anc.length - 1
+  if (n < 2) return Float64Array.from(anc)
+  let prevPos = [0], prevCost = [0]
+  const levels = []
+  for (let k = 1; k < n; k++) {
+    const a = anc[k], wa = anc[k] - anc[k - 1], gmin = Math.max(0.25, 0.5 * wa)
+    const lo = Math.max(1, Math.ceil((a - R) * S)), hi = Math.min(len * S - 1, Math.floor((a + R) * S))
+    const pos = [], cost = [], from = []
+    for (let j = lo; j <= hi; j++) {
+      const c = j / S
+      let bv = Infinity, bi = -1
+      for (let i = 0; i < prevPos.length; i++) {
+        const g = c - prevPos[i]
+        if (g < gmin) break // prevPos ascends
+        const t = (g - wa) / p, v = prevCost[i] + 3.5 * t * t
+        if (v < bv) { bv = v; bi = i }
+      }
+      if (bi < 0) continue
+      const t = (c - a) / p
+      pos.push(c); from.push(bi); cost.push(bv - w * interp(e, c) + 1.2 * t * t)
+    }
+    if (!pos.length) return Float64Array.from(anc)
+    levels.push({ pos, from })
+    prevPos = pos; prevCost = cost
+  }
+  const wl = len - anc[n - 1]
+  let bv = Infinity, bi = -1
+  for (let i = 0; i < prevPos.length; i++) {
+    if (len - prevPos[i] < Math.max(0.25, 0.5 * wl)) continue
+    const t = (len - prevPos[i] - wl) / p, v = prevCost[i] + 3.5 * t * t
+    if (v < bv) { bv = v; bi = i }
+  }
+  if (bi < 0) return Float64Array.from(anc)
+  const cuts = new Float64Array(n + 1)
+  cuts[n] = len
+  for (let k = n - 1; k >= 1; k--) { const L = levels[k - 1]; cuts[k] = L.pos[bi]; bi = L.from[bi] }
+  return cuts
+}
+
+const median3 = (a: number, b: number, c: number) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
+
+/**
+ * Band-local cuts of one axis (D98): the FINE band profiles grouped into bands about 5 cells deep
+ * along the other axis (2..FINE); each band's cuts by anchoredCuts (the middle band on the axis's global
+ * cuts, the others outward on their solved neighbour), its edge term weighted by min(1, band energy / mean
+ * band energy) so empty bands keep their anchors; then a 3-tap median per cut across bands. A band keeps its own
+ * cuts only when its edge capture there beats the global cuts by BAND_MARGIN (else quantization noise moves cells
+ * a lattice without drift does not have). Null below 2 bands.
+ */
+const BAND_MARGIN = 0.05
+function bandCuts(fine: Float64Array[], len: number, otherLen: number, cuts: Numbers, p: number, pOther: number) {
+  const nb = Math.min(FINE, Math.round(otherLen / (5 * pOther)))
+  if (nb < 2) return null
+  const at = new Float64Array(nb), prof: Float64Array[] = [], E = new Float64Array(nb)
+  let Et = 0
+  for (let b = 0; b < nb; b++) {
+    const f0 = Math.floor((b * FINE) / nb), f1 = Math.floor(((b + 1) * FINE) / nb), P = new Float64Array(len + 1)
+    for (let f = f0; f < f1; f++) { const F = fine[f]; for (let i = 0; i <= len; i++) P[i] += F[i] }
+    for (let i = 0; i <= len; i++) E[b] += P[i]
+    Et += E[b]
+    at[b] = (((f0 + f1) / 2) * otherLen) / FINE
+    prof.push(P)
+  }
+  // the middle band is anchored on the global cuts, then each band outward on its solved neighbour, so a slow
+  // drift can accumulate past half a cell; a near-empty band copies its neighbour
+  const raw: Float64Array[] = new Array(nb), mid = nb >> 1
+  // a band anchored on its solved neighbour moves at most a quarter cell from it (half-pixel steps)
+  const solve = (b: number, anc: Numbers) => { const w = Et > 0 ? Math.min(1, (E[b] * nb) / Et) : 0; raw[b] = w > 0.05 ? (b === mid ? anchoredCuts(edgeSignal(prof[b]), len, anc, p, w) : anchoredCuts(edgeSignal(prof[b]), len, anc, p, w, 0.25 * p, 2)) : Float64Array.from(anc) }
+  solve(mid, cuts)
+  for (let b = mid - 1; b >= 0; b--) solve(b, raw[b + 1])
+  for (let b = mid + 1; b < nb; b++) solve(b, raw[b - 1])
+  const out = raw.map((c, b) => {
+    if (b === 0 || b === nb - 1) return c
+    const m = new Float64Array(c.length)
+    for (let k = 0; k < c.length; k++) m[k] = median3(raw[b - 1][k], c[k], raw[b + 1][k])
+    return m
+  })
+  // a band leaves the global cuts only when its edges sit on its cuts by a margin (else it is noise)
+  let moved = 0
+  for (let b = 0; b < nb; b++) {
+    const e = edgeSignal(prof[b])
+    if (capture(e, out[b]) > (1 + BAND_MARGIN) * capture(e, cuts)) moved++
+    else out[b] = Float64Array.from(cuts)
+  }
+  return { at, cuts: out, moved }
+}
+
+/**
+ * Anti-octave evidence (D98): edge mass at the midpoints of interior cells over the mass at their cuts,
+ * on the fine band profiles at each band's own (warped) cuts; peaks within +-max(1, 0.1 p), noise-corrected by the
+ * mean peak at the quarter points: max(0, M - Q) / (C - Q). Near 0 when the cells are real (flat inside),
+ * comparable to 1 when the lattice is twice the cell.
+ */
+function midRatio(fine: Float64Array[], otherLen: number, cuts: Numbers, warp: WarpAxis | null, p: number) {
+  const r = Math.max(1, 0.1 * p), n = cuts.length - 1
+  let C = 0, M = 0, Q = 0
+  const peak = (F: Float64Array, c: number) => {
+    let m = 0
+    for (let i = Math.max(1, Math.ceil(c - r)); i <= Math.min(F.length - 2, Math.floor(c + r)); i++) if (F[i] > m) m = F[i]
+    return m
+  }
+  for (let f = 0; f < FINE; f++) {
+    const F = fine[f], t = ((f + 0.5) * otherLen) / FINE
+    for (let k = 1; k < n - 1; k++) {
+      const a = warp ? warpCut(warp, k, t) : cuts[k], b = warp ? warpCut(warp, k + 1, t) : cuts[k + 1]
+      C += peak(F, a); M += peak(F, (a + b) / 2); Q += (peak(F, 0.75 * a + 0.25 * b) + peak(F, 0.25 * a + 0.75 * b)) / 2
+    }
+  }
+  return C > Q ? Math.max(0, M - Q) / (C - Q) : 0
+}
+
+/** Cut k of a warped axis at other-axis coordinate t: linear between band centres, clamped at the ends. */
+export function warpCut(wa: WarpAxis, k: number, t: number) {
+  const at = wa.at, n = at.length
+  if (t <= at[0]) return wa.cuts[0][k]
+  if (t >= at[n - 1]) return wa.cuts[n - 1][k]
+  let b = 0
+  while (b < n - 2 && t > at[b + 1]) b++
+  const u = (t - at[b]) / (at[b + 1] - at[b])
+  return wa.cuts[b][k] + (wa.cuts[b + 1][k] - wa.cuts[b][k]) * u
+}
+
+/** A drift axis: anchoredCuts on the given anchors (their count is kept) and the evidence classify() reads. */
+function driftAxis(A: AxisSetup, p: number, anchors: Numbers) {
+  const cuts = anchoredCuts(A.e, A.len, anchors, p, 1)
+  return { period: p, phase: cuts.length > 2 ? cuts[1] % p : 0, cuts: Float64Array.from(cuts), count: cuts.length - 1, elastic: true, prominence: linePeak(A.sp, 1 / p) / Math.max(1e-12, A.med), coherence: coherence(A.x, cuts), support: edgeSupport(A, cuts, p), agreement: agreement(A.bands, A.len, p) }
+}
+
+/**
+ * Drift-robust lattice (D98) for images the spectral detector leaves weak or none: one cell size from
+ * per-line edge autocorrelations (driftPeriod; per axis the spectral period instead when it agrees within
+ * DRIFT_AGREE), anchoredCuts on the regular lattice per axis, band-local
+ * cuts (bandCuts) as grid.warp, and the evidence classify() uses on its global cuts. Null without a
+ * periodic autocorrelation on both axes.
+ */
+function driftGrid(img: Image, pr: EdgeProfile, axes: AxisSetup[], mask: Uint8Array | null | undefined, ev: string[], spectral: Pair) {
+  const W = img.width, H = img.height
+  const LX = lineAcf(pr, mask, 0, Math.min(W - 1, 768)), LY = lineAcf(pr, mask, 1, Math.min(H - 1, 768)), ax = LX.a, ay = LY.a
+  const per = driftPeriod(ax, ay, Math.min(W / 4, 128), Math.min(H / 4, 128))
+  if (!per) { ev.push('drift: no periodic edge autocorrelation'); return null }
+  const build = (qx: number, qy: number) => {
+    const [X, Y] = axes.map((A, a) => {
+      const q = a ? qy : qx, p = Math.abs(spectral[a] / q - 1) <= DRIFT_AGREE ? spectral[a] : q
+      return driftAxis(A, p, regularCuts(A.len, p, phaseOf(A.e, A.len, p)))
+    })
+    const wx = bandCuts(pr.fx, W, H, X.cuts, X.period, Y.period), wy = bandCuts(pr.fy, H, W, Y.cuts, Y.period, X.period)
+    return { X, Y, wx, wy, mid: (midRatio(pr.fx, H, X.cuts, wx, X.period) + midRatio(pr.fy, W, Y.cuts, wy, Y.period)) / 2 }
+  }
+  let qx = per.x, qy = per.y, L = build(qx, qy)
+  // anti-octave: edge mass at the cells' midpoints above the quarter-point floor means the lattice is twice the cell
+  const mid0 = L.mid
+  if (L.mid >= DRIFT_OCTAVE) {
+    // with no room for the half cell the lattice contradicts itself
+    if (Math.min(qx, qy) / 2 < per.qmin) { ev.push(`drift: midpoint excess ${f2(L.mid)} >= ${DRIFT_OCTAVE} at cell ${f2(per.q)}, and the half cell is below ${f2(per.qmin)}: no lattice`); return null }
+    qx /= 2; qy /= 2; L = build(qx, qy)
+  }
+  const { X, Y, wx, wy } = L
+  const share = [acfContrast(ax, qx).share, acfContrast(ay, qy).share]
+  const strength = [acfContrast(ax, qx).s / Math.max(1e-12, ax[0]), acfContrast(ay, qy).s / Math.max(1e-12, ay[0])]
+  ev.push(`drift: autocorrelation cell ${f2(per.q)} (joint score ${f2(per.score)}), -> x ${f2(per.x)} y ${f2(per.y)}, midpoint excess ${f2(mid0)}${qx !== per.x ? ` >= ${DRIFT_OCTAVE}: halved` : ''}, cuts at x ${f2(X.period)} y ${f2(Y.period)}, contrast share x ${f2(share[0])} y ${f2(share[1])}, strength x ${strength[0].toFixed(3)} y ${strength[1].toFixed(3)}, edge support x ${X.support == null ? '-' : f2(X.support)} y ${Y.support == null ? '-' : f2(Y.support)}, edges per line x ${f2(LX.events)} y ${f2(LY.events)}, ${X.count}x${Y.count} cells, bands x ${wx ? wx.at.length : 0} y ${wy ? wy.at.length : 0} (off the global cuts x ${wx ? wx.moved : 0} y ${wy ? wy.moved : 0})`)
+  return { X, Y, share, strength, events: [LX.events, LY.events], score: per.score, warp: wx && wy ? { x: wx, y: wy } : null }
+}
+
+/**
+ * D98 acceptance, calibrated on real AI images (OBSERVED, local-only, not rights-cleared): both axes'
+ * autocorrelation contrast share >= DRIFT_SHARE (gridded 0.18-1.00, the no-grid scene 0.01-0.02), purity
+ * ratio < DRIFT_PURITY and cell step ratio < DRIFT_STEP on the global cuts (gridded <= 0.10 and <= 0.27,
+ * the scene 0.70 and 1.51), >= 8 cells per axis and >= DRIFT_EVENTS edge terms per sampled line on both
+ * axes (real images >= 7.8; a few sparks on a masked checker 0.3-1.0, too little evidence for a lattice).
+ * At most DRIFT_PER_CELL edge terms per line per cell on both axes: edges of flat cells sit on the cuts, at most a
+ * boundary blurred over two pixels each (accepted real lattices <= 1.36; a sprite sheet's frame tiling 3.4, rejected
+ * textured images 4.3-19.8). Confidence = min share x (1 - purity).
+ */
+const DRIFT_SHARE = 0.15, DRIFT_PURITY = 0.3, DRIFT_STEP = 0.5, DRIFT_EVENTS = 2, DRIFT_STRENGTH = 0.008, DRIFT_PER_CELL = 2
+function driftAccepted(pr: EdgeProfile, D: NonNullable<ReturnType<typeof driftGrid>>, ev: string[]) {
+  const { ratio, step } = purity(pr, D.X.cuts, D.Y.cuts), share = Math.min(D.share[0], D.share[1])
+  const events = Math.min(D.events[0], D.events[1]), perCell = Math.max(D.events[0] / D.X.count, D.events[1] / D.Y.count)
+  const ok = share >= DRIFT_SHARE && ratio < DRIFT_PURITY && step < DRIFT_STEP && Math.min(D.X.count, D.Y.count) >= 8 && events >= DRIFT_EVENTS && Math.min(D.strength[0], D.strength[1]) >= DRIFT_STRENGTH && perCell <= DRIFT_PER_CELL
+  ev.push(`drift: ${ok ? 'accepted' : 'rejected'} (min contrast share ${f2(share)} >= ${DRIFT_SHARE}, purity ${f2(ratio)} < ${DRIFT_PURITY}, step ${f2(step)} < ${DRIFT_STEP}, ${D.X.count}x${D.Y.count} >= 8 cells, ${f2(events)} >= ${DRIFT_EVENTS} edges per line, strength ${Math.min(D.strength[0], D.strength[1]).toFixed(3)} >= ${DRIFT_STRENGTH}, ${f2(perCell)} <= ${DRIFT_PER_CELL} edges per line per cell)`)
+  return ok ? { confidence: Math.round(share * Math.max(0, 1 - ratio) * 1000) / 1000 } : null
 }
 
 /** Edge magnitudes in alpha and premultiplied OKLab, across evenly sampled scan lines. */
@@ -1049,7 +1381,7 @@ function strayInk(img: Image, vertical: boolean, axis: Axis, count: number) {
 export function alignRequestedGrid(img: Image, grid: Grid, w: number, h: number): Grid | null {
   const px = img.width / w, py = img.height / h
   if (w < 4 || h < 4 || Math.min(px, py) < 2.25 || Math.max(px, py) > 8 ||
-      Math.abs(px / py - 1) > 0.04 || grid.class === 'grid' ||
+      Math.abs(px / py - 1) > 0.04 || grid.class === 'grid' || !!grid.warp ||
       grid.class === 'exact' || grid.profile === 'd2') return null
   const x = positionedAxis(phaseEnergy(img, false), w, grid.x)
   const y = positionedAxis(phaseEnergy(img, true), h, grid.y)

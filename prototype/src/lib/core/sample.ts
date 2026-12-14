@@ -1,21 +1,50 @@
 import type { Image, Grid, Axis } from './types.ts'
+import { warpCut } from './grid.ts'
 // Step 5a: sample one color per grid cell from its inset interior (contract: algorithm-design.md).
 import { srgbToOklab, toeL } from './color.ts'
 
 const TAU2 = 0.04 * 0.04 // leader-clustering radius, squared ΔEOK (L toe-corrected)
 
-/** Pixel range [lo, hi) per cell whose pixel centres fall inside the inset interior. */
+/** Pixel range [lo, hi) of the cell [c0, c1) whose pixel centres fall inside its inset interior. */
+function inset(c0: number, c1: number, len: number, out: Int32Array, i: number) {
+  const s = c1 - c0, ins = Math.max(0, Math.min(0.25 * s, (s - 1) / 2))
+  // centre j + 0.5 in [c0 + inset, c1 - inset)
+  let a = Math.max(0, Math.ceil(c0 + ins - 0.5)), b = Math.min(len, Math.ceil(c1 - ins - 0.5))
+  if (b <= a) { a = Math.min(len - 1, Math.max(0, Math.floor((c0 + c1) / 2))); b = a + 1 }
+  out[2 * i] = a; out[2 * i + 1] = b
+}
+
+/** Per-axis inset ranges, [lo, hi) pairs per cell. */
 function insetRanges(axis: Axis, len: number) {
-  const n = axis.count, cuts = axis.cuts
-  const lo = new Int32Array(n), hi = new Int32Array(n)
-  for (let i = 0; i < n; i++) {
-    const c0 = cuts[i], c1 = cuts[i + 1], s = c1 - c0, inset = Math.max(0, Math.min(0.25 * s, (s - 1) / 2))
-    // centre j + 0.5 in [c0 + inset, c1 - inset)
-    let a = Math.max(0, Math.ceil(c0 + inset - 0.5)), b = Math.min(len, Math.ceil(c1 - inset - 0.5))
-    if (b <= a) { a = Math.min(len - 1, Math.max(0, Math.floor((c0 + c1) / 2))); b = a + 1 }
-    lo[i] = a; hi[i] = b
+  const r = new Int32Array(2 * axis.count)
+  for (let i = 0; i < axis.count; i++) inset(axis.cuts[i], axis.cuts[i + 1], len, r, i)
+  return r
+}
+
+/**
+ * Inset ranges per cell, [x0, x1, y0, y1] in pixels. Separable lattices repeat the axis ranges; a warped
+ * lattice (D98) takes cell (i, j)'s x cuts at its row centre and y cuts at its column centre (two
+ * fixed-point rounds from the global cuts).
+ */
+export function cellRanges(grid: Grid, W: number, H: number) {
+  const w = grid.x.count, h = grid.y.count, out = new Int32Array(4 * w * h), wp = grid.warp
+  if (!wp) {
+    const X = insetRanges(grid.x, W), Y = insetRanges(grid.y, H)
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = 4 * (j * w + i); out[o] = X[2 * i]; out[o + 1] = X[2 * i + 1]; out[o + 2] = Y[2 * j]; out[o + 3] = Y[2 * j + 1] }
+    return out
   }
-  return { lo, hi }
+  const t = new Int32Array(2)
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    let x0 = grid.x.cuts[i], x1 = grid.x.cuts[i + 1], y0 = grid.y.cuts[j], y1 = grid.y.cuts[j + 1]
+    for (let r = 0; r < 2; r++) {
+      const xc = (x0 + x1) / 2, yc = (y0 + y1) / 2
+      x0 = warpCut(wp.x, i, yc); x1 = warpCut(wp.x, i + 1, yc); y0 = warpCut(wp.y, j, xc); y1 = warpCut(wp.y, j + 1, xc)
+    }
+    const o = 4 * (j * w + i)
+    inset(x0, x1, W, t, 0); out[o] = t[0]; out[o + 1] = t[1]
+    inset(y0, y1, H, t, 0); out[o + 2] = t[0]; out[o + 3] = t[1]
+  }
+  return out
 }
 
 /** Visit order for a cw x ch interior: by squared distance to its centre, raster order on ties. */
@@ -37,19 +66,18 @@ function centreOut(cw: number, ch: number) {
  */
 export function sampleCells(img: Image, grid: Grid, { mask = null }: { mask?: Uint8Array | null } = {}) {
   const W = img.width, d = img.data
-  const X = insetRanges(grid.x, W), Y = insetRanges(grid.y, img.height)
-  const w = grid.x.count, h = grid.y.count, n = w * h
+  const w = grid.x.count, h = grid.y.count, n = w * h, B = cellRanges(grid, W, img.height)
   const lab = new Float32Array(n * 3), alpha = new Uint8Array(n), dominance = new Float32Array(n), masked = new Uint8Array(n), pure = new Uint8Array(n)
   const rgbOf = new Int32Array(n).fill(-1)
   let maxPx = 1
-  for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) maxPx = Math.max(maxPx, (X.hi[i] - X.lo[i]) * (Y.hi[j] - Y.lo[j]))
+  for (let c = 0; c < n; c++) maxPx = Math.max(maxPx, (B[4 * c + 1] - B[4 * c]) * (B[4 * c + 3] - B[4 * c + 2]))
   const px = new Float64Array(maxPx * 3), trueL = new Float64Array(maxPx), label = new Int32Array(maxPx), lead = new Int32Array(maxPx), count = new Int32Array(maxPx)
   const order = new Int32Array(maxPx), t = new Float64Array(3), orders = new Map()
   let tl = 0
 
   for (let cy = 0; cy < h; cy++) {
     for (let cx = 0; cx < w; cx++) {
-      const c = cy * w + cx, x0 = X.lo[cx], y0 = Y.lo[cy], cw = X.hi[cx] - x0, ch = Y.hi[cy] - y0
+      const c = cy * w + cx, x0 = B[4 * c], y0 = B[4 * c + 2], cw = B[4 * c + 1] - x0, ch = B[4 * c + 3] - y0
       const key = cw * 65536 + ch
       let visit = orders.get(key)
       if (!visit) orders.set(key, (visit = centreOut(cw, ch)))
