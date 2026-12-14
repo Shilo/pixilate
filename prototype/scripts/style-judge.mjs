@@ -6,7 +6,7 @@
 //
 // Usage (run from prototype/):
 //   node scripts/style-judge.mjs --engine current=. --engine old=git:887e3e3 [--engine cand=PATH]
-//        [--suite all|gt|raster] [--seeds N] [--holdout] [--jobs 8] [--out DIR] [--quick]
+//        [--suite all|gt|raster] [--seeds N] [--seed-base N] [--holdout] [--jobs 8] [--out DIR] [--quick]
 //        [--reference NAME] [--no-sheets] [--max-cases N]
 //
 //   --engine NAME=SPEC   SPEC is a path to another checkout's prototype/ directory (or its repo root)
@@ -14,6 +14,7 @@
 //   --reference NAME     engine the wins/ties/losses compare against (default: `old`, else the first).
 //   --suite              all (default) = ground truth + raster; gt; raster.
 //   --seeds N            tuning seeds (default 12) or holdout seeds (default 8) with --holdout.
+//   --seed-base N        first seed (default 101, or 9001 with --holdout); another base gives unseen cases.
 //   --jobs N             worker processes (capped at 8, run at below-normal priority).
 //   --out DIR            default <repo>/.local/style-judge/ (gitignored).
 //   --quick              small smoke corpus (3 seeds, few configs, fewer raster images/sizes).
@@ -70,7 +71,8 @@ const NO_SHEETS = flag('no-sheets')
 const WORKER_JOB = arg('worker', null) // internal: path to a worker job JSON
 
 // Tuning and holdout seeds never overlap.
-const seedList = () => Array.from({ length: SEEDS }, (_, k) => (HOLDOUT ? 9001 + k : 101 + k))
+const SEED_BASE = Math.max(1, Number(arg('seed-base', HOLDOUT ? 9001 : 101)) | 0)
+const seedList = () => Array.from({ length: SEEDS }, (_, k) => SEED_BASE + k)
 
 const SUITES = SUITE === 'all' ? ['gt', 'raster'] : [SUITE]
 if (!SUITES.every((s) => s === 'gt' || s === 'raster')) {
