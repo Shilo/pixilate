@@ -223,3 +223,16 @@ node prototype/scripts/style-lineup.mjs --engine current=. --blind-seed pixilate
 ```
 
 The run retains 75 A/B pages under `blind/`, 13 changed-pair pages under `rate/`, and 35 shuffled lineup pages under `picks/`, with opaque row manifests. `style-picks.tsv` stores case and chosen column (1–5). `blind-ratings.tsv` stores A/B/tie ratings. `unblinded.tsv` contains the matched style, recommendation rule and grid class for each real case. All of these artifacts are under `.local/style-lineup-r2/`.
+
+## Round 3 · 2026-12-14 · cutout Clean candidate rejected
+
+**OBSERVED, local-only, not rights-cleared.** Round 2 had two independent blind raters (GPT 6.2 Sol and Claude Fable 5.2). Both preferred `887e3e3` Clean over current Clean on five transparent no-grid sprites (L14, L21, M05, M07, M39). A candidate (engine 0.15.1, `c234e9a`) kept Smooth's raster selection and Clean's classic orphan cleanup for cutouts. It tied `887e3e3` on all five in its author's rating and had zero D40 losses.
+
+The lead built 21 new blind A/B pairs with a separate key, covering every transparent raster case at the 64 px preset where the candidate differs. The same two raters rated them independently (wins / ties / losses for the candidate):
+
+| Rater | Candidate vs main (4449b09) | Candidate vs 887e3e3 |
+| --- | ---: | ---: |
+| Sol | 3 / 0 / 8 | 5 / 3 / 2 |
+| Fable | 4 / 0 / 7 | 6 / 1 / 3 |
+
+Both raters prefer main to the candidate, and agree on five of its losses: L05 (speckled armour), L14 (lost outline), L21 (head), M29 (darker case) and M32 (sparkles). Both also prefer the candidate to `887e3e3`. The preferences are therefore not transitive: round 2 had `887e3e3` above main, and this round has main above the candidate and the candidate above `887e3e3`. The remaining cutout Clean differences are within rater variation. The candidate also cut the Clean–Smooth difference on cutouts from about 19 % to 5.6 %, so it was not merged. Main keeps D96.
