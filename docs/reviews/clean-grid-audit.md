@@ -364,6 +364,41 @@ The judge's sprites are small, so the gate keeps the palette rule off almost all
 
 **Gates.** **OBSERVED** against the round 1 engine (`6378ef2`). `bench --seeds 1` (906 cases): the headline is identical (`emSnapRec` 0.9874, `emSnap` 0.9595, recommended 0.9774, best 0.9805, errors 0, false-grid rate 0); the share of cases whose recommendation is the best candidate moves from 0.7476 to 0.7429. Per case the recommended score rises in 14, falls in 36, by at most 0.026, and none is worse under the per-case rule; the recommendation changes in 8 cases. `compare.mjs --seeds 1` (390 cases): 0 up, 5 down, largest fall 0.026, none worse under the per-case rule, target-size interior match 0.9874 (0.9874 before). Engine tests: 18 files, 421 passed, 2 expected failures, 22 skipped, including both ratchets against the unchanged baseline. App tests: 169 passed, including parity. Both type checks pass. The recommendation logic is the same as in round 1; the round 2 override that kept Faithful recommended after a fold is removed. No baseline was rewritten and the engine version, constants count and Clean profile are not bumped here: the lead numbers the change on merge.
 
+## Reductions: no fold before a size reduction (0.14.21, D97)
+
+**What went wrong.** **OBSERVED, local-only, not rights-cleared.** A blind review of every style against `887e3e3` on real generated images, at a 64 px long side, found visible Clean losses on grid-route images: lit cabin windows merged into dark clusters, a hammer's gold bands broke up, a bowl's border and a drum rim were harder to read. The lead's bisect placed all four at the merge of D91 and D92. Every audit above measured Clean at the native grid size; none looked at a reduction.
+
+**Cause.** Switching the rules off one at a time, at the review's settings, attributes the change to the palette fold running before the reduction:
+
+| Image | Native grid → output | Path | Pixels differing from `aab9f37`: as merged | Without the fold | With the earlier isolated-cell rule |
+| --- | --- | --- | ---: | ---: | ---: |
+| Forest scene | 254 × 167 → 64 × 43 | `grid-reduce-k` | 752 | 254 | 680 |
+| Hammer | 81 × 79 → 64 × 64 | `grid-then-resample` | 253 | 57 | 238 |
+
+At native size a fold moves a cell by at most ΔE 0.08. The reducer, however, keeps a minority colour in a block only while it is distinct. Once a window light or a gold highlight shares a palette entry with its larger neighbour, the block's dominant dark colour wins and the highlight is gone, a far larger step than the fold itself.
+
+**The change.** The fold runs only when the output keeps the native cells (an exact or locked grid at the target, or an integer enlargement). On the two reduction paths Clean does not fold. The narrowed isolated-cell rule is unchanged. No constant is added.
+
+**Blind review after the change.** **OBSERVED, local-only, not rights-cleared.** Clean of this engine against a reference, on the 66 real images at the requested size (64 px long side, 32 px for two sprites) and at the suggested size: 111 cases, shown as A/B pairs with the side randomized per pair. Byte-identical pairs are ties; the others were rated by a reviewer who saw only the pairs (one independent reviewer per reference, a language-model agent with no access to the key).
+
+| Reference | Byte-identical | Rated | Clean wins / ties / losses (all 111) |
+| --- | ---: | ---: | ---: |
+| `887e3e3` | 23 | 88 | 11 / 92 / 8 |
+| `aab9f37` (before D91 and D92) | 36 | 75 | 12 / 95 / 4 |
+
+- The four reported cases are ties against `887e3e3`.
+- Of the 8 losses against `887e3e3`, all at the requested size, 4 are byte-identical to `aab9f37` (the raster route, outside these rules). The reviewer of the `aab9f37` comparison rated the other 4 as ties, so they come mostly from earlier changes.
+- Against `aab9f37`, 9 of the 12 wins are at the suggested size, where both rules apply. The 4 losses: three reductions where only the isolated-cell rule differs (two merged letters, darker wing patches, the hammer's gold bands again, rated a tie by the other reviewer), and one drum scene at the suggested size whose rim highlights the fold dimmed.
+- Two reviewers disagree on several pairs, so single cases are weak evidence; the totals are the result.
+
+**Tried and not kept.**
+
+- *The earlier isolated-cell rule before every reduction.* Reductions then equal `aab9f37` byte for byte, which removes the three reduction losses and three reduction wins above. But the judge's `inv64/native` case, whose grid is misread by every engine, falls by 0.057 under the per-case rule on all 6 seeds it appears in, so the variant breaks the zero-loss rule.
+- *Relaxing the near-shade clause of D91* (a full cell within ΔE 0.08 goes with 6, 5 or 4 agreeing neighbours instead of 8), prompted by two sprites where 2 or 3 such cells stay: on seed 1 the native cells moved away from the truth rise from 1,363 to 1,401, 1,454 and 1,540, more than the cells moved towards it.
+- *A fold that never dims a lighter shade*, prompted by the drum rim: on the truth audit folding lighter into darker costs no more than the reverse (native wrong cells 85,577 with both, 85,441 without lighter-into-darker, 85,400 without darker-into-lighter), and on the held-out real images Clean's mean palette goes from 26.5 to 27.9 colours.
+
+**Gates.** **OBSERVED** against main (`284d3df`). Style judge: no output of any style changes on the tuning seeds (3,760 trials) or the held-out seeds 9001–9008 (2,643 trials), so no case is worse under the per-case rule. `bench --seeds 1` (906 cases): the headline is identical (`emSnapRec` 0.9874, `emSnap` 0.9595, recommended 0.9765, errors 0, false-grid rate 0); per case the recommended score rises in 1, falls in 4, by at most 0.003, and none is worse under the per-case rule. `compare.mjs --seeds 1` (390 cases): no case changes. Engine tests: 20 files, 442 passed, 2 expected failures, 22 skipped, with both ratchets against the unchanged baseline. App tests: 169 passed, including parity; no thumbnail changed. Both type checks pass. On the held-out real images at the suggested size the fold is unchanged (15 of 26 images, 26.5 colours against Faithful's 30.0). No baseline was rewritten.
+
 ## Remaining failures
 
 1. **Crisp stray pixels, islands and pinholes stay.** No tested cell-level feature separates them from eyes, glints and texture dots at useful precision. Removing them needs either an owner decision to give up lone accents without a twin, or evidence from outside the cell grid.

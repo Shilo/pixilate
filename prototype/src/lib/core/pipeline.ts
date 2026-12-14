@@ -27,8 +27,8 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.19', constants: 55 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/10' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.14.21', constants: 56 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/12' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -462,7 +462,7 @@ function run(A: Analysis, o: NormalizedOptions) {
   const changed: Record<string, number> = {}
   let reduce = null // D62: core reduction steps (reduceToTarget `steps`), never cleanup counts
   const add = (ch: Record<string, number>, prefix = "") => { for (const k in ch) { const key = prefix ? prefix + k[0].toUpperCase() + k.slice(1) : k; changed[key] = (changed[key] || 0) + ch[k] } }
-  const clean = (cells: Cells, continuous?: 'opaque' | 'cutout') => {
+  const clean = (cells: Cells, continuous?: 'opaque' | 'cutout', kept = true) => {
     const cutout = continuous === 'cutout'
     // D48: deconvolved smooth-upscale cells pass the kernel residual (the palette may keep close colours apart)
     const kernelRms = grid.profile === 'd2' && route === 'grid' && A.kernel?.a != null ? A.kernel.rms : null
@@ -474,8 +474,10 @@ function run(A: Analysis, o: NormalizedOptions) {
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
     if ((continuous || o.cleanup) && !exact) {
-      // D92: on grid cells the Clean palette first folds scattered near-duplicate shades into their larger neighbours
-      if (o.cleanup && route === 'grid' && !o.palette) { const t = tidyPalette(ix, cells); ix = t; add({ tidy: t.recoloured }) }
+      // D92: on grid cells the Clean palette first folds scattered near-duplicate shades into their larger neighbours.
+      // D97: only when the output keeps these cells (`kept`). Before a reduction the fold hides small highlights
+      // from the reducer, which keeps a distinct colour and drops one merged into its surroundings.
+      if (kept && o.cleanup && route === 'grid' && !o.palette) { const t = tidyPalette(ix, cells); ix = t; add({ tidy: t.recoloured }) }
       const mode = !o.cleanup ? 'shading' : cutout ? 'sprite' : 'poster'
       ix = cleanup(ix, cells, { continuous: continuous ? mode : undefined, lattice: route === 'grid' })
       add(ix.changed!)
@@ -601,7 +603,7 @@ function run(A: Analysis, o: NormalizedOptions) {
       } else if (kind === 'reduce') {
         path = 'grid-reduce-k'
         warnings.push('detail reduced')
-        out = shrink(clean(base()))
+        out = shrink(clean(base(), undefined, false))
       } else if (kind === 'up') {
         path = 'grid-upscale-k'
         warnings.push('target exceeds native resolution')
@@ -624,7 +626,7 @@ function run(A: Analysis, o: NormalizedOptions) {
         if (fw < N || fh < M) warnings.push('detail reduced')
         warnings.push('non-integer ratio, approximate')
         if (fw > N || fh > M) warnings.push('target exceeds native resolution')
-        out = shrink(clean(base()))
+        out = shrink(clean(base(), undefined, false))
       }
     }
   } else {
@@ -869,7 +871,7 @@ function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center), route = 'auto' | 'grid' | 'raster', cleanup = false (true = the
- *       Clean profile `ai-sprite-crisp/10`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       Clean profile `ai-sprite-crisp/12`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).
