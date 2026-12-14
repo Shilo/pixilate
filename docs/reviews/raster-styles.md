@@ -1,6 +1,39 @@
-# Raster style evaluation, December 13, 2026
+# Raster style evaluation
+
+## Cutout accents, December 14, 2026
+
+**CODE-DERIVED.** D87 moved the selected lightness 80% toward the mean before D89 chose a covered sample near that lightness and the original chroma. A narrow dark stroke surrounded by bright fill could therefore turn into fill before quantization. D96 keeps the original selection for ink (L ≤ .35) and for a selection at least .15 below the covered mean. The latter catches colored marks that are lighter than the ink threshold. Supported outlines still take priority. Smooth, the palette budget and cleanup are unchanged.
+
+**OBSERVED, local-only, not rights-cleared.** On the three reported regressions at a 64 px long side, count locations where the original raster selector chose L ≤ .35 and the final Clean pixel stayed visible and at or below that threshold. The counts include the entire sprite, including its outline. They measure retention of an existing pick and cannot tell whether the selector found every detail.
+
+| Lineup ID | Dark selections | Retained at `284d3df` | Retained at D96 |
+| --- | ---: | ---: | ---: |
+| L14 | 214 | 148 | 214 |
+| M07 | 407 | 251 | 403 |
+| M29 | 317 | 193 | 315 |
+
+**OBSERVED, local-only, not rights-cleared.** At 32, 47 and 64 px the silver armor stayed silver. The portrait kept zero warm dark pixels (L < .4 and red more than eight byte values above blue) in the top 29% at each size. An experiment that let repeated dark neighbors absorb isolated mixed shades darkened the smallest portrait's white detail, so we discarded it.
+
+### Blind Clean review against `887e3e3`
+
+**OBSERVED, local-only, not rights-cleared.** The implementer rated the [lineup](style-lineup.md) using a fresh `--blind-seed`, choosing the preferred finished pixel art before opening the key. Exact matches count as ties. Prior exposure to earlier trials and the diagnostic sheets makes this a blinded side assignment with a familiar reviewer. An independent review could differ.
+
+| Set | Win / tie / loss | Mean Clean × Smooth difference at 284d3df | At D96 |
+| --- | ---: | ---: | ---: |
+| L | 6 / 34 / 2 | 19.81% | 19.72% |
+| M | 8 / 52 / 6 | 20.60% | 20.59% |
+| X | 0 / 2 / 1 | 15.93% | 16.26% |
+| All | 14 / 88 / 9 | 20.17% | 20.14% |
+
+The three reported regressions tied, as did the portrait. The silver armor won. **The zero-loss target is still open.** On the eleven raster cases with at least 5% clear pixels, the score was 2 / 5 / 4. The older result had more even lettering (L10), simpler folds (M10), clearer ends (M32) and more legible face detail (M39). The corresponding grid subset scored 4 / 23 / 1. The remaining 72 cases scored 8 / 60 / 4. These preferences compare against the historical editor, so they also include differences outside D96.
+
+**VERIFIED.** The [regression tests](../../prototype/test/raster-continuous.test.js) exercise dark ink on dark fill, a midtone on bright fill, a bright glint and a narrow stroke through the full Clean pipeline. **OBSERVED.** On 32 fresh 256×256 gradient cutouts reduced to 16×16 (seeds 8721–8752, varying the color, direction and offset of a 4×16 stroke), the selector picked dark ink 32 times. Clean retained it zero times at `284d3df` and 32 times at D96. Across 96 separate 16× held-out sprite trials per style (seeds 7101–7104), one Clean emSnap fell by .00435 and all other emSnap values tied. Neither style had a D40 loss.
+
+**VERIFIED.** Both quality ratchets passed without baseline changes. The one-seed bench matched `284d3df` on 906 output hashes, 2,287 candidate hashes and all recommendations. The reference comparison completed 390 cases and four scenes without errors. In a separate background-off replay, all 108 comparison inputs with at least 5% clear pixels matched the previous Clean output byte for byte. The other inputs cannot enter D96. The bench and comparison began during tuning. The bench and style judge use automatic background removal, which bypasses D96. These runs check collateral changes. Every judge style tied on all 3,760 tuning and 2,643 holdout cases against `284d3df`.
 
 ## Iteration 4
+
+December 13, 2026
 
 **CODE-DERIVED.** On large cutouts the previous coverage-weighted mean mixed outline, fill and highlights. It reduced error against an area average even when the subject looked faded. Both styles now take one covered sample for a supported outline. Smooth lifts extreme interior shadows. Clean flattens the interior while protecting highlights, uses up to sixteen automatic colors and limits how far an isolated color may move. Opaque reductions above 16× on both axes skip extra averaging because each working sample already covers more than 4×4 source pixels. See the [algorithm reference](../algorithm-reference.md) for thresholds and eligibility.
 
