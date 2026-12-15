@@ -370,7 +370,7 @@ export function tidyPalette(indexed: Indexed, cells: { lab: Float32Array; domina
  *    of 8-adjacent candidates only the lowest raster.
  */
 export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pure?: Uint8Array },
-  { pixelPerfect = true, native, continuous, lattice = false }: { pixelPerfect?: boolean; native?: Indexed; continuous?: 'poster' | 'shading' | 'sprite'; lattice?: boolean } = {}) {
+  { pixelPerfect = true, native, continuous, lattice = false }: { pixelPerfect?: boolean; native?: Indexed; continuous?: 'shading' | 'sprite'; lattice?: boolean } = {}) {
   const { w, h, palette } = indexed, n = w * h, dom = cells.dominance!, P = toe(palette)
   const prot = ditherMask(indexed.index, w, h)
   if (cells.pure) for (let p = 0; p < n; p++) prot[p] |= cells.pure[p] // exact cells are content, not noise
@@ -428,7 +428,7 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
       const md = shade(v, m)
       if (continuous) {
         const limit = continuous === 'sprite' ? 0.18 : 0.08
-        if (continuous === 'poster' || d2(P, v * 3, P, md * 3) < limit * limit) cur[p] = md
+        if (d2(P, v * 3, P, md * 3) < limit * limit) cur[p] = md
       } else if (lattice) {
         let agree = 0
         for (let i = 0; i < m; i++) if (vals[i] === md) agree++

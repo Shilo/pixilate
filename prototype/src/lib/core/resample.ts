@@ -325,14 +325,14 @@ export function areaCells(img: Image, sw: number, sh: number) {
  * SAT Kuwahara (r = 2), then the Step 5b selection (with thin-feature ridges).
  * When the source resolves the working grid on both axes, recover paired interior dots.
  */
-export function resampleToTarget(img: Image, targetW: number, targetH: number, blend: number | 'flat' = 0) {
+export function resampleToTarget(img: Image, targetW: number, targetH: number, cutout = false) {
   const { lab, A } = areaResample(linearPremul(img), img.width, img.height, targetW * 4, targetH * 4)
   const cells = select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab)
 
   // select guarantees at least eight covered samples in every visible cell.
   // On cutouts Clean keeps supported outlines dark and flattens
   // midtones while favoring samples close to the selected color's chroma.
-  if (blend === 'flat') {
+  if (cutout) {
     const sw = targetW * 4
     for (let p = 0; p < cells.alpha.length; p++) {
       if (!cells.alpha[p]) continue
@@ -366,19 +366,6 @@ export function resampleToTarget(img: Image, targetW: number, targetH: number, b
         }
       }
       for (let k = 0; k < 3; k++) cells.lab[p * 3 + k] = lab[pick * 3 + k]
-    }
-  } else if (blend) {
-    for (let p = 0; p < cells.alpha.length; p++) {
-      const start = (Math.floor(p / targetW) * 4 * targetW + p % targetW) * 4
-      for (let k = 0; k < 3; k++) {
-        let sum = 0, weight = 0
-        for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
-          const q = start + y * targetW * 4 + x
-          sum += lab[q * 3 + k] * A[q]
-          weight += A[q]
-        }
-        if (weight) cells.lab[p * 3 + k] = cells.lab[p * 3 + k] * (1 - blend) + (sum / weight) * blend
-      }
     }
   }
   if (img.width >= targetW * 4 && img.height >= targetH * 4) restorePairedDots(lab, A, cells)

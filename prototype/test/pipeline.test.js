@@ -816,10 +816,11 @@ describe('convertCandidates', () => {
     for (const id of ['grid', 'smooth']) expect(wide.candidates.find((c) => c.id === id).report.fit.resized).toEqual([8, 8])
   })
 
-  it('no grid: clean (raster + Clean) and smooth, smooth recommended', () => {
+  it('no grid: clean (raster + Clean) and smooth; clean recommended from 6x (D110), else smooth', () => {
     const r = convertCandidates(gradient(256, 128), { targetW: 32, targetH: 16 })
     expect(ids(r).every((id) => id === 'clean' || id === 'smooth' || id === 'nearest')).toBe(true)
-    expect(r.recommended).toBe('smooth')
+    expect(r.recommended).toBe('clean')
+    expect(convertCandidates(gradient(256, 128), { targetW: 64, targetH: 32 }).recommended).toBe('smooth')
   })
 
   it('a manual period on a no-grid scene recommends the grid route, not smooth (D66)', () => {
