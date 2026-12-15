@@ -2,16 +2,17 @@
 
 ## Purpose
 
-This is the resume point. It sums up the December 12–15 algorithm round (engine 0.14.10 to 0.15.9, decisions D69–D111), what shipped, what was rejected and what is open. Earlier history is in the [2026-10-21 findings](session-findings-2026-10-21.md). Where a number here differs from its source, the source governs: the [Deviations log](prototype-algorithm-design.md#deviations) and the linked reviews.
+This is the resume point. It sums up the December 12–15 algorithm round (engine 0.14.10 to 0.15.11, decisions D69–D112), what shipped, what was rejected and what is open. Earlier history is in the [2026-10-21 findings](session-findings-2026-10-21.md). Where a number here differs from its source, the source governs: the [Deviations log](prototype-algorithm-design.md#deviations) and the linked reviews.
 
 Results on real AI images are **OBSERVED, local-only, not rights-cleared**. The raters are two AI models, not people.
 
 ## Current state
 
-- **Engine** 0.15.9, constants 75, Clean profile `ai-sprite-crisp/15`.
+- **Engine** 0.15.11, constants 77, Clean profile `ai-sprite-crisp/15`.
 - **Styles.** Clean, Faithful and Smooth, then below a divider the two ordinary resizes, Nearest and Bilinear (called Original before). The [algorithm reference](../algorithm-reference.md) explains how each one works.
-- **Size and grid.** Every picture opens at a size: the detected grid, even a faint one (with a warning), or a starting size when there is none. A line under the size says how it relates to the grid, and **Match grid** returns to it. The grid row always shows its value. ([`OWN-011`](product-requirements.md#own-011--size-pixel-grid-and-style-order-2026-12-15))
-- **App.** A short description of the selected style is always visible under the picker, in all ten languages, in a space of fixed height. A Warnings section appears only when a style has something to report. The reason for the recommendation is in Details.
+- **Size and grid.** Every picture opens at a size: the detected grid, even a faint one (with a warning), or a starting size when there is none. One line under the size says how it relates to the grid, and **Match grid** returns to it. The grid counts open from that line, over the original with its grid lines. ([`OWN-012`](product-requirements.md#own-012--one-wording-for-size-and-grid-and-a-crop-that-only-cuts-2026-12-15))
+- **Crop empty space** cuts the finished picture, so it never enlarges or changes the drawing. The cut is made in the app (`app/src/lib/crop.ts`), not by the engine's Trim, which reads the cropped part again.
+- **App.** A short description of the selected style is always visible under the picker, in all ten languages, in a space of fixed height. A Warnings section appears only when a style has something to report. The reason for the recommendation is in Details, which now starts with the PNG and the steps from the original to it.
 
 ## What was found and changed
 
@@ -24,6 +25,7 @@ Results on real AI images are **OBSERVED, local-only, not rights-cleared**. The 
 | Smooth | Averaging, added early in this round to calm speckle (D80–D86), faded colors and left gray specks in lettering. | Removed. Smooth keeps the sample it picks. | D109 · [votes](../reviews/raster-styles.md#smooth-without-averaging-december-15-2026-d109) |
 | Bilinear and Nearest | They ignored the color limit, and Original ignored the chosen size. | Both follow the color limit and size. Original is now a true bilinear resize and named so. | D76, D77, D111 |
 | Blank results | A visible subject could turn into an empty or one-color image. | The engine falls back to another route and reports it. | D79, D90 |
+| Whole multiples | Twice or three times a recovered grid was redrawn: on two local sprites 37.6–69.9% of pixels matched a plain enlargement. | They are now the same picture enlarged exactly. Guards keep the finer reading where one is supported. | D112 |
 | Recommendation | It matched blind picks less than half the time. | Three rules were added for faint grids, noisy clear grids and large reductions. | D104, D107, D108, D110 · [round three](../reviews/recommend-round3.md) |
 
 ## Measured result
@@ -51,8 +53,9 @@ The Smooth row covers only 17 changed cases at one size. A wider check of 63 pai
 2. **Recommendation.** On unseen images it missed both raters’ picks almost half the time (27 of 58, measured before D110). Large opaque pictures are now covered; transparent cutouts at large reductions have no rule of their own yet. Flat poster-like pictures without a grid get Clean, though Smooth suits them better.
 3. **Small text and faces** at 64 px and below. Letters merge, and eyes can turn into a dash: there are too few pixels. The larger starting sizes avoid most of it.
 4. **Drift near the border.** Two of 4,479 fresh synthetic cases got a worse recommendation because one border line was misplaced.
-5. **Uneven AI blocks at other sizes.** A drifting grid is only used at its own size. At any other size, half included, the picture is redrawn without it, and the app says so.
-6. **Not rated by eye yet:** Smooth and Nearest at the detected size (D103), and Clean at exactly half of a clear grid (D106 exception) on unseen images.
+5. **Uneven AI blocks at other sizes.** A drifting grid is used at its own size and at whole multiples of it. At any other size, half included, the picture is redrawn without it, and the app says so. Resampling the recovered art instead was tried at 48, 64, 96 and 128 px. It cut noise but moved colors and outlines further from the source and kept small details unevenly, so it did not ship (D112).
+6. **Guessed grids at whole multiples.** At 2× a guessed grid, Faithful is now exact but Smooth is still recommended, while at 1× Faithful is. Changing that needs a blind comparison first.
+7. **Not rated by eye yet:** Smooth and Nearest at the detected size (D103), and Clean at exactly half of a clear grid (D106 exception) on unseen images.
 
 Details and the full backlog are in the [testing to-do](testing-todo.md).
 

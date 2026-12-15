@@ -1,10 +1,13 @@
 import type { Job, Reply, Candidate } from './types.ts'
 import type { DecodedImage } from '$engine/decode.ts'
+import type { Options } from '$engine/core/types.ts'
 interface ErrorDetails { code?: string; message?: string }
 // Worker job handler (spec §9), pure enough to run in Node tests: decode once, cache, analyse, convert,
 // export. The engine is imported in place from the prototype ($engine); nothing here changes pixels.
 import { decodeImage, encodePng, sniffFormat } from '$engine/decode.ts'
-import { analyze, canonicalHash, editorCandidates, originalStyle, PixilateError } from '$engine/core/pipeline.ts'
+import { analyze, canonicalHash, convert, editorCandidates, originalStyle, PixilateError } from '$engine/core/pipeline.ts'
+import { cutStyles, drawnBox, gridTimes } from './crop.ts'
+import { cropSize } from './opts.ts'
 import { upscale } from './geometry.ts'
 
 function decodeCode(e: ErrorDetails | null, u8: Uint8Array) {
@@ -47,7 +50,28 @@ export function createJobs() {
       if (type === 'convert') {
         if (!ready) throw Object.assign(new Error('no image open'), { code: 'invalid-input' })
         const { u8, img, meta } = await ready
-        const res = editorCandidates(img, { ...msg.opts, ...meta }, u8)
+        let opts: Options = { ...msg.opts, ...meta }, cut: number[] | null = null
+        if (msg.crop) opts.trim = false
+        let res = editorCandidates(img, opts, u8)
+        if (msg.crop) {
+          const { grid, exact } = msg.crop, whole = [opts.targetW!, opts.targetH!], k = gridTimes(whole, grid)
+          cut = drawnBox(res.candidates, k || 1)
+          if (cut && exact && (cut[2] - cut[0] !== exact[0] || cut[3] - cut[1] !== exact[1])) cut = null
+          if (cut) {
+            // the drawing in squares: the cut itself, or that of the picture at its grid size
+            let cells = k ? [(cut[2] - cut[0]) / k, (cut[3] - cut[1]) / k] : undefined
+            if (!k && grid) {
+              const own = drawnBox([{ id: 'grid', image: convert(img, { ...opts, targetW: grid.cols, targetH: grid.rows }, u8).image }])
+              if (own) cells = [own[2] - own[0], own[3] - own[1]]
+            }
+            res = { ...res, candidates: cutStyles(res.candidates, cut, cells, img.width, img.height) }
+          } else { // a chosen size the cut misses, or a drawing too faint for one opaque pixel: the engine's own Trim
+            opts = { ...opts, trim: msg.opts.trim }
+            const [targetW, targetH] = exact ?? cropSize(whole, [img.width, img.height], grid, convert(img, opts, u8).report.trim)
+            opts = { ...opts, targetW, targetH }
+            res = editorCandidates(img, opts, u8)
+          }
+        }
         const candidates: Candidate[] = [], transfer: Transferable[] = []
         for (const style of res.candidates) {
           const shared = candidates.find(c => c.rgba === style.image.data)
@@ -59,7 +83,7 @@ export function createJobs() {
           candidates.push(c)
           transfer.push(c.rgba.buffer, c.png.buffer)
         }
-        return post({ type: 'result', jobId, candidates, recommended: res.recommended, recommendation: res.recommendation, alias: res.alias, analysis: res.analysis, failed: res.failed }, transfer)
+        return post({ type: 'result', jobId, size: msg.crop && (cut ? [cut[2] - cut[0], cut[3] - cut[1]] : [opts.targetW!, opts.targetH!]), cut: cut ?? undefined, candidates, recommended: res.recommended, recommendation: res.recommendation, alias: res.alias, analysis: res.analysis, failed: res.failed }, transfer)
       }
       if (type === 'export') {
         const { rgba, width, height, scale } = msg

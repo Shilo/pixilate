@@ -1,20 +1,20 @@
 <script lang="ts">
   import { t } from '../lib/i18n.ts'
-  import type { Tools as ToolSettings, Report } from '../lib/types.ts'
-  interface Props { tools: ToolSettings; hasAlpha: boolean; report?: Report | null; bgKept?: string | null; onchange: (tools: ToolSettings) => void }
+  import type { Tools as ToolSettings, Report, Size } from '../lib/types.ts'
+  interface Props { tools: ToolSettings; size: Size; hasAlpha: boolean; report?: Report | null; bgKept?: string | null; onchange: (tools: ToolSettings) => void }
 // Explicit, composable stages, all off by default (spec §8.3): background, trim (basis 'cells'), colours.
   // iOS layout: label and help on the left, the switch on the right.
-  import { bgLine, trimCaption } from '../lib/copy.ts'
+  import { dims } from '../lib/copy.ts'
 
-  let { tools, hasAlpha, report = null, bgKept = null, onchange }: Props = $props()
+  let { tools, size, hasAlpha, report = null, bgKept = null, onchange }: Props = $props()
   const canTrim = $derived(hasAlpha || tools.background)
   const set = (k: keyof ToolSettings, v: ToolSettings[keyof ToolSettings]) => {
     const next = { ...tools, [k]: v }
-    if (k === 'background' && !v && !hasAlpha) next.trim = false // Fit to sprite needs see-through edges
+    if (k === 'background' && !v && !hasAlpha) next.trim = false // cropping needs transparent edges
     onchange(next)
   }
-  const removed = $derived(tools.background && report?.background?.applied ? report.background.removed : null)
-  const cap = $derived(tools.trim && report ? trimCaption(report) : null)
+  const box = $derived(tools.trim ? report?.trim?.box : null)
+  const uncut = $derived(!!box && !box[0] && !box[1] && box[2] === report!.input.width && box[3] === report!.input.height)
 </script>
 
 {#snippet toggle(key: "background" | "trim", label: string, help: string, disabled: boolean)}
@@ -22,7 +22,7 @@
     <span class="txt">
       <span class="glass-toggle__label">{label}</span>
       <span class="sr-only" id="{key}-help">{help}</span>
-      {#if disabled}<span class="requirement small muted" aria-hidden="true">{t('needsTransparency')}</span>{/if}
+      {#if disabled}<span class="requirement small muted" aria-hidden="true">{help}</span>{/if}
     </span>
     <input class="glass-toggle__input" type="checkbox" role="switch" aria-label={label} checked={tools[key]} {disabled} aria-describedby="{key}-help"
       onchange={(e) => set(key, e.currentTarget.checked)} />
@@ -33,12 +33,13 @@
 <div class="tools">
   <div class="item">
     {@render toggle('background', t('bgLabel'), t('bgHelp'), false)}
-    {#if bgKept}<p class="small warn">{bgKept}</p>{:else if removed != null}<p class="small">{bgLine(report!.background)}</p>{/if}
+    {#if bgKept}<p class="small warn">{bgKept}</p>{/if}
   </div>
 
   <div class="item">
     {@render toggle('trim', t('trimLabel'), canTrim ? t('trimHelp') : t('trimNeeds'), !canTrim)}
-    {#if cap}<p class="small num">{cap}</p>{/if}
+    {#if uncut}<p class="small muted">{t('trimNone')}</p>
+    {:else if box && size.whole && (size.whole.w !== size.w || size.whole.h !== size.h)}<p class="small muted num" id="crop-result">{dims(size.whole.w, size.whole.h)} → {dims(size.w, size.h)} px</p>{/if}
   </div>
 </div>
 
@@ -46,8 +47,7 @@
   .tools { display: grid; gap: 4px; }
   .item { display: flex; flex-direction: column; gap: 4px; }
   .row-toggle { position: relative; width: 100%; align-items: center; gap: 10px; min-height: 36px; }
-  .requirement { display: none; }
-  @media (any-pointer: coarse) { .requirement { display: block; margin-top: 3px; } }
+  .requirement { display: block; margin-top: 3px; }
   .row-toggle .txt { flex: 1; min-width: 0; }
   .row-toggle .glass-toggle__label { font-weight: 460; font-size: .875rem; }
   .row-toggle .glass-toggle__input { inset-inline-end: 0; top: 50%; margin: 0; transform: translateY(-50%); }

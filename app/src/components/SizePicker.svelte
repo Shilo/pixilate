@@ -1,15 +1,16 @@
 <script lang="ts">
   import { t } from '../lib/i18n.ts'
-  import type { GridOverride, Size, Info } from '../lib/types.ts'
-  interface Props { editing: boolean; presetsOpen: boolean; size: Size; W: number; H: number; info: Info; grid: GridOverride | null; trim: boolean; heading?: string | null; fitShown?: boolean; match?: number[] | null; onchange: (size: Size, fromChip?: boolean) => void; onretry: () => void }
+  import type { Size, Info } from '../lib/types.ts'
+  interface Props { editing: boolean; presetsOpen: boolean; size: Size; W: number; H: number; info: Info; heading?: string | null; fitShown?: boolean; onchange: (size: Size, fromChip?: boolean) => void; onretry: () => void; onmeasure: (on: boolean) => void }
 // Output size (spec §8.1): chips apply at once; typed values commit on Enter, blur, or 400 ms after the
   // last valid keystroke. With Keep shape on, the other side is derived (half-even) and shown before any job.
+  // W x H is the shape to keep: the picture's, or its cropped part's.
   import icons from '../lib/icons.svg?no-inline'
   import { dims } from '../lib/copy.ts'
-  import { PRESETS, applyPreset, chips, typed, sizeNote, validate } from '../lib/opts.ts'
+  import { PRESETS, applyPreset, otherGrids, typed, validate } from '../lib/opts.ts'
 
   // onchange(size, fromChip): chips and presets pass true so Stack can close the section after a tap
-  let { editing = $bindable(false), presetsOpen, size, W, H, info, grid, trim, heading = null, fitShown = false, match = null, onchange, onretry }: Props = $props()
+  let { editing = $bindable(false), presetsOpen, size, W, H, info, heading = null, fitShown = false, onchange, onretry, onmeasure }: Props = $props()
 
   let dw = $state(''), dh = $state('')
   let draft = $state.raw<Size | null>(null)
@@ -25,10 +26,7 @@
     return () => clearTimeout(timer)
   })
 
-  const list = $derived(chips(info, grid))
-  // the way back to the grid stays in view while the size differs from it
-  const shownChips = $derived(presetsOpen ? list : list.filter((c) => c.key === 'grid' && !trim && (c.w !== size.w || c.h !== size.h)))
-  const note = $derived(sizeNote(size, info, grid, trim))
+  const others = $derived(otherGrids(info))
   const squareN = $derived(Math.max(size.w ?? 0, size.h ?? 0) || 64)
 
   function input(field: "w" | "h", raw: string) {
@@ -48,7 +46,6 @@
     onchange(draft)
     draft = null
   }
-  const pick = (c: { key: string; w: number | null; h: number | null; source: string }) => onchange({ ...size, w: c.w, h: c.h, source: c.source, chip: c.key, derived: null }, true)
   const square = () => onchange({ ...size, lock: false, w: squareN, h: squareN, source: 'typed', chip: 'square', derived: null }, true)
   function lockToggle() {
     const s = { ...size, lock: !size.lock, chip: size.chip?.startsWith('preset-') ? null : size.chip }
@@ -61,7 +58,7 @@
 <div class="size">
   {#if heading}<p class="heading">{heading}</p><button class="pill-btn retry" onclick={onretry}>{t('fixRetry')}</button>{/if}
 
-  <div class="fields">
+  <div class="fields" onfocusin={() => onmeasure(true)} onfocusout={() => onmeasure(false)}>
     {#each [['w', t('width'), dw], ['h', t('height'), dh]] as const as [f, lab, val] (f)}
       {#if f === 'h'}
         <button class="keep icon-btn" aria-label={t('keepShape')} title={t('keepShape')} aria-pressed={size.lock} onclick={lockToggle}>
@@ -85,7 +82,6 @@
       </div>
     {/each}
   </div>
-  {#if note}<p class="small muted" id="size-note">{note}</p>{/if}
   {#if presetsOpen}
     <div class="chips presets" role="group" aria-label={t('presets')}>
       {#each presets as { n, target } (n)}
@@ -96,21 +92,18 @@
       {/each}
     </div>
   {/if}
-  {#if shownChips.length || (presetsOpen && W !== H) || match}
+  {#if presetsOpen && (others.length || W !== H)}
       <div class="chips" role="group" aria-label={t('size')}>
-        {#each shownChips as c (dims(c.w, c.h))}
-          {@const on = size.w === c.w && size.h === c.h}
-          <button class="glass-badge glass-badge--interactive" class:glass-badge--selected={on} aria-pressed={on} onclick={() => pick(c)}>
-            {t(c.key === 'grid' ? 'matchGrid' : c.key === 'half' ? 'halfGrid' : 'alsoFits')} <span class="num">{dims(c.w, c.h)}</span>
+        {#each others as { cols: w, rows: h } (dims(w, h))}
+          {@const on = size.w === w && size.h === h}
+          <button class="glass-badge glass-badge--interactive" class:glass-badge--selected={on} aria-pressed={on}
+            onclick={() => onchange({ ...size, w, h, source: 'preset', chip: 'also', derived: null }, true)}>
+            {t('alsoFits')} <span class="num">{dims(w, h)}</span>
           </button>
         {/each}
-        {#if presetsOpen && W !== H}
+        {#if W !== H}
           <button class="glass-badge glass-badge--interactive" title={dims(squareN, squareN)}
             class:glass-badge--selected={size.chip === 'square'} aria-pressed={size.chip === 'square'} onclick={square}>{t('square')}</button>
-        {/if}
-        {#if match}
-          <button class="glass-badge glass-badge--interactive" class:glass-badge--selected={size.chip === 'sprite'} aria-pressed={size.chip === 'sprite'}
-            onclick={() => pick({ key: 'sprite', w: match[0], h: match[1], source: 'sprite' })}>{t('matchSprite')} <span class="num">{dims(match[0], match[1])}</span></button>
         {/if}
       </div>
   {/if}
@@ -118,10 +111,9 @@
   {#if fitShown}
     <div class="glass-segmented glass-segmented--full" role="group" aria-label={t('fitMode')}>
       {#each ['contain', 'cover', 'stretch'] as const as m (m)}
-        <button class="glass-segmented__item" aria-pressed={size.fit === m} onclick={() => onchange({ ...size, fit: m })}>{t(`fit_${m}`)}</button>
+        <button class="glass-segmented__item" title={t(`fitHelp_${m}`)} aria-pressed={size.fit === m} onclick={() => onchange({ ...size, fit: m })}>{t(`fit_${m}`)}</button>
       {/each}
     </div>
-    <p class="small muted">{t(`fitHelp_${size.fit}`)}</p>
   {/if}
 
 </div>

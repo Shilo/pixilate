@@ -126,16 +126,6 @@ export function bgLine(bg: Report['background'] | null) {
   return t(BG.find(([prefix]) => reason.startsWith(prefix))?.[1] ?? 'bgOther')
 }
 
-export function trimCaption(report: Report | null) {
-  const trim = report?.trim
-  if (!report || !trim?.enabled || !trim.box) return null
-  const [x, y, x1, y1] = trim.box
-  if (!x && !y && x1 === report.input.width && y1 === report.input.height) return t('trimNone')
-  const edge = trim.fallback || trim.basis !== 'cells' ? t('edgeVisible') : report.route === 'grid' ? t('edgeSolid') : t('edgeHalf')
-  const [padX, padY] = report.fit.offset
-  return t('trimCaption', { size: dims(x1 - x, y1 - y), x, y, edge, padX, padY })
-}
-
 export function fileError(code: string | null, filename: string | null) {
   const name = filename ?? t('pastedSubject')
   switch (code) {
@@ -169,28 +159,19 @@ export const periodLabel = ([x, y]: number[]) => x === y ? decimal(x) : `${decim
 
 export function derivation(info: Info) {
   const g = info.grid, s = g.suggestedSize
-  if (s) {
-    const size = dims(s[0], s[1])
-    if (s[0] > MAX || s[1] > MAX) return t('foundLarge', { size })
-    if (g.class === 'exact') {
-      if (g.period[0] === 1 && g.period[1] === 1) return t('foundExact', { size })
-      return t('foundGrid', { size, period: periodLabel(g.period), image: dims(info.width, info.height) })
-    }
-    if (g.class === 'weak') return t('foundWeak', { size })
-    if (g.class === 'grid') return t('foundEstimate', { period: periodLabel(g.period), width: s[0], height: s[1] })
-  }
-  if (g.class === 'exact') return t('foundSeveral')
-  return t('foundNone')
+  if (!s) return t(g.class === 'exact' ? 'foundSeveral' : 'gridNone')
+  const size = dims(s[0], s[1])
+  if (s[0] > MAX || s[1] > MAX) return t('gridOver', { size })
+  if (g.class === 'weak') return t('foundWeak', { size })
+  return t(g.period[0] === 1 && g.period[1] === 1 ? 'foundExact' : 'foundGrid', { size })
 }
 
-/** The pixel grid row: always the value, and how sure it is. `used` is the grid of the result: the engine may have
- * found the chosen size itself as a grid. */
-export function gridRow(info: Info, own: GridOverride | null, used: GridOverride | null) {
-  const s = info.grid.class === 'none' ? null : info.grid.suggestedSize
-  if (own) return t('gridYours', { size: dims(own.cols, own.rows) })
-  if (used && (used.cols !== s?.[0] || used.rows !== s?.[1])) return t('gridAdapted', { size: dims(used.cols, used.rows) })
-  if (!s) return t('gridNone')
-  return t(info.grid.class === 'weak' ? 'gridGuess' : 'gridFound', { size: dims(s[0], s[1]) })
+/** The pixel grid for Details: whole squares, how sure, and the width of one in the original. */
+export function gridLine(info: Info, own: GridOverride | null) {
+  const { class: cls, suggestedSize: s, native } = info.grid
+  const g = own ?? (cls === 'none' ? null : { cols: (s ?? native)[0], rows: (s ?? native)[1] })
+  if (!g) return t('dNoGrid')
+  return t(own ? 'dGridYours' : cls === 'weak' ? 'dGridGuess' : 'dGridFound', { size: dims(g.cols, g.rows), count: decimal(info.width / g.cols, info.width / g.cols < 10 ? 1 : 0) })
 }
 
 export const derivedTooBig = (field: string, value: number | null) => t(field === 'h' ? 'overHeight' : 'overWidth', { value })
@@ -211,9 +192,8 @@ export const artLabel = (w: number, h: number, count: number | null, id: string 
 export const sourceAlt = (w: number, h: number) => t('sourceAlt', { size: srDims(w, h) })
 export const topDims = (name: string, w: number, h: number) => `${name} · ${dims(w, h)}`
 export const failedStyle = (id: string, code: string) => t('failedStyle', { style: styleLabel(id), reason: errorCopy(code).message })
-export const metaClaim = (family: string) => t('metaClaim', { family })
+export const makerName = (family: string) => ({ openai: 'OpenAI', google: 'Google', xai: 'xAI', pixellab: 'PixelLab' } as Record<string, string>)[family] ?? family
 export const gridError = (max: number) => t('gridError', { max })
-export const subjectNote = (w: number, h: number) => t('subjectNote', { size: dims(w, h) })
 export const moreLabel = (scale: number) => t('moreLabel', { scale })
 export const bestIs = (style: string, reason: string) => t('bestIs', { style, reason })
 export const styleName = (id: string | null, route: string | null, best: boolean, hasGrid = false) =>

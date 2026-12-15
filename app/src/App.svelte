@@ -3,7 +3,7 @@
   // App shell and state machine (spec §5): EMPTY → ANALYSING → NEEDS_SIZE | CONVERTING → RESULT | FAILED.
   // The worker does all decoding and conversion; this thread only draws, so the output is the engine's bytes.
   import { t } from './lib/i18n.ts'
-  import { onMount, tick } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import Header from './components/Header.svelte'
   import Colours from './components/Colours.svelte'
@@ -19,14 +19,15 @@
   import { canDrop, fetchDiscordImage, transferredImage } from './lib/transfer.ts'
   import icons from './lib/icons.svg?no-inline'
   import {
-    decimal, dims, styleLabel, gridRow, warningSentences, errorCopy, fileError, derivation,
-    readyStatus, bgLine, trimCaption, savedToast, copiedToast, coloursUsed, toolsButton, sizeName, zoomTip, artLabel, topDims, STYLE_ORDER,
+    decimal, dims, styleLabel, warningSentences, errorCopy, fileError, derivation,
+    readyStatus, bgLine, savedToast, copiedToast, coloursUsed, toolsButton, sizeName, zoomTip, artLabel, topDims, STYLE_ORDER,
   } from './lib/copy.ts'
   import {
-    DEFAULT_TOOLS, startSize, isValid, showsFit, toEngineOpts, baseName, fileName, recipe, deriveH, deriveW,
-    clampScale, recoverJob, detectedGrid, manualPeriodOf, sizeForGrid, sizeAfterReset,
+    DEFAULT_TOOLS, startSize, isValid, showsFit, toEngineOpts, baseName, fileName, recipe,
+    clampScale, recoverJob, detectedGrid, gridState, manualPeriodOf, sizeForGrid, sizeAfterReset, uncropSize,
   } from './lib/opts.ts'
   import { countColours, paletteSwatches, zoomLimit } from './lib/geometry.ts'
+  import { gridTimes } from './lib/crop.ts'
 
   const sideLayout = new MediaQuery('(min-width: 860px) and (min-height: 560px), (min-width: 560px) and (max-height: 559px) and (min-aspect-ratio: 3/2)')
   const touchPointer = new MediaQuery('(pointer: coarse)')
@@ -68,7 +69,7 @@
   let loadingStarter = $state(true)
   let linkRequest = $state.raw<AbortController | null>(null)
   let readId = 0, announceTimer: ReturnType<typeof setTimeout>
-  let sourceGrid = $state(false)
+  let sourceGrid = $state(false), measure = $state(false)
   const btns: Record<string, HTMLButtonElement | undefined> = {}, heads: Record<string, HTMLElement | undefined> = {}
   let pending: Settings | null = null, lastKey: string | null = null, prev: Previous | null = null, timers: ReturnType<typeof setTimeout>[] = [], toastTimer: ReturnType<typeof setTimeout> | number = 0, shareReady: { candidate: typeof cand; scale: number; file: File } | null = null
 
@@ -102,26 +103,38 @@
   const overridden = $derived(!!result && !!chosen)
   const viewMode = $derived(peek && cand ? 'before' : mode)
   const z = $derived(zoom ?? fitz)
-  const gridOk = $derived(viewMode === 'before' ? gridReport?.route === 'grid' : z / dpr >= 6)
+  // The grid on the original: the engine's own lines (they follow uneven squares), or even ones for typed counts.
+  const sourceCuts = $derived.by(() => {
+    if (!info) return null
+    const own = gridReport?.route === 'grid' && !tools.trim ? gridReport.grid : null
+    if (!grid) return info.grid.class !== 'none' ? { ...info.grid.cuts, warp: info.grid.warp } : own && { ...own.cuts, warp: own.warp }
+    if (own?.native[0] === grid.cols && own.native[1] === grid.rows) return { ...own.cuts, warp: own.warp }
+    const even = (n: number, len: number) => Array.from({ length: n + 1 }, (_, i) => i * len / n)
+    return { x: even(grid.cols, info.width), y: even(grid.rows, info.height), warp: null }
+  })
+  const gridOk = $derived(viewMode === 'before' ? !!sourceCuts : z / dpr >= 6)
   const hasResult = $derived(!!cand)
   const gridVisible = $derived(gridOk && (viewMode === 'before' ? sourceGrid : showGrid))
   const dirty = $derived(sizeDraft || gridDraft)
   const ready = $derived((status === 'result' || (status === 'needs' && shown === 'original')) && !!cand && !dirty && !linkRequest)
   const scale = $derived(clampScale(exportScale, cand?.width, cand?.height)) // the one scale every export path uses
   const toolCount = $derived([tools.background, tools.trim, tools.colors !== 'auto'].filter(Boolean).length)
-  const trimBox = $derived(tools.trim && processed?.trim?.box ? processed.trim.box : null)
-  // What the size is fitted to: the lattice in cells (or the sprite's cells with Fit to sprite) when a grid is
-  // used, else pixels. Fit/Fill/Stretch appear only when the size's shape differs from it.
-  const basis = $derived((gridReport ?? processed)?.fit?.basis ?? (info ? [info.width, info.height] : [1, 1]))
-  const fitShown = $derived(isValid(size) && (showsFit(size, basis[0]!, basis[1]!) || (!!info && showsFit(size, info.width, info.height))))
-  const match = $derived.by(() => {
-    if (!trimBox || !processed || !isValid(size)) return null
-    const L = Math.max(size.w, size.h), bw = trimBox[2] - trimBox[0], bh = trimBox[3] - trimBox[1]
-    const m = processed.route === 'grid' ? processed.fit.basis : bw >= bh ? [L, deriveH(L, bw, bh)] : [deriveW(L, bw, bh), L]
-    return m[0] <= 1024 && m[1] <= 1024 && (m[0] !== size.w || m[1] !== size.h) ? m : null
+  // Crop empty space: from here on every number describes the cropped part, as if the picture had been opened without
+  // its empty space. `part` is that part in the picture (box) and on its pixel grid (cells).
+  const part = $derived(tools.trim && result?.settings.tools.trim && processed?.trim?.box ? processed.trim : null)
+  const wholeGrid = $derived(grid ?? detectedGrid(info))
+  const partGrid = $derived(part ? part.cells ? { cols: part.cells[0], rows: part.cells[1] } : null : wholeGrid)
+  const shape = $derived(part ? part.cells ?? [part.box![2] - part.box![0], part.box![3] - part.box![1]] : info ? [info.width, info.height] : [1, 1])
+  // Fit/Fill/Stretch appear only when the size's shape differs from the picture's, in pixels and in squares.
+  const basis = $derived((!part && (gridReport ?? processed)?.fit?.basis) || shape)
+  const fitShown = $derived.by(() => {
+    if (!isValid(size)) return false
+    if (!size.whole) return showsFit(size, basis[0]!, basis[1]!) || showsFit(size, shape[0], shape[1])
+    const whole = { ...size, w: size.whole.w, h: size.whole.h }
+    return !!info && (showsFit(whole, info.width, info.height) || (!!wholeGrid && showsFit(whole, wholeGrid.cols, wholeGrid.rows)))
   })
-  const caption = $derived((status === 'failed' || dirty) && cand ? t('previous') : !direct && trimBox
-    ? `${t('subject')} · ${dims(trimBox[2] - trimBox[0], trimBox[3] - trimBox[1])} px` : null)
+  const relation = $derived(info && isValid(size) ? gridState(size, info, partGrid, !!grid, usedGrid) : null)
+  const caption = $derived((status === 'failed' || dirty) && cand ? t('previous') : null)
   const saveWhy = $derived(ready ? null : dirty ? t('fixDraft') : status === 'failed' ? t('failedSave') : status === 'needs' ? t('chooseFirst') : t('wait'))
   const errInfo = $derived(error ? errorCopy(error.code) : null)
   // panel warning line: the "Also fits" hint only when such a chip exists; the colour-metadata note lives in Details
@@ -132,7 +145,7 @@
   const swatches = $derived(cand && colours != null && colours <= 64 ? paletteSwatches(cand.rgba) : [])
   const stagingSample = $derived((loadingStarter && !fileErr) || (file?.sample === starter && !cand && (status === 'analysing' || status === 'converting')))
   const zoomText = $derived((!hasResult && !stagingSample) || (zoom == null && fitz < 1) ? t('fitImage') : `${decimal(z, z < 1 ? 2 : 1)}×`)
-  const sizeCaption = $derived(size.source === 'detected' ? t('detected') : size.source === 'start' ? t('startingSize') : size.source === 'sprite' ? t('subject') : isValid(size) ? t('yourSize') : t('chooseSize'))
+  const sizeCaption = $derived(size.source === 'detected' ? t('detected') : size.source === 'start' ? t('startingSize') : isValid(size) ? t('yourSize') : t('chooseSize'))
 
   const filename = $derived(file ? file.name ?? t('pasted') : '')
   const documentName = $derived(info ? topDims(filename, info.width, info.height) : filename)
@@ -241,24 +254,26 @@
 
   function onResult(m: ResultReply) {
     stopBusy()
-    const previous = cand
-    result = { ...m, settings: pending! }
+    const previous = cand, shownZ = z, cropped = !!result && result.settings.tools.trim !== pending!.tools.trim
+    if (m.size && size.whole) size = { ...size, w: m.size[0], h: m.size[1] }
+    result = { ...m, settings: { ...pending!, size } }
     error = null
     status = 'result'
-    if (mode !== 'split') mode = 'after'
-    if (previous?.width !== cand?.width || previous?.height !== cand?.height) zoom = null
+    if (gridOpen) void frameGrid()
+    else {
+      if (mode !== 'split') mode = 'after'
+      // Cropping cuts and never enlarges: hold the zoom so the drawing keeps its size on screen.
+      if (previous?.width !== cand?.width || previous?.height !== cand?.height) zoom = cropped ? shownZ : null
+    }
     // A refused Remove background switches itself back off (the result would be the same) and says so.
     if (pending!.tools.background && processed && !processed.background.applied) {
       refusedBackground = processed.background
-      tools = { ...tools, background: false, trim: info!.hasAlpha ? tools.trim : false }
+      const next = { ...tools, background: false, trim: info!.hasAlpha ? tools.trim : false }
+      size = cropped ? sizeForTools(next) : size
+      tools = next
       return run() // announced with the next result
     }
-    // Crop to subject on a detected size: switch to the subject's own detected size (a size the user picked stays)
-    if (pending!.tools.trim && size.source === 'detected' && match && processed?.route === 'grid') {
-      size = { ...size, w: match[0], h: match[1], source: 'sprite', chip: 'sprite', auto: true, derived: null }
-      return run() // announced with the next result
-    }
-    const extra = [bgKept, !direct && tools.background && bgLine(report!.background), !direct && tools.trim && trimCaption(report)].filter(Boolean).join(' ')
+    const extra = [bgKept, !direct && tools.background && bgLine(report!.background)].filter(Boolean).join(' ')
     announce(`${readyStatus(cand!.width, cand!.height, shownStyle, shown === result!.recommended)}${extra ? ' ' + extra : ''}`)
   }
 
@@ -282,12 +297,19 @@
   // ---- jobs ----
   function run() {
     if (!info || !isValid(size)) return
-    const opts = toEngineOpts(size, tools, fitShown, manualPeriodOf(grid, info.width, info.height)), key = JSON.stringify(opts)
-    const settings = { size, tools, grid, key }
+    const whole = tools.trim ? size.whole : null // the worker turns a whole-picture size into the cropped part's
+    const opts = toEngineOpts(whole ? { ...size, w: whole.w, h: whole.h } : size, tools, fitShown, manualPeriodOf(grid, info.width, info.height))
+    const exact = whole?.fixed ? [size.w, size.h] : null
+    const key = JSON.stringify(opts) + (whole ? ' cropped ' + exact : '')
+    let settings: { size: Size; tools: ToolsState; grid: GridSettings | null; key: string } = { size, tools, grid, key }
     // A same-sized preset can change the recipe and automatic crop behaviour without changing pixels.
     if (status === 'converting' && key === lastKey) { pending = settings; return }
     if (key === result?.settings.key && status !== 'failed') {
       if (status === 'converting') { client.stop(); stopBusy() }
+      if (whole && result.size) { // the size to show is the cut one, also when this crop was already done
+        size = { ...size, w: result.size[0], h: result.size[1] }
+        settings = { ...settings, size }
+      }
       result = { ...result, settings }
       lastKey = key
       status = 'result'
@@ -298,7 +320,7 @@
     error = null
     status = 'converting'
     startBusy()
-    client.convert(opts)
+    client.convert(opts, whole ? { grid: $state.snapshot(wholeGrid), exact } : undefined)
   }
   function startBusy() {
     stopBusy()
@@ -332,31 +354,72 @@
     focusStage()
   }
   // a user change dismisses an engine error only through its replacement job; a refusal note clears at once
-  function setSize(s: Size, fromChip?: boolean) {
-    size = { ...s, auto: false } // any size the user sets stays put
+  function setSize(s: Size, fromChip?: boolean, followsGrid = false) {
+    // Any size the user sets stays put. With the crop on, a whole multiple of the drawing's own squares is still a cut.
+    const k = tools.trim && isValid(s) ? gridTimes([s.w, s.h], partGrid) : 0
+    const w = k && wholeGrid ? wholeGrid.cols * k : 0, h = k && wholeGrid ? wholeGrid.rows * k : 0
+    if (!size.whole || s.w !== size.w || s.h !== size.h) // the link and Fit leave the cut alone
+      s = { ...s, whole: w && w <= 1024 && h <= 1024 ? { w, h, source: s.source, chip: s.chip, fixed: !followsGrid } : null }
+    size = s
     run()
     if (fromChip) presetsOpen = false
     if (fromChip && !gridDraft && !side && openSection === 'size') toggleSection('size')
   }
   // Grid override: a detected output size follows the grid counts; Reset to detected undoes both.
   function setGrid(g: GridSettings | null) {
+    if (size.whole?.fixed) size = { ...size, whole: null } // a chosen size stays as it is
+    const whole: Size = size.whole ? { ...size, ...size.whole, whole: null } : size
+    const next = g ? sizeForGrid(whole, g) : sizeAfterReset(whole, start!)
     grid = g
-    sourceGrid = !!g
-    size = g ? sizeForGrid(size, g) : sizeAfterReset(size, start!)
+    // With Crop on, a size that follows the grid is set for the whole picture and cut by the worker.
+    size = tools.trim && isValid(next) && (size.whole || next !== whole) ? { ...size, source: next.source, chip: next.chip, whole: { w: next.w, h: next.h, source: next.source, chip: next.chip } } : next
     run()
+  }
+  function matchGrid() {
+    if (partGrid) setSize({ ...size, w: partGrid.cols, h: partGrid.rows, source: grid ? 'grid' : 'detected', chip: 'grid', derived: null }, true, true)
+  }
+  // The grid editor shows the original under its grid lines, close enough to see the squares, and then puts the view back.
+  let viewBefore: { mode: typeof mode; zoom: number | null; sourceGrid: boolean } | null = null
+  async function frameGrid() {
+    zoom = null
+    await tick()
+    if (gridOpen && cand && partGrid) zoom = Math.max(fitz, Math.ceil(9 * dpr * partGrid.cols / cand.width)) > fitz ? Math.ceil(9 * dpr * partGrid.cols / cand.width) : null
+  }
+  function toggleGridEditor() {
+    gridOpen = !gridOpen
+    if (gridOpen) {
+      viewBefore = { mode, zoom, sourceGrid }
+      mode = 'before'
+      sourceGrid = true
+      void frameGrid()
+    } else closeGridView()
+  }
+  // The editor lives in the Size panel: leaving that puts the view back too.
+  $effect(() => {
+    if (gridOpen && (side ? !inspectorOpen : openSection !== 'size')) untrack(toggleGridEditor)
+  })
+  function closeGridView() {
+    if (viewBefore) ({ mode, zoom, sourceGrid } = viewBefore)
+    viewBefore = null
   }
   function setTools(t: ToolsState) {
     refusedBackground = null
-    // the automatic subject size goes back to the opening size when Crop to subject is turned off
-    if (!t.trim && size.auto) size = start!
+    size = sizeForTools(t)
     tools = t
     run()
+  }
+  /** Crop on: the size becomes the cropped part's share of it. Off: the size from before, or the same scale again. */
+  function sizeForTools(t: ToolsState): Size {
+    if (t.trim === tools.trim) return size
+    if (t.trim) return isValid(size) ? { ...size, whole: { w: size.w, h: size.h, source: size.source, chip: size.chip } } : size
+    return size.whole ? { ...size, ...size.whole, whole: null } : { ...uncropSize(size, info!, wholeGrid, part), whole: null }
   }
 
   function resetEdits() {
     if (!info) return
     chosen = null
     tools = { ...DEFAULT_TOOLS }
+    closeGridView()
     gridOpen = gridDraft = sizeDraft = false
     presetsOpen = !detectedGrid(info)
     exportScale = 1
@@ -605,7 +668,7 @@
       candidate={cand}
       source={{ url: file && info ? file.url : '', width: info?.width ?? 0, height: info?.height ?? 0 }}
       thumbnail={stagingSample ? import.meta.env.BASE_URL + 'samples/lighthouse-thumb.png' : ''}
-      {report} {gridReport} mode={viewMode} showGrid={gridVisible} {zoom} bind:fitz bind:dpr
+      {report} cuts={sourceCuts} {measure} mode={viewMode} showGrid={gridVisible} {zoom} bind:fitz bind:dpr
       dim={status === 'failed'} faded={status === 'analysing'}
       label={cand ? artLabel(cand.width, cand.height, colours, shownStyle, z) : ''}
       onpeek={(v) => (peek = v)} onzoom={zoomBy} onfit={() => (zoom = null)} onstyle={styleN}
@@ -676,18 +739,14 @@
   <!-- Keep a focused phone field available if the layout switches back to a side inspector. -->
   <div class="dock-scroll" onfocusin={() => (inspectorOpen = true)}>
     <section class="block sizing" id="panel-size" hidden={!side && openSection !== 'size'} aria-labelledby="h-size">
-      {@render sectionHead('size', t('outputSize'), 'ruler')}
+      {@render sectionHead('size', t('size'), 'ruler')}
       {#if info}
-        <SizePicker {size} W={info.width} H={info.height} {info} {grid} trim={tools.trim} presetsOpen={status === 'needs' || presetsOpen}
+        <SizePicker {size} W={shape[0]} H={shape[1]} {info} onmeasure={(on) => (measure = on)} presetsOpen={status === 'needs' || presetsOpen}
           heading={status === 'needs' ? t('needStopped') : null} onretry={run}
-          {fitShown} {match} onchange={setSize} bind:editing={sizeDraft} />
+          {fitShown} onchange={setSize} bind:editing={sizeDraft} />
         <GridOverride {grid} detected={detectedGrid(info)} W={info.width} H={info.height} open={gridOpen}
-          label={gridRow(info, grid, usedGrid)}
-          bind:editing={gridDraft}
-          ontoggle={() => {
-            gridOpen = !gridOpen
-            tick().then(() => document.getElementById(gridOpen ? 'grid-cols' : 'grid-toggle')?.focus())
-          }} onchange={setGrid} />
+          state={relation} {size} found={info.grid.suggestedSize} match={partGrid} onmatch={matchGrid}
+          bind:editing={gridDraft} ontoggle={toggleGridEditor} onchange={setGrid} />
       {:else}
         <p class="small muted">{!file && !loadingStarter ? t('openPrompt') : t('analysing')}</p>
       {/if}
@@ -732,7 +791,7 @@
     <section class="block" id="panel-tools" hidden={!side && openSection !== 'tools'} aria-labelledby="h-tools">
       {@render sectionHead('tools', t('tools'), 'sliders-horizontal')}
       <fieldset disabled={!result}>
-        <Tools {tools} hasAlpha={!!info?.hasAlpha} report={result && status !== 'failed' ? processed : null} {bgKept} onchange={setTools} />
+        <Tools {tools} {size} hasAlpha={!!info?.hasAlpha} report={result && status !== 'failed' ? processed : null} {bgKept} onchange={setTools} />
       </fieldset>
       {#if !side && toolCount}<button class="text-action" onclick={() => setTools({ ...DEFAULT_TOOLS })}>{t('allOff')}</button>{/if}
     </section>

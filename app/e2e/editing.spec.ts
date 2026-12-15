@@ -77,16 +77,16 @@ test('unlinked dimensions change on their own and an invalid edit blocks stale P
 
 test('a manual grid sets the size, and dropping it returns to the starting size', async ({ page }) => {
   const { width, height, save } = await openRaster(page)
-  await expect(page.locator('#size-note')).toContainText('No pixel grid found')
-  await page.getByRole('button', { name: 'Pixel grid: none found' }).click()
+  await expect(page.locator('#grid-state')).toContainText('No pixel grid found')
+  await page.locator('#grid-toggle').click()
   const across = page.getByRole('spinbutton', { name: 'Across' })
   const down = page.getByRole('spinbutton', { name: 'Down' })
   await across.fill('16')
-  await expect(down).toHaveValue('16') // blocks stay square
-  await page.getByRole('button', { name: 'Keep blocks square' }).click()
+  await expect(down).toHaveValue('16') // squares stay square
+  await page.locator('#grid-override').getByRole('button', { name: 'Keep shape' }).click()
   await down.fill('8')
   await down.press('Enter')
-  await expect(page.getByRole('img', { name: /^Pixel art, 16 by 8 pixels/ })).toBeVisible()
+  await expect(save).toHaveAccessibleName('Save PNG · 16 × 8')
   await expect(save).toBeEnabled()
   await openDetails(page)
   const [recipe] = await Promise.all([
@@ -106,7 +106,7 @@ test('a manual grid sets the size, and dropping it returns to the starting size'
   await page.getByRole('button', { name: 'Stop using this grid' }).click()
   await expect(width).toHaveValue('64')
   await expect(height).toHaveValue('64')
-  await expect(page.getByRole('img', { name: /^Pixel art, 64 by 64 pixels/ })).toBeVisible()
+  await expect(save).toHaveAccessibleName('Save PNG · 64 × 64')
   await expect(save).toBeEnabled()
 })
 
@@ -326,13 +326,117 @@ test('Bilinear resizes to the chosen size when shrinking, enlarging and filling'
   expect(Buffer.from(img.data).equals(Buffer.from(originalStyle(src, { targetW: 48, targetH: 16, fit: 'cover' }).image.data))).toBe(true)
 })
 
+// 16 x 16 squares; the drawing covers 6 x 9 of them
+async function openCutout(page: Page) {
+  const k = 12, n = 16, data = new Uint8ClampedArray((n * k) ** 2 * 4)
+  for (let y = 0; y < n * k; y++) for (let x = 0; x < n * k; x++) {
+    const cx = Math.floor(x / k), cy = Math.floor(y / k)
+    if (cx >= 4 && cx < 10 && cy >= 3 && cy < 12) data.set([(cx * 41 + cy * 13) % 256, (cx * 17 + cy * 59) % 256, cx * cy % 256, 255], 4 * (y * n * k + x))
+  }
+  await page.goto('/')
+  await expect(page.locator('#save')).toBeEnabled()
+  await page.locator('input[type=file]').setInputFiles({ name: 'cut.png', mimeType: 'image/png', buffer: Buffer.from(encodePng({ width: n * k, height: n * k, data })) })
+  const save = page.locator('#save'), width = page.locator('#size-w'), height = page.locator('#size-h')
+  const section = async (id: string) => {
+    if (!await page.locator('#panel-' + id).isVisible()) await page.locator('[aria-controls=panel-' + id + ']').click()
+  }
+  const crop = async () => { await section('tools'); await page.getByText('Crop empty space', { exact: true }).click() }
+  await expect(save).toHaveAccessibleName('Save PNG · 16 × 16')
+  return { save, width, height, section, crop }
+}
+
+test('Crop empty space cuts without enlarging, and turning it off brings the whole picture back', async ({ page }) => {
+  const { save, width, section, crop } = await openCutout(page)
+  await section('tools')
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))) // Fit follows the panel
+  const zoom = await page.locator('.zoom .level').textContent()
+  await crop()
+  await expect(save).toHaveAccessibleName('Save PNG · 6 × 9')
+  await expect(page.locator('#crop-result')).toHaveText('16 × 16 → 6 × 9 px')
+  await expect(page.locator('.zoom .level')).toHaveText(zoom!) // the drawing stays as large as it was
+  await crop()
+  await expect(save).toHaveAccessibleName('Save PNG · 16 × 16')
+  await section('size')
+  await width.fill('32')
+  await width.press('Enter')
+  await expect(page.locator('#grid-state')).toHaveText('Exactly 2× the pixel grid')
+  await crop()
+  await expect(save).toHaveAccessibleName('Save PNG · 12 × 18')
+  await section('size')
+  await page.getByRole('button', { name: 'Match grid 6 × 9' }).click()
+  await expect(save).toHaveAccessibleName('Save PNG · 6 × 9')
+  await crop()
+  await expect(save).toHaveAccessibleName('Save PNG · 16 × 16')
+})
+
+test('the crop survives quick toggling, an unlinked size and a new grid', async ({ page }) => {
+  const { save, width, height, section, crop } = await openCutout(page)
+  await crop()
+  await expect(save).toHaveAccessibleName('Save PNG · 6 × 9')
+  // off and on again before the first conversion can finish: the finished crop and its size return together
+  await page.getByRole('switch', { name: 'Crop empty space' }).evaluate((el: HTMLInputElement) => { el.click(); el.click() })
+  await expect(save).toHaveAccessibleName('Save PNG · 6 × 9')
+  await section('size')
+  await expect(width).toHaveValue('6')
+  await expect(height).toHaveValue('9')
+  // a typed size stays exact when the grid changes under it
+  await width.fill('12')
+  await width.press('Enter')
+  await expect(save).toHaveAccessibleName('Save PNG · 12 × 18')
+  await page.locator('#grid-toggle').click()
+  await page.getByRole('spinbutton', { name: 'Across' }).fill('8')
+  await page.getByRole('spinbutton', { name: 'Across' }).press('Enter')
+  await expect(page.getByRole('button', { name: 'Go back to 16 × 16' })).toBeVisible()
+  await expect(save).toBeEnabled()
+  await expect(save).toHaveAccessibleName('Save PNG · 12 × 18')
+  // an unlinked size is cut as well
+  await page.getByRole('button', { name: 'Go back to 16 × 16' }).click()
+  await crop()
+  await section('size')
+  await page.getByRole('button', { name: 'Match grid 16 × 16' }).click()
+  await expect(save).toHaveAccessibleName('Save PNG · 16 × 16')
+  await section('size')
+  await page.locator('.sizing').getByRole('button', { name: 'Keep shape' }).first().click()
+  await crop()
+  await expect(save).toHaveAccessibleName('Save PNG · 6 × 9')
+})
+
+test('leaving the Size panel closes the grid editor', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('#save')).toBeEnabled()
+  const toggle = page.locator('#grid-toggle'), phone = !await toggle.isVisible()
+  if (phone) await page.locator('.mobile-tools button').first().click()
+  await toggle.click()
+  await expect(page.locator('.cuts')).toBeVisible()
+  await page.getByRole('button', { name: phone ? 'Done' : 'Hide settings', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'After', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.cuts')).toBeHidden()
+})
+
+test('adjusting the pixel grid shows its lines on the original and then returns to the result', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('#save')).toBeEnabled()
+  const toggle = page.locator('#grid-toggle'), view = (name: string) => page.getByRole('button', { name, exact: true })
+  if (!await toggle.isVisible()) await page.locator('.mobile-tools button').first().click()
+  await toggle.click()
+  await expect(view('Before')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.cuts')).toBeVisible()
+  await page.getByRole('button', { name: 'Across: one less' }).click()
+  await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 143 × 95')
+  await page.getByRole('button', { name: 'Go back to 144 × 96' }).click()
+  await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 144 × 96')
+  await toggle.click()
+  await expect(view('After')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.cuts')).toBeHidden()
+})
+
 test('direct styles bypass a manual grid without clearing it or changing the recommendation', async ({ page }) => {
   const { width } = await openRaster(page)
   if (!await page.locator('.styles').isVisible()) await page.getByRole('button', { name: 'Style', exact: true }).click()
   await page.locator('.styles input[value=original]').locator('..').click()
   expect(await savePng(page, 64, 64)).toContain('-bilinear-')
   if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click()
-  await page.getByRole('button', { name: 'Pixel grid: none found' }).click()
+  await page.locator('#grid-toggle').click()
   const across = page.getByRole('spinbutton', { name: 'Across' })
   const down = page.getByRole('spinbutton', { name: 'Down' })
   await across.fill('16')
@@ -362,6 +466,7 @@ test('direct styles bypass a manual grid without clearing it or changing the rec
   await page.getByRole('button', { name: 'Use recommended' }).click()
   await expect(best).toBeChecked()
   if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click()
+  if (!await across.isVisible()) await page.locator('#grid-toggle').click() // phones close the editor with its panel
   await expect(across).toHaveValue('16')
   await expect(down).toHaveValue('16')
 })
@@ -396,7 +501,7 @@ test('Clean exports a continuous antenna and respects an intentional source cut'
 
 test('dropping a manual grid keeps the selected colour limit on Bilinear', async ({ page }) => {
   const { save } = await openRaster(page)
-  await page.getByRole('button', { name: 'Pixel grid: none found' }).click()
+  await page.locator('#grid-toggle').click()
   await page.getByRole('spinbutton', { name: 'Across' }).fill('16')
   const down = page.getByRole('spinbutton', { name: 'Down' })
   await expect(down).toHaveValue('16')
@@ -412,7 +517,9 @@ test('dropping a manual grid keeps the selected colour limit on Bilinear', async
   await section('style')
   await page.locator('.styles input[value=original]').locator('..').click()
   await section('size')
-  await page.getByRole('button', { name: 'Stop using this grid' }).click()
+  const drop = page.getByRole('button', { name: 'Stop using this grid' })
+  if (!await drop.isVisible()) await page.locator('#grid-toggle').click()
+  await drop.click()
   await expect(page.getByRole('spinbutton', { name: 'Width' })).toHaveValue('64')
   await expect(page.locator('#save')).toHaveAccessibleName(/64\s*×\s*64/)
   await expect(page.locator('#panel-colours button[aria-pressed=true]')).toHaveText('4')

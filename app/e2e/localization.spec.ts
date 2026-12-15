@@ -123,7 +123,7 @@ test('all ten languages update the active workspace without resetting the previe
     await expect(slider).toHaveAccessibleName(words.splitPosition)
     await expect(slider).toHaveValue(position)
     await expect(page.locator('.zoom .level')).toHaveText(zoom!)
-    await expect(page.locator('#h-size')).toHaveText(words.outputSize)
+    await expect(page.locator('#h-size')).toHaveText(words.size)
     await expect(page.locator('#save .full')).toHaveText(words.savePng)
     expect(await canvas.evaluate((el, previous) => el === previous, original)).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -151,7 +151,7 @@ test('language changes translate existing validation and retain the draft', asyn
   await expect(page.locator('#size-h')).toHaveValue('32')
   await selectLanguage(page, 'en')
   await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 48 × 32')
-  await expect(page.locator('.size')).toContainText('Smaller than the pixel grid')
+  await expect(page.locator('#grid-state')).toContainText('Smaller than the pixel grid')
 })
 
 test('long translations fit on a small screen even when preferences cannot be stored', async ({ page }) => {

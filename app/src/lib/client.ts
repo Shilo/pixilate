@@ -1,4 +1,4 @@
-import type { Job, Reply } from './types.ts'
+import type { CropJob, Job, Reply } from './types.ts'
 import type { Options } from '$engine/core/types.ts'
 declare global { var __pixilatePosts: string[] | undefined }
 // Main-thread job control (spec §9): one long-lived worker that caches the decode; a newer job always wins.
@@ -42,7 +42,7 @@ export function createClient({ onReply, onFail }: { onReply: (reply: Reply) => v
     }
   }
 
-  function start(opts?: Options) {
+  function start(opts?: Options, crop?: CropJob) {
     if (!opts || busy) stop()
     busy = true
     t0 = performance.now()
@@ -52,7 +52,7 @@ export function createClient({ onReply, onFail }: { onReply: (reply: Reply) => v
         const copy = bytes!.slice(0)
         post({ type: 'open', jobId: ++latest, bytes: copy, mime, analyze: !opts }, [copy])
       }
-      if (opts) post({ type: 'convert', jobId: ++latest, opts })
+      if (opts) post({ type: 'convert', jobId: ++latest, opts, crop })
     } catch {
       // Worker construction and postMessage can also fail synchronously.
       fail()
@@ -65,8 +65,8 @@ export function createClient({ onReply, onFail }: { onReply: (reply: Reply) => v
       bytes = buf; mime = type
       start()
     },
-    convert(opts: Options) {
-      start(opts)
+    convert(opts: Options, crop?: CropJob) {
+      start(opts, crop)
     },
     /** Back to earlier bytes (a failed open restores the previous image); the next job re-decodes them. */
     restore(buf: ArrayBuffer, type: string) {

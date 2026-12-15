@@ -200,8 +200,8 @@ The app is live at <https://shilo.github.io/pixilate/>. Its measured state and k
 - [ ] [Human] **Real phones and tablets,** in portrait and landscape. Check that Save stays reachable, the keyboard does not cover the size fields, and Share works.
 - [ ] [Human] **Your own AI images** from GPT Image, Gemini, Grok and PixelLab. Note when Best is not the style you would pick.
 - [ ] [Human] **The casual flow.** Drop an image, then Save, with no other step. Check whether the detected size is right.
-- [ ] [Human] **Crop to subject** on transparent sprites. Check that the crop is tight and nothing is cut.
-- [ ] [Human] **Pixel grid override.** On an image where the detected size is wrong, open **Pixel grid** under Size and count the blocks across. Check that the size follows, then go back with **Go back to …**.
+- [ ] [Human] **Crop empty space** on transparent sprites. Check that the crop is tight, nothing is cut and the drawing keeps its size.
+- [ ] [Human] **Pixel grid override.** On an image where the detected size is wrong, choose **Adjust** under Size and match the lines to the squares. Check that the size follows, then go back with **Go back to …**.
 - [ ] [Human] **Small targets** (16–32 px). These are a known engine limit; record the failure modes.
 - [ ] [Human] **Dark and light** system themes.
 - [ ] [Human] **Screen-reader spot checks** (VoiceOver on iPhone, TalkBack or NVDA). Open an image, change the style and Save.

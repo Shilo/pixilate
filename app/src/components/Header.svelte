@@ -139,6 +139,10 @@
     {#each T.guide as [title, text] (title)}
       <section><h3>{title}</h3><p>{text}</p></section>
     {/each}
+    <section class="keys">
+      <h3>{t('keys')}</h3>
+      <table><tbody>{#each T.keyRows as [k, a] (k)}<tr><th scope="row"><kbd>{k}</kbd></th><td>{a}</td></tr>{/each}</tbody></table>
+    </section>
     <a class="linkish" href="https://github.com/Shilo/pixilate" target="_blank" rel="noreferrer">
       {t('source')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#external-link" /></svg>
     </a>
@@ -199,6 +203,10 @@
   .guide-body p { color: var(--gl-color-text-muted); line-height: 1.5; }
   .guide-body section { margin-bottom: 18px; }
   .guide-body a { min-height: 44px; gap: 6px; }
+  .keys table { border-collapse: collapse; font-size: .875rem; }
+  .keys th, .keys td { text-align: start; padding: 4px 12px 4px 0; vertical-align: top; }
+  .keys th { font-weight: 500; }
+  kbd { font-family: inherit; font-size: .8125rem; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--gl-border-medium); }
   @media (hover: hover) {
     .open:hover, .filename:hover, .samples button:hover { background: var(--hover); }
   }

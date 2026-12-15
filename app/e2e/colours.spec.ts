@@ -95,7 +95,7 @@ for (const [kind, width, height] of [
   await expect(page.locator('#save')).toBeEnabled({ timeout: 15000 })
   if (kind === 'soft') {
     await section('tools')
-    await page.getByText('Crop to subject', { exact: true }).click()
+    await page.getByText('Crop empty space', { exact: true }).click()
     await expect(page.locator('#save')).toBeEnabled()
     await page.getByText('Remove background', { exact: true }).click()
     await expect(page.locator('#save')).toBeEnabled()
@@ -118,11 +118,15 @@ for (const [kind, width, height] of [
     if (style === 'nearest' && kind === 'gradient') expect([img.width, img.height]).toEqual([32, 15])
     if (style === 'nearest') size = [img.width, img.height]
     if (style === 'original') {
-      // D78: the source resized to the same size and fit as Nearest, then limited; crop and background stay off.
+      // D78: the source resized to the same size and fit as Nearest, then limited; Crop empty space then cuts it.
+
       expect([img.width, img.height]).toEqual(size)
       const fit = kind === 'gradient' ? 'stretch' : 'contain'
-      const engine = originalStyle({ width, height, data }, { targetW: size[0], targetH: size[1], fit, colors: 4 }).image
-      expect(Buffer.from(img.data).equals(Buffer.from(engine.data))).toBe(true)
+      const [w, h] = kind === 'soft' ? [32, 32] : size, x0 = (w - size[0]) / 2, y0 = (h - size[1]) / 2
+      const engine = originalStyle({ width, height, data }, { targetW: w, targetH: h, fit, colors: 4 }).image
+      const cut = Buffer.concat(Array.from({ length: size[1] }, (_, y) => Buffer.from(engine.data.slice(4 * ((y + y0) * w + x0), 4 * ((y + y0) * w + x0 + size[0])))))
+      if (kind === 'soft') expect(size[0]).toBeLessThan(32)
+      expect(Buffer.from(img.data).equals(cut)).toBe(true)
       if (kind === 'one') expect(Buffer.from(img.data).equals(Buffer.from(data))).toBe(true)
       if (kind === 'soft') expect(img.data.every((v, i) => i % 4 !== 3 || v === 0 || v === 255)).toBe(true)
     }

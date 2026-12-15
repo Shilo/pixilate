@@ -142,8 +142,10 @@ test.each(['contain', 'cover', 'stretch'])('Original follows the size with %s an
     const r = await ask(handle, { type: 'convert', jobId: 2, opts: { ...toEngineOpts({ w, h, fit }, DEFAULT_TOOLS, true), colors: 8, trim: true } })
     const original = r.candidates.find(c => c.id === 'original')
     expect([original.width, original.height]).toEqual([w, h])
-    // The resize then takes the colour limit (D76/D77); trim and the other corrections stay off.
-    const engine = originalStyle({ width, height, data }, { targetW: w, targetH: h, fit, colors: 8 })
+    // It resizes the cropped picture (D112), then takes the colour limit (D76/D77); the other corrections stay off.
+    const [x0, y0, x1, y1] = original.report.trim.box, part = new Uint8ClampedArray((x1 - x0) * (y1 - y0) * 4)
+    for (let y = y0; y < y1; y++) part.set(data.subarray(4 * (y * width + x0), 4 * (y * width + x1)), 4 * (y - y0) * (x1 - x0))
+    const engine = originalStyle({ width: x1 - x0, height: y1 - y0, data: part }, { targetW: w, targetH: h, fit, colors: 8 })
     expect(original.hash).toBe(await canonicalHash(engine.image))
     expect(original.report.path).toBe('resize')
     expect(original.report.output.colors).toBeLessThanOrEqual(8)
@@ -153,6 +155,43 @@ test.each(['contain', 'cover', 'stretch'])('Original follows the size with %s an
     expect(plain.hash).toBe(await canonicalHash(originalStyle({ width, height, data }, { targetW: w, targetH: h, fit }).image))
     expect(plain.report.output.colors).toBe(null)
     expect(plain.report.recipe.alphaPolicy).toBe('Preserve')
+  }
+})
+
+// A 16 x 16 pixel-art picture whose drawing covers 6 x 9 squares.
+test('Crop empty space cuts the picture and leaves every pixel of the drawing as it was', async () => {
+  const n = 16, k = 12, width = n * k, height = n * k, data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const cx = Math.floor(x / k), cy = Math.floor(y / k)
+    if (cx >= 4 && cx < 10 && cy >= 3 && cy < 12) data.set([(cx * 41 + cy * 13) % 256, (cx * 17 + cy * 59) % 256, cx * cy % 256, 255], 4 * (y * width + x))
+  }
+  const handle = createJobs()
+  await ask(handle, { type: 'open', jobId: 1, bytes: encodePng({ width, height, data }).slice().buffer, mime: 'image/png', analyze: true })
+  const size = (w, h) => toEngineOpts({ w, h }), grid = { cols: n, rows: n }
+  // 1x and 2x the pixel grid, and a size off the grid: always the same pixels as the whole picture's
+  for (const scale of [1, 2, 1.5]) {
+    const side = n * scale, W = 6 * scale, H = 9 * scale, left = 4 * scale, top = Math.floor(3 * scale)
+    const whole = await ask(handle, { type: 'convert', jobId: 2, opts: size(side, side) })
+    const cut = await ask(handle, { type: 'convert', jobId: 3, opts: { ...size(side, side), trim: { basis: 'cells' } }, crop: { grid } })
+    expect(whole.size).toBeUndefined()
+    const [x0, y0, x1, y1] = cut.cut, w = x1 - x0, h = y1 - y0
+    expect(cut.size).toEqual([w, h])
+    if (scale !== 1.5) expect([x0, y0, w, h]).toEqual([left, top, W, H])
+    else for (const [a, b] of [[w, W], [h, H]]) expect(Math.abs(a - b)).toBeLessThanOrEqual(1)
+    for (const id of ['grid', 'clean', 'smooth', 'nearest', 'original']) {
+      const a = whole.candidates.find(c => c.id === id), b = cut.candidates.find(c => c.id === id)
+      if (!a) continue // Clean can be the same picture as Faithful
+      expect([b.width, b.height]).toEqual([w, h])
+      for (let y = 0; y < h; y++) {
+        const from = 4 * ((y + y0) * side + x0)
+        expect(Buffer.from(b.rgba.subarray(4 * y * w, 4 * (y + 1) * w)).equals(Buffer.from(a.rgba.subarray(from, from + 4 * w))), `${id} ${scale}x row ${y}`).toBe(true)
+      }
+    }
+    for (const c of cut.candidates) {
+      expect(c.report.trim.cells, c.id).toEqual([6, 9])
+      if (scale !== 1.5) expect(c.report.trim.box, c.id).toEqual([48, 36, 120, 144])
+      expect(c.report.output).toMatchObject({ width: w, height: h })
+    }
   }
 })
 
