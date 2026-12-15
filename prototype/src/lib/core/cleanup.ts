@@ -287,12 +287,13 @@ export function calmStrays(indexed: Indexed, cells: { lab: Float32Array; pure?: 
  *    spot or close to its surroundings), or ΔE < 0.08 with all 8 neighbours one colour (a near-shade dot
  *    in a flat field); full cells and contrasting cells in busy texture are drawn details. A cell on the
  *    silhouette (fewer than 8 opaque neighbours) goes when it is mixed and half of its opaque neighbours
- *    hold the mode or ΔE < ORPHAN_NEAR, or when ΔE < 0.08 (the first form for near shades).
+ *    hold the mode or ΔE < ORPHAN_NEAR, or when ΔE < 0.08 (the first form for near shades). It takes the nearest
+ *    colour two neighbours share, not the mode: the mode is often the fill and would open the outline (D126).
  *    Never inside a 3x3 checker dither. Then lone
  *    4-connected pixels of a color used ≤ 2 times with dominance < 0.5.
  * 2. alpha pinholes enclosed by one index unless confirmed by the native grid; opaque islands with dominance < 0.6.
  * No pass changes a dither cell or a pure cell (`cells.pure`: every inset pixel identical).
- * 3. pixel-perfect: L-corner middle pixel on a 1 px stroke -> mode of its non-stroke neighbors,
+ * 3. pixel-perfect, not with `lattice` (a corner on a recovered grid was drawn, D126): L-corner middle pixel on a 1 px stroke -> mode of its non-stroke neighbors,
  *    except true right angles (both arms continue) and stroke ends (an arm with no onward pixel);
  *    of 8-adjacent candidates only the lowest raster.
  */
@@ -338,6 +339,18 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
     }
     return best
   }
+  // D126: on the silhouette the most common neighbour is often the fill, so a lone outline shade takes the nearest
+  // colour that at least two neighbours share; the outline stays closed.
+  const rim = (v: number, m: number) => {
+    let best = -1, cost = Infinity
+    for (let i = 0; i < m; i++) {
+      let count = 0
+      for (let j = 0; j < m; j++) if (vals[i] === vals[j]) count++
+      const d = d2(P, v * 3, P, vals[i] * 3)
+      if (count > 1 && d < cost) { best = vals[i]; cost = d }
+    }
+    return best < 0 ? mode(vals, m) : best
+  }
   // 1a. orphans
   let old = indexed.index, cur = Int16Array.from(old)
   for (let y = 0; y < h; y++) {
@@ -364,8 +377,8 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
         // m < 8: a silhouette cell. Its neighbours cannot reach ORPHAN_AGREE and it is not inside a texture:
         // a mixed cell follows half of its neighbours, and a near shade goes as it did before D91.
         if (m < 8 ? (mixed && (agree * 2 >= m || de2 < ORPHAN_NEAR * ORPHAN_NEAR)) || near
-          : (mixed && (agree >= ORPHAN_AGREE || de2 < ORPHAN_NEAR * ORPHAN_NEAR)) || (agree === 8 && near)) cur[p] = md
-      } else if (dom[p] < 0.6 || d2(P, v * 3, P, md * 3) < 0.08 * 0.08) cur[p] = md
+          : (mixed && (agree >= ORPHAN_AGREE || de2 < ORPHAN_NEAR * ORPHAN_NEAR)) || (agree === 8 && near)) cur[p] = m < 8 ? rim(v, m) : md
+      } else if (dom[p] < 0.6 || d2(P, v * 3, P, md * 3) < 0.08 * 0.08) cur[p] = m < 8 ? rim(v, m) : md
     }
   }
   changed.orphan = diff(old, cur)
@@ -383,7 +396,7 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
       if ((x > 0 && old[p - 1] === v) || (x < w - 1 && old[p + 1] === v) || (y > 0 && old[p - w] === v) || (y < h - 1 && old[p + w] === v)) continue
       const m = opaqueOnly(neigh(old, x, y))
       if (m === 8 && accent(old, x, y, v)) continue
-      if (m) cur[p] = mode(vals, m)
+      if (m) cur[p] = m < 8 ? rim(v, m) : mode(vals, m)
     }
   }
   changed.rareLone = diff(old, cur)
@@ -402,7 +415,7 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
     }
   }
   // 3. pixel-perfect L-corners
-  if (pixelPerfect) {
+  if (pixelPerfect && !lattice) {
     old = cur; cur = Int16Array.from(old)
     const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < w && y < h ? old[y * w + x] : -2)
     // thin: no 2x2 window containing (x, y) is all one index

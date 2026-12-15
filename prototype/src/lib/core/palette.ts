@@ -15,6 +15,7 @@ const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10
 // D116 area split (see splitAreas)
 // D125 shades: the same cuts without the border step, on pictures that already earned more than K_MAX colours
 const SHADE_MIN = 60, SHADE_TAU = 0.025, SHADE_KAPPA = 0.6
+const WHITE_MIN = 246, WHITE_TINT = 0.015, WHITE_CELLS = 3 // D127
 const AREA_MAX = 256, AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_DARK = 0.25, AREA_KAPPA = 0.5, AREA_STEP = 0.5, AREA_NEAR = 2, AREA_SETTLE = 8
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
 const BINS = 32, S1 = BINS + 1, LO = [0, -0.25, -0.33], HI = [1, 0.28, 0.21]
@@ -221,8 +222,21 @@ export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = f
   for (let q = 0; q < k; q++) if (alive[q]) slot[q] = K++
   for (let i = 0; i < nu; i++) uCluster[i] = slot[root(assign[i])]
   // D116: give back separately drawn areas that merging joined, where the picture has room for more colours
-  const splitK = splitAreas(cells, cellU, uCluster, Ulist, wt, K, Math.min(colors === 'auto' ? AREA_MAX : K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
+  let splitK = splitAreas(cells, cellU, uCluster, Ulist, wt, K, Math.min(colors === 'auto' ? AREA_MAX : K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
   K = splitK ?? K
+  // D127: white highlights joined to a tinted light (cream fur, pink icing) get an entry of their own
+  if (colors === 'auto' && K < AREA_MAX) {
+    const white = (key: number) => Math.min(key >> 16, (key >> 8) & 255, key & 255) >= WHITE_MIN
+    const L = new Float64Array(K), N = new Float64Array(K), Q = new Float64Array(K * 3)
+    let lost = 0
+    for (let i = 0; i < nu; i++) { const q = uCluster[i]; N[q] += wt[i]; L[q] += white(klist[i]) ? wt[i] : 0; for (let a = 0; a < 3; a++) Q[q * 3 + a] += wt[i] * Ulist[i * 3 + a] }
+    const tinted = (q: number) => Math.hypot(Q[q * 3 + 1], Q[q * 3 + 2]) >= WHITE_TINT * N[q]
+    for (let q = 0; q < K; q++) if (tinted(q)) lost += L[q]
+    if (lost >= WHITE_CELLS) {
+      for (let i = 0; i < nu; i++) if (white(klist[i]) && tinted(uCluster[i])) uCluster[i] = K
+      splitK = ++K
+    }
+  }
   // entry = medoid (member nearest the cluster's centroid)
   const M = new Float64Array(K * 3), W = new Float64Array(K), bestD = new Float64Array(K).fill(Infinity), med = new Int32Array(K)
   if (splitK === null) {
