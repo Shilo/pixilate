@@ -155,7 +155,7 @@ function morph(src: Float64Array, w: number, h: number, r: number, isMax: boolea
  * exceeds RIDGE_T and it is the strict maximum across the line along x or y (ties to the lower
  * index), so a line straddling two cells claims exactly one of them.
  */
-function ridges(lab: Float64Array, A: Float64Array, targetW: number, targetH: number) {
+export function ridges(lab: Float64Array, A: Float64Array, targetW: number, targetH: number) {
   const sw = targetW * 4, sh = targetH * 4, ns = sw * sh, Ld = new Float64Array(ns), Lb = new Float64Array(ns)
   for (let q = 0; q < ns; q++) { const op = A[q] >= 0.5; Ld[q] = op ? lab[q * 3] : 1; Lb[q] = op ? lab[q * 3] : 0 }
   const close = morph(morph(Ld, sw, sh, RIDGE_R, true), sw, sh, RIDGE_R, false)
@@ -320,13 +320,19 @@ export function areaCells(img: Image, sw: number, sh: number) {
   return { w: sw, h: sh, lab: Float32Array.from(lab), alpha: Uint8Array.from(A, (a) => (a >= 0.5 ? 255 : 0)), dominance: new Float32Array(sw * sh).fill(1) }
 }
 
+/** The linear-light area downsample to 4 x target that Smooth and Adaptive choose their colours from. */
+export const workingImage = (img: Image, targetW: number, targetH: number) =>
+  areaResample(linearPremul(img), img.width, img.height, targetW * 4, targetH * 4)
+
+export const resampleToTarget = (img: Image, targetW: number, targetH: number, cutout = false) =>
+  smoothCells(workingImage(img, targetW, targetH), img, targetW, targetH, cutout)
+
 /**
- * resampleToTarget(img, targetW, targetH) -> Cells: linear-light area downsample to S = 4 x target,
+ * smoothCells(workingImage, img, targetW, targetH) -> Cells: linear-light area downsample to S = 4 x target,
  * SAT Kuwahara (r = 2), then the Step 5b selection (with thin-feature ridges).
  * When the source resolves the working grid on both axes, recover paired interior dots.
  */
-export function resampleToTarget(img: Image, targetW: number, targetH: number, cutout = false) {
-  const { lab, A } = areaResample(linearPremul(img), img.width, img.height, targetW * 4, targetH * 4)
+export function smoothCells({ lab, A }: ReturnType<typeof workingImage>, img: Image, targetW: number, targetH: number, cutout = false) {
   const cells = select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab)
 
   // select guarantees at least eight covered samples in every visible cell.

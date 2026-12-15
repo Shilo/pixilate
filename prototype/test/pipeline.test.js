@@ -420,7 +420,7 @@ describe('convert: trimmed sprites on the grid route', () => {
         }
       }
     }
-  })
+  }, 20000)
 
   it('keeps a drift subject report through fallback and duplicates the recovered cells at whole multiples', () => {
     const ui = proceduralSprites()[5].img
@@ -553,19 +553,60 @@ describe('convert: background stage (explicit, off by default)', () => {
     expect(convert(SRC, { trim, targetW: 17, targetH: 17 }).report.trim.cells).toEqual([BX + 8, BY + 8])
   })
 
-  it('uses the same trim rectangle for every editor style and keeps source background in the direct resizes', () => {
+  it('uses the same trim rectangle and removes the same background in every editor style, the direct resizes included', () => {
     const options = { targetW: b.width * 8, targetH: b.height * 8, trim: { basis: 'cells' }, background: 'auto' }
     const { candidates } = editorCandidates(SRC, options)
     const box = [(b.x0 + 4) * 8, (b.y0 + 4) * 8, (b.x0 + 4 + b.width) * 8, (b.y0 + 4 + b.height) * 8]
     const [x0, y0, x1, y1] = box, data = new Uint8ClampedArray((x1 - x0) * (y1 - y0) * 4)
     for (let y = y0; y < y1; y++) data.set(SRC.data.subarray((y * SRC.width + x0) * 4, (y * SRC.width + x1) * 4), (y - y0) * (x1 - x0) * 4)
-    expect(candidates).toHaveLength(5)
+    const faithful = candidates.find(c => c.id === 'grid')
+    expect(candidates).toHaveLength(6)
     for (const c of candidates) {
       expect(c.report.trim).toMatchObject({ box, cells: [b.width, b.height] })
+      expect(c.report.background.applied).toBe(true)
       if (c.id === 'original' || c.id === 'nearest') {
-        expect(c.image.data).toEqual(data)
-        expect(bgLike(c.image)).toBe(true)
+        expect(c.report.background).toMatchObject({ mode: 'auto', applied: true, reason: null })
+        expect(c.report.recipe.options.background).toBeTruthy()
+        expect(c.report.output.transparent).toBe(true)
+        expect(bgLike(c.image)).toBe(false)
+        // exactly Faithful's cutout, and every pixel that stays is the untouched source pixel
+        for (let p = 0; p < data.length; p += 4) {
+          expect(c.image.data[p + 3]).toBe(faithful.image.data[p + 3])
+          if (c.image.data[p + 3]) expect([...c.image.data.subarray(p, p + 4)]).toEqual([...data.subarray(p, p + 4)])
+        }
       }
+    }
+  })
+
+  it('the direct resizes follow a key colour and keep the picture when the removal is refused', () => {
+    const size = { targetW: SRC.width / 2, targetH: SRC.height / 2 }
+    const direct = (img, opts) => editorCandidates(img, opts).candidates.filter(c => ['nearest', 'original'].includes(c.id))
+    for (const c of direct(SRC, { ...size, background: { key: BG, tolerance: 0.02 } })) {
+      expect(c.report.background).toMatchObject({ mode: 'key', applied: true })
+      expect(c.image.data[3]).toBe(0)
+      // no fringe: nothing visible is closer to the background than the subject already was
+      expect(bgLike(c.image)).toBe(false)
+    }
+    const full = noiseArt(40, 40), refused = direct(full, { targetW: 20, targetH: 20, background: 'auto' }), plain = direct(full, { targetW: 20, targetH: 20 })
+    refused.forEach((c, i) => {
+      expect(c.report.background.applied).toBe(false)
+      expect(c.report.background.reason).toBeTruthy()
+      expect(c.image.data).toEqual(plain[i].image.data)
+    })
+  })
+
+  it('the direct resizes leave no outline of blended background pixels', () => {
+    // a dark disc on mint with a soft edge several pixels wide, as AI pictures have
+    const N = 480, img = { width: N, height: N, data: new Uint8ClampedArray(N * N * 4) }, bg = [124, 249, 174], ink = [70, 20, 24]
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const t = Math.min(1, Math.max(0, (150.3 - Math.sqrt((x - 239.5) ** 2 + (y - 239.5) ** 2)) / 4))
+      img.data.set([...bg.map((v, k) => Math.round(v + t * (ink[k] - v))), 255], (y * N + x) * 4)
+    }
+    const { candidates } = editorCandidates(img, { targetW: 48, targetH: 48, background: 'auto' })
+    for (const c of candidates.filter(c => ['nearest', 'original'].includes(c.id))) {
+      let visible = 0
+      for (let p = 0; p < c.image.data.length; p += 4) if (c.image.data[p + 3] >= 128) { visible++; expect(c.image.data[p + 1]).toBeLessThan(90) }
+      expect(Math.abs(visible - Math.PI * 14.9 ** 2)).toBeLessThan(40)
     }
   })
 

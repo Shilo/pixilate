@@ -128,7 +128,7 @@ describe('direct styles with a colour limit', () => {
     const img = degrade(blob, PRESETS['gpt-image-like'], 7).img
     const { candidates } = editorCandidates(img, { targetW: 16, targetH: 16, background: 'auto', trim: { basis: 'cells' }, colors: 8 })
     for (const c of candidates) expect(census(c.image).colors).toBeLessThanOrEqual(8)
-    // Original ignores background removal and trim but follows the size (D78).
+    // Original follows background removal, trim and the size (D78, D114).
     const original = candidates.find((c) => c.id === 'original')
     expect([original.image.width, original.image.height]).toEqual([16, 16])
   })

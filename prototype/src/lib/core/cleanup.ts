@@ -206,7 +206,7 @@ export function analyzeBackground(img: Image): { bg: Float32Array | null; checke
 }
 
 /** Cells in a strict 3x3 two-color checker (both colors opaque). */
-function ditherMask(index: Int16Array, w: number, h: number) {
+export function ditherMask(index: Int16Array, w: number, h: number) {
   const prot = new Uint8Array(w * h)
   for (let y = 0; y + 3 <= h; y++) {
     for (let x = 0; x + 3 <= w; x++) {
@@ -652,3 +652,31 @@ export function removeBackground(cells: Cells, bg: Float32Array | null, { mode =
   }
   return { ...out, removed: gone, background: { applied: true, reason: null, removed, specks, haloChanged } }
 }
+
+/**
+ * D114: the source cells beside a removed background that are a blend of it and the subject (a soft or antialiased
+ * edge), peeled for up to `rounds` cells. A cell goes when it lies between a background colour and its neighbour on the
+ * far side, and differs from both. An outline in its own colour does not, so it stays. Marks them in `gone`.
+ */
+export function peelBlends(cells: Cells, gone: Uint8Array, bg: Float32Array, field: Float32Array | null, rounds: number) {
+  const { w, h, alpha } = cells, T = toe(cells.lab), B = field ? toe(field) : toe(bg), nb = field ? 1 : bg.length / 3
+  for (let r = 0; r < rounds; r++) {
+    const peel: number[] = []
+    for (let p = 0; p < gone.length; p++) {
+      if (gone[p] || !alpha[p]) continue
+      const x = p % w, y = (p - x) / w
+      const sides = [x > 0 && x < w - 1 && [p - 1, p + 1], x > 0 && x < w - 1 && [p + 1, p - 1], y > 0 && y < h - 1 && [p - w, p + w], y > 0 && y < h - 1 && [p + w, p - w]]
+      for (const side of sides) {
+        if (!side || !gone[side[0]] || gone[side[1]] || !alpha[side[1]]) continue
+        const q = side[1]
+        if (d2(T, p * 3, T, q * 3) < BLEND_DE * BLEND_DE) continue
+        let mix = false
+        for (let b = 0; b < nb; b++) if (segD2(T, p * 3, B, field ? p * 3 : b * 3, T, q * 3) < BLEND_DE * BLEND_DE) mix = true
+        if (mix) { peel.push(p); break }
+      }
+    }
+    if (!peel.length) return
+    for (const p of peel) gone[p] = 1
+  }
+}
+const BLEND_DE = 0.04
