@@ -179,13 +179,17 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   // The direct and raster resizes use the same picture fit when a whole multiple enables drift recovery.
   let fitGrid = grid.base && o.targetW && o.targetH && !o.trim &&
     cellScale(grid.x.count, grid.y.count, o.targetW, o.targetH) > 1 ? grid.base : grid
-  if (!o.manualPeriod && o.targetW && o.targetH && !o.trim && !o.background && !mask) {
-    const shared = fitGrid === grid
-    fitGrid = alignRequestedGrid(img, fitGrid, o.targetW, o.targetH) ?? fitGrid
-    if (shared) grid = fitGrid
-    // D120: at the size the second opinion suggests, sample its lattice instead of reducing without one.
-    const own = secondOpinion(img, grid, { mask, edges })
-    if (own.x !== grid.x && own.x.count === o.targetW && own.y.count === o.targetH) grid = fitGrid = own
+  if (!o.manualPeriod && o.targetW && o.targetH && !o.trim) {
+    if (!o.background && !mask) {
+      const shared = fitGrid === grid
+      fitGrid = alignRequestedGrid(img, fitGrid, o.targetW, o.targetH) ?? fitGrid
+      if (shared) grid = fitGrid
+    }
+    // D120, D123: at the size the second opinion suggests (analyze() offers it), or a whole multiple of it, sample its
+    // lattice instead of reducing without one. A lattice aligned at a multiple is evidence for that finer count.
+    const own = secondOpinion(img, grid, { mask, edges, targetW: o.targetW, targetH: o.targetH })
+    const scale = own.x !== grid.x ? cellScale(own.x.count, own.y.count, o.targetW, o.targetH) : 0
+    if (scale === 1 || (scale > 1 && grid.profile !== 'aligned')) grid = fitGrid = own
   }
   lap('grid')
   return { img, gen, wm, bg, mask, grid, fitGrid, ramp, timingsMs, edges, readGrid, memo: new Map<unknown, unknown>() }

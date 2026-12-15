@@ -84,6 +84,37 @@ Dense low-amplitude grain triggers a different edge profile. Along-boundary step
 
 One of two changed JPEG cases is 0.0001 worse.
 
+### Review of D118 and D120 (D123)
+
+**OBSERVED, procedural.** An independent review added pictures that are not pixel art: six plain shapes or a smooth scene, each clean or with grain, at 128 to 512 pixels, 300 seeds. Seeds 1–150 were used to choose the rule.
+
+| 7,200 pictures without a grid | Before D118 | D118 | D123 |
+| --- | ---: | ---: | ---: |
+| Any grid claimed | 134 | 260 | 152 |
+| From the strip check, seeds 1–150 | 0 | 71 | 2 |
+| From the strip check, seeds 151–300 | 0 | 54 | 15 |
+
+A further 110 textures, halftones, text, interface, brick, fabric and photo-like pictures gave the same class and size before D118 and after D123.
+
+| Exact suggested sizes, of 252 | Before D118 | D118 | D123 |
+| --- | ---: | ---: | ---: |
+| Seeds 1–3 | 171 | 215 | 211 |
+| Seeds 101–103 | 168 | 222 | 218 |
+| Seeds 701–703 | 174 | 222 | 217 |
+
+The 13 lost sizes are 12 non-square upscales and one combined-damage case, all on sprites with few lines. No size found before D118 was lost. At the known size, two noisy conversions are worse, by 0.0002 and 0.0012, because they now use the suggested lattice instead of the raster route.
+
+Conversions that changed, seeds 1–3 and 101–102, Faithful, color error plus share of wrong transparency:
+
+| Request | Changed | Better | Worse | Before | After | Largest loss |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Twice the size | 47 | 37 | 10 | 0.0314 | 0.0043 | 0.0040 |
+| Three times the size | 47 | 41 | 6 | 0.0333 | 0.0013 | 0.0032 |
+| Remove background | 47 | 44 | 3 | 0.3042 | 0.2727 | 0.6404 |
+| Remove background, twice the size | 47 | 37 | 10 | 0.3414 | 0.2764 | 0.0128 |
+
+The largest loss is a noisy sprite where Faithful now refuses to remove the background because the subject touches the border, as it already did with a grid set by hand.
+
 ### Reference-exact cases missed at the start of Round 2
 
 The table includes every reference-exact case that the integration revision missed. Numbers under **Before** and **After** are Pixilate’s suggestions. **Strip evidence** records the leading strip count when it differs from a remaining miss. A below-gate or competing peak shows where this detector stopped. The remaining misses show where the current detectors leave usable evidence unconfirmed.
