@@ -597,3 +597,26 @@ test('Details copies every color as lines of text, also past the shown swatches'
   await expect(swatches).toHaveCount(65)
   await expect(swatches.last()).toHaveText(`+${many.length - 64}`)
 })
+
+test('Double keeps the style that says it shows finer detail, until the size changes again', async ({ page }) => {
+  // 10 px blocks with noise, some with a 5 px mark. At twice the size another style is recommended.
+  const n = 240, data = new Uint8ClampedArray(n * n * 4)
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = Math.floor(x / 10), v = Math.floor(y / 10), tone = ((u * 7 + v * 5 + (u >> 2) * 3) % 4) * 50 + 40, noise = Math.floor((x * 31 + y * 17) % 23 * 12 / 23)
+    const mark = (v === 0 && u < 4) || (u % 3 === 1 && v % 2 === 1 && x % 10 < 5 && y % 10 < 5)
+    data.set(mark ? [255 - noise, 240 - noise, 80 - noise, 255] : [tone + noise, tone + noise, tone + 30 + noise, 255], 4 * (y * n + x))
+  }
+  await ready(page)
+  await page.locator('input[type=file]').setInputFiles({ name: 'marks.png', mimeType: 'image/png', buffer: Buffer.from(encodePng({ width: n, height: n, data })) })
+  const save = page.locator('#save'), art = page.getByRole('img', { name: /^Pixel art/ }), presets = page.locator('.presets')
+  await expect(save).toHaveAccessibleName('Save PNG · 24 × 24')
+  await expect(art).toHaveAccessibleName(/Faithful/)
+  await showSize(page)
+  await button(page, 'Size Presets').click()
+  await presets.getByRole('button', { name: 'Double' }).click()
+  await expect(save).toHaveAccessibleName('Save PNG · 48 × 48')
+  await expect(art).toHaveAccessibleName(/Faithful/)
+  await presets.getByRole('button', { name: '64 × 64' }).click()
+  await expect(save).toHaveAccessibleName('Save PNG · 64 × 64')
+  await expect(art).toHaveAccessibleName(/Smooth/)
+})

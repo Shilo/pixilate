@@ -38,6 +38,14 @@ describe('every engine string maps to copy', () => {
     const r = (evidence) => C.reason({ rule: 'grid', evidence }, 'grid')
     expect(new Set([r('reduction 2x'), r('Clean identical to grid'), r('smooth-upscale lattice (d2)'), r('Clean declined')]).size).toBe(4)
   })
+  test('only Double on a result with finer detail shows that detail', () => {
+    const c = { width: 24, height: 20, report: { warnings: ['finer detail at twice the size'] } }
+    expect(C.showsDetail(c, 48, 40)).toBe(true)
+    expect(C.showsDetail(c, 48, 41)).toBe(false)
+    expect(C.showsDetail(c, 12, 10)).toBe(false)
+    expect(C.showsDetail({ ...c, report: { warnings: [] } }, 48, 40)).toBe(false)
+    expect(C.showsDetail(null, 48, 40)).toBe(false)
+  })
   test('the Warnings line leaves facts about the file to Details', () => {
     const file = ['non-strict browser decode: x', 'colour metadata ignored: x', 'EXIF orientation 9 is invalid']
     expect(C.styleWarnings([...file, 'cover crop: kept x'])).toEqual([en.warnCrop])

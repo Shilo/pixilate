@@ -224,7 +224,7 @@
   },
   "warnStretch": "Gambar diregangkan agar pas sehingga bentuknya berubah.",
   "warnCrop": "Tepi gambar dipangkas agar gambar mengisi seluruh area.",
-  "warnDetail": "Beberapa detail lebih kecil dari satu kotak. “Dua kali” menampilkannya.",
+  "warnDetail": "Beberapa detail lebih kecil dari satu kotak. “Dua kali” di bagian Ukuran menampilkannya.",
   "warnBigger": "Lebih besar dari kisi piksel, jadi setiap kotak menjadi beberapa piksel.",
   "warnSmaller": "Lebih kecil dari kisi piksel, jadi sebagian detail menyatu.",
   "warnRatio": "Bukan kelipatan bulat kisi piksel, jadi sebagian piksel hanya perkiraan.",

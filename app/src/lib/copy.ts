@@ -80,10 +80,11 @@ export function cleanLine(report: Report | null) {
 }
 
 // First match wins. Only Details includes unrecognised technical warnings.
+const DETAIL = 'finer detail at twice the size'
 const WARN = [
   ['aspect distortion', 'warnStretch'],
   ['cover crop: kept', 'warnCrop'],
-  ['finer detail at twice the size', 'warnDetail'],
+  [DETAIL, 'warnDetail'],
   ['target exceeds native resolution', 'warnBigger'],
   ['detail reduced', 'warnSmaller'],
   ['non-integer ratio', 'warnRatio'],
@@ -107,6 +108,9 @@ export function warningSentence(w: string) {
   const key = WARN.find(([p]) => w.startsWith(p))?.[1]
   return key ? t(key) : w
 }
+/** Whether this size is the Double that a result's own note offers for its finer detail. */
+export const showsDetail = (c: { width: number; height: number; report: Pick<Report, 'warnings'> } | null, w: number | null, h: number | null) =>
+  !!c && w === 2 * c.width && h === 2 * c.height && c.report.warnings.some((note) => note.startsWith(DETAIL))
 // Facts about the file that nobody can act on. Only Details lists them.
 const ABOUT_FILE = ['colour metadata ignored', 'EXIF orientation', 'non-strict browser decode']
 export const styleWarnings = (warnings: string[] = []) => warningSentences(warnings.filter((w) => !ABOUT_FILE.some((p) => w.startsWith(p))))
