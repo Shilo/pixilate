@@ -38,6 +38,11 @@ describe('every engine string maps to copy', () => {
     const r = (evidence) => C.reason({ rule: 'grid', evidence }, 'grid')
     expect(new Set([r('reduction 2x'), r('Clean identical to grid'), r('smooth-upscale lattice (d2)'), r('Clean declined')]).size).toBe(4)
   })
+  test('the Warnings line leaves facts about the file to Details', () => {
+    const file = ['non-strict browser decode: x', 'colour metadata ignored: x', 'EXIF orientation 9 is invalid']
+    expect(C.styleWarnings([...file, 'cover crop: kept x'])).toEqual([en.warnCrop])
+    expect(C.warningSentences(file)).toEqual([en.warnCompat, en.warnMetadata, en.warnRotation])
+  })
   test('only the bare "approximate" warning is hidden; non-integer ratio shows', () => {
     expect(C.warningSentence('approximate')).toBeNull()
     expect(C.warningSentences(['approximate', 'non-integer ratio, approximate', 'non-strict browser decode', 'non-strict browser decode'])).toEqual([en.warnRatio, en.warnCompat])

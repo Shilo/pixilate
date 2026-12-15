@@ -16,15 +16,15 @@
   import Details from './components/Details.svelte'
   import GridOverride from './components/GridOverride.svelte'
   import { createClient } from './lib/client.ts'
-  import { canDrop, fetchDiscordImage, transferredImage } from './lib/transfer.ts'
+  import { canDrop, canPaste, clipboardImage, fetchDiscordImage, transferredImage } from './lib/transfer.ts'
   import icons from './lib/icons.svg?no-inline'
   import {
-    decimal, dims, styleLabel, warningSentences, errorCopy, fileError, derivation,
-    readyStatus, bgLine, savedToast, copiedToast, coloursUsed, toolsButton, sizeName, zoomTip, artLabel, topDims, STYLE_ORDER,
+    decimal, dims, styleLabel, styleWarnings as warningsOf, errorCopy, fileError, derivation,
+    readyStatus, bgLine, savedToast, copiedToast, copiedColours, coloursUsed, toolsButton, sizeName, zoomTip, artLabel, topDims, STYLE_ORDER,
   } from './lib/copy.ts'
   import {
     DEFAULT_TOOLS, startSize, isValid, showsFit, toEngineOpts, baseName, fileName, recipe,
-    clampScale, recoverJob, detectedGrid, gridState, manualPeriodOf, sizeForGrid, sizeAfterReset, uncropSize,
+    clampScale, recoverJob, detectedGrid, gridState, otherGrids, periodFor, sizeForGrid, sizeAfterReset, uncropSize,
   } from './lib/opts.ts'
   import { countColours, paletteSwatches, zoomLimit } from './lib/geometry.ts'
   import { gridTimes } from './lib/crop.ts'
@@ -33,6 +33,7 @@
   const sideLayout = new MediaQuery('(min-width: 860px) and (min-height: 560px), (min-width: 560px) and (max-height: 559px) and (min-aspect-ratio: 3/2)')
   const touchPointer = new MediaQuery('(pointer: coarse)')
   const stillness = new MediaQuery('(prefers-reduced-motion: reduce)')
+  const paste = canPaste() ? pasteImage : null
   const canCopy = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write
   const shareFiles = !!navigator.canShare?.({ files: [new File([new Uint8Array(1)], 'x.png', { type: 'image/png' })] })
   const blankSize = (lock = true): Size => ({ w: null, h: null, lock, fit: 'contain', source: null, chip: null, derived: null })
@@ -131,6 +132,9 @@
   const basis = $derived((!part && (gridReport ?? report)?.fit?.basis) || shape)
   const fitShown = $derived.by(() => {
     if (!isValid(size)) return false
+    // At the size of a measured grid every style fills the frame, even if its squares are not quite square.
+    const { w, h } = size.whole ?? size
+    if (info && info.grid.class !== 'exact' && wholeGrid && (size.whole || !part) && w === wholeGrid.cols && h === wholeGrid.rows) return false
     if (!size.whole) return showsFit(size, basis[0]!, basis[1]!) || showsFit(size, shape[0], shape[1])
     const whole = { ...size, w: size.whole.w, h: size.whole.h }
     return !!info && (showsFit(whole, info.width, info.height) || (!!wholeGrid && showsFit(whole, wholeGrid.cols, wholeGrid.rows)))
@@ -139,8 +143,8 @@
   const caption = $derived((status === 'failed' || dirty) && cand ? t('previous') : null)
   const saveWhy = $derived(ready ? null : dirty ? t('fixDraft') : status === 'failed' ? t('failedSave') : status === 'needs' ? t('chooseFirst') : t('wait'))
   const errInfo = $derived(error ? errorCopy(error.code) : null)
-  // panel warning line: the "Also fits" hint only when such a chip exists; the colour-metadata note lives in Details
-  const styleWarnings = $derived(result?.candidates.map((c) => ({ id: c.id, list: warningSentences(c.report.warnings) })) ?? [])
+  // Only what the style did to the picture. Notes about the file itself live in Details.
+  const styleWarnings = $derived(result?.candidates.map((c) => ({ id: c.id, list: warningsOf(c.report.warnings) })) ?? [])
   const warningCount = $derived(styleWarnings.find((w) => w.id === shown)?.list.length ?? 0)
   const colours = $derived(report ? report.output.colors ?? countColours(cand!.rgba) : null) // Original: counted here
   // Only a complete list: every visible colour of the shown pixels, for every style.
@@ -182,7 +186,7 @@
     const set = () => {
       cancelAnimationFrame(frame)
       const input = document.activeElement
-      if (!input?.matches('input[type=number]') || vv.scale !== 1) {
+      if (!input?.matches('input[inputmode]') || vv.scale !== 1) {
         root.style.removeProperty('--app-h')
         return
       }
@@ -306,7 +310,7 @@
   function run() {
     if (!info || !isValid(size)) return
     const whole = tools.trim ? size.whole : null // the worker turns a whole-picture size into the cropped part's
-    const opts = toEngineOpts(whole ? { ...size, w: whole.w, h: whole.h } : size, tools, fitShown, manualPeriodOf(grid, info.width, info.height))
+    const opts = toEngineOpts(whole ? { ...size, w: whole.w, h: whole.h } : size, tools, fitShown, periodFor(grid, size, info, tools))
     const exact = whole?.fixed ? [size.w, size.h] : null
     const key = JSON.stringify(opts) + (whole ? ' cropped ' + exact : '')
     const settings: { size: Size; tools: ToolsState; grid: GridSettings | null; key: string } = { size, tools, grid, key }
@@ -495,6 +499,18 @@
     }
   }
 
+  async function pasteImage() {
+    const before = readId // another image opened while the browser asks for permission wins
+    let source
+    try { source = await clipboardImage() } catch (e) {
+      if (before === readId) say(t((e as DOMException)?.name === 'NotAllowedError' ? 'pasteBlocked' : 'pasteNone'))
+      return
+    }
+    if (before !== readId) return
+    if (!source) say(t('pasteNone'))
+    else if (source instanceof URL) void openLink(source)
+    else void openFile(source, null)
+  }
   async function openLink(url: URL) {
     const id = beginRead()
     const request = new AbortController()
@@ -578,7 +594,7 @@
     download(new Blob([JSON.stringify(j, null, 2)], { type: 'application/json' }), `${file!.base}-recipe.json`)
     say(savedToast(`${file!.base}-recipe.json`))
   }
-  const copyText = (text: string) => navigator.clipboard?.writeText(text).then(() => say(t('copy') + ' ✓'), () => say(t('copyFailed')))
+  const copyText = (text: string, done = t('copy') + ' ✓') => navigator.clipboard?.writeText(text).then(() => say(done), () => say(t('copyTextFailed')))
 
   // ---- errors: one-tap fixes ----
   function fix(kind: string) {
@@ -605,6 +621,8 @@
     loopBefore = next === 'loop' && mode === 'loop' && (stillness.current ? !loopBefore : loopBefore)
     mode = next
   }
+  /** What a screen reader hears for a view: in a still Loop, the side just switched to. */
+  const viewName = () => t(mode === 'loop' && stillness.current ? loopBefore ? 'before' : 'after' : mode)
   // A view or grid lines picked while the grid editor is open stay.
   function setMode(next: View) {
     setView(next)
@@ -678,7 +696,7 @@
     else {
       const view = pressed === 'previous' || pressed === 'next' ? VIEWS[(VIEWS.indexOf(mode) + step + VIEWS.length) % VIEWS.length] : pressed
       setMode(view)
-      announce(t(view))
+      announce(viewName())
     }
   }
   function onTransfer(e: ClipboardEvent | DragEvent) {
@@ -720,13 +738,13 @@
 <Header sample={stagingSample ? starter : file?.sample ?? null} name={documentName} {filename} detailsEnabled={!!info}
   inspectorOpen={side ? inspectorOpen : null} oninspector={() => (inspectorOpen = !inspectorOpen)}
   {keysAnywhere} onkeys={setKeysAnywhere} reset={side ? canReset ? resetEdits : null : undefined}
-  onpick={() => picker.click()} onexample={example} ondetails={() => (detailsOpen = true)}>
+  onpick={() => picker.click()} onpaste={paste} onexample={example} ondetails={() => (detailsOpen = true)}>
   <Export w={cand?.width} h={cand?.height} {scale} disabled={saveWhy} primary={ready}
     onscale={(s) => (exportScale = s)} onsave={save} oncopy={copyPng} onshare={share} {canCopy} {canShare} />
 </Header>
 
 <main class={['stage-area', { working: busy.pill }]}>
-  <ViewBar enabled={hasResult} mode={viewMode} onmode={setMode} {showGrid} ongrid={toggleGrid} {magnify} onmagnify={() => (magnify = !magnify)}
+  <ViewBar enabled={hasResult} mode={viewMode} onmode={(next) => { setMode(next); if (next === 'loop') announce(viewName()) }} {showGrid} ongrid={toggleGrid} {magnify} onmagnify={() => (magnify = !magnify)}
     {gridWhy} {caption} loopSide={viewMode === 'loop' && cand && !busy.pill ? loopBefore ? 'before' : 'after' : null}
     {zoomText} zoomTitle={zoomTip(z)} onzoom={zoomBy}>
     <Stage
@@ -812,8 +830,8 @@
         <SizePicker {size} W={shape[0]} H={shape[1]} {info} onmeasure={(on) => (measure = on)} {presetsOpen}
           heading={status === 'needs' ? t('needStopped') : null} onretry={run}
           {fitShown} onchange={setSize} bind:editing={sizeDraft} />
-        <GridOverride {grid} detected={detectedGrid(info)} W={info.width} H={info.height} open={gridOpen}
-          state={relation} {size} found={info.grid.suggestedSize} match={partGrid} onmatch={matchGrid}
+        <GridOverride {grid} detected={detectedGrid(info)} {info} open={gridOpen}
+          state={relation} {size} found={info.grid.suggestedSize} match={partGrid} others={otherGrids(info)} onmatch={matchGrid}
           bind:editing={gridDraft} ontoggle={toggleGridEditor} onchange={setGrid} {showGrid} onlines={toggleGrid} />
       {:else}
         <p class="small muted">{!file && !loadingStarter ? t('openPrompt') : t('analysing')}</p>
@@ -882,7 +900,8 @@
 </aside>
 
 <Details open={detailsOpen} onclose={() => (detailsOpen = false)} variant={side ? 'center' : 'sheet'}
-  {info} result={display} {shown} {swatches} {ready} {toast} onrecipe={saveRecipe} oncopyhash={copyText} />
+  {info} result={display} {shown} {ready} {toast} onrecipe={saveRecipe} oncopyhash={(hash) => copyText(hash)}
+  oncopycolours={(list) => copyText(list.join('\n'), copiedColours(list.length))} />
 
 <div class="toast" class:on={!!toast} aria-hidden="true"><span class="num">{toast}</span></div>
 {#if dragging}<div class="drop" aria-hidden="true"><p>{t('dropHere')}</p></div>{/if}

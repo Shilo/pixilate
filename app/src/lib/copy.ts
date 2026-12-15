@@ -106,6 +106,9 @@ export function warningSentence(w: string) {
   const key = WARN.find(([p]) => w.startsWith(p))?.[1]
   return key ? t(key) : w
 }
+// Facts about the file that nobody can act on. Only Details lists them.
+const ABOUT_FILE = ['colour metadata ignored', 'EXIF orientation', 'non-strict browser decode']
+export const styleWarnings = (warnings: string[] = []) => warningSentences(warnings.filter((w) => !ABOUT_FILE.some((p) => w.startsWith(p))))
 /** Every visible warning for style and image notes, deduplicated. */
 export const warningSentences = (warnings: string[] = []) => [...new Set(warnings.map(warningSentence).filter(Boolean))]
 
@@ -180,6 +183,7 @@ export const derivedTooBig = (field: string, value: number | null) => t(field ==
 export const readyStatus = (w: number, h: number, id: string | null, best: boolean) =>
   t(best ? 'readyBest' : 'readyStatus', { size: srDims(w, h), style: styleLabel(id) })
 export const savedToast = (name: string) => t('savedToast', { name })
+export const copiedColours = (count: number) => t('copiedColours', { count })
 export const copiedToast = (w: number, h: number) => t('copiedToast', { size: dims(w, h) })
 export const saveLabel = (w: number, h: number, s = 1) => t('saveLabel', { size: dims(w * s, h * s) })
 export const splitValue = (original: number) => t('splitValue', { original, result: 100 - original })

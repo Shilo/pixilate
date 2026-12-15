@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
+import { decodeImage, encodePng } from '../../prototype/src/lib/decode.ts'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const loopSide = (page: Page) => page.locator('.loop-side .on')
@@ -66,6 +68,27 @@ test('Loop shows After and Before in turn, and a picked style starts on After', 
   await expect(button(page, 'Loop')).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('a')
   await expect(loopSide(page)).toHaveCount(0)
+})
+
+test('a screen reader finds only the current side of Loop, and hears it only when asked to switch', async ({ page }) => {
+  await ready(page)
+  const live = page.locator('[role=status]').first(), original = page.getByRole('img', { name: /^Original image/ }), art = page.getByRole('img', { name: /^Pixel art/ })
+  await button(page, 'Loop').click()
+  await expect(live).toHaveText('After')
+  await expect(art).toHaveCount(1)
+  await expect(original).toHaveCount(0)
+  await button(page, 'Loop').click()
+  await expect(live).toHaveText('Before')
+  await expect(art).toHaveCount(0)
+  await expect(original).toHaveCount(1)
+  // moving by itself stays silent
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await button(page, 'After').click()
+  await button(page, 'Loop').click()
+  await expect(live).toHaveText('Loop')
+  await expect(loopSide(page)).toHaveText('Before')
+  await expect(loopSide(page)).toHaveText('After')
+  await expect(live).toHaveText('Loop')
 })
 
 test('with reduced motion every press of Loop switches the picture and nothing moves by itself', async ({ page }) => {
@@ -163,6 +186,22 @@ test('the magnifier follows the mouse, shows its pixel and stays out of every ge
   await expect(lens).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(button(page, 'Magnifier')).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('a finger that pans hides the magnifier until it lifts', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.use.hasTouch, 'needs a touch screen')
+  await ready(page)
+  await button(page, 'Magnifier').click()
+  const lens = page.locator('.lens'), box = (await page.locator('.stage').boundingBox())!
+  await expect(lens).toBeVisible()
+  const cdp = await page.context().newCDPSession(page), x = box.x + box.width / 2, y = box.y + box.height / 2
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', dx = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + dx, y }] })
+  await touch('touchStart')
+  await touch('touchMove', 20)
+  await touch('touchMove', 40)
+  await expect(lens).toHaveCount(0)
+  await touch('touchEnd')
+  await expect(lens).toBeVisible()
 })
 
 test('without a mouse the magnifier stays in the middle and the picture moves under it', async ({ page }) => {
@@ -463,4 +502,95 @@ for (const locale of ['en', 'fr', 'tr', 'ja']) test.describe(locale, () => {
       expect(room, width + ' × ' + height).toBeGreaterThanOrEqual(0)
     }
   })
+})
+
+test('the size of one square and the two counts follow each other', async ({ page }) => {
+  await ready(page)
+  await showSize(page)
+  await page.locator('#grid-toggle').click()
+  const square = page.getByRole('textbox', { name: 'Each square' }), across = page.locator('#grid-w'), down = page.locator('#grid-h'), save = page.locator('#save')
+  await expect(square).toHaveValue('4')
+  await square.fill('8')
+  await expect(across).toHaveValue('72')
+  await expect(down).toHaveValue('48')
+  await expect(save).toHaveAccessibleName('Save PNG · 72 × 48')
+  // a comma works too, and the text stays as typed while the result arrives
+  await square.fill('4,5')
+  await expect(save).toHaveAccessibleName('Save PNG · 128 × 85')
+  await expect(square).toHaveValue('4,5')
+  await square.press('Tab')
+  await expect(square).toHaveValue('4.5')
+  await across.fill('48')
+  await expect(square).toHaveValue('12')
+  await square.fill('0')
+  await expect(page.getByText('Use a number from 1 to 384.')).toBeVisible()
+  await square.press('Tab')
+  await expect(square).toHaveValue('0')
+  await expect(save).toHaveAttribute('aria-disabled', 'true')
+  await page.getByRole('button', { name: 'Go back to 144 × 96' }).click()
+  await expect(square).toHaveValue('4')
+  await expect(save).toHaveAccessibleName('Save PNG · 144 × 96')
+})
+
+test('opening another image during an edit of the pixel grid drops the edit without an error', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const buffer = Buffer.from(encodePng({ width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).map((_, i) => (i % 4 === 3 ? 255 : ((i >> 2) % 64 >> 2) + (i >> 10) & 1 ? 200 : 30)) }))
+  for (const field of ['#grid-w', '#grid-px']) {
+    await ready(page)
+    await showSize(page)
+    await page.locator('#grid-toggle').click()
+    await page.locator(field).fill('7')
+    await page.locator('input[type=file]').setInputFiles({ name: 'next.png', mimeType: 'image/png', buffer })
+    await expect(page.locator('.filename')).toContainText('next.png')
+    await expect(page.locator('#save')).toBeEnabled()
+    await expect(page.locator('#grid-toggle')).toContainText('16 × 16 squares')
+  }
+  expect(errors).toEqual([])
+})
+
+test('other exact grids are in reach from the pixel grid and lose nothing', async ({ page }) => {
+  const n = 128, data = new Uint8ClampedArray(n * n * 4)
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x >> 3, v = y >> 3; data.set([(u * 53 + v * 31) % 4 * 80, (u * v) % 3 * 100, (u + v * 7) % 5 * 50, 255], 4 * (y * n + x)) }
+  await ready(page)
+  await page.locator('input[type=file]').setInputFiles({ name: 'blocks.png', mimeType: 'image/png', buffer: Buffer.from(encodePng({ width: n, height: n, data })) })
+  const save = page.locator('#save'), panel = page.locator('#grid-override')
+  await expect(save).toHaveAccessibleName('Save PNG · 16 × 16')
+  await showSize(page)
+  await page.locator('#grid-toggle').click()
+  await panel.getByRole('button', { name: 'Also fits 64 × 64' }).click()
+  await expect(panel.getByRole('button', { name: 'Also fits 64 × 64' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('#grid-toggle')).toContainText('64 × 64 squares')
+  await expect(page.getByRole('textbox', { name: 'Each square' })).toHaveValue('2')
+  await expect(save).toHaveAccessibleName('Save PNG · 64 × 64')
+  await expect(save).toBeEnabled()
+  const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
+  const { img } = await decodeImage(await readFile(await download.path()), 'image/png')
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) expect([...img.data.slice(4 * (y * 64 + x), 4 * (y * 64 + x) + 4)]).toEqual([...data.slice(4 * (2 * y * n + 2 * x), 4 * (2 * y * n + 2 * x) + 4)])
+  await panel.getByRole('button', { name: 'Go back to 16 × 16' }).click()
+  await expect(save).toHaveAccessibleName('Save PNG · 16 × 16')
+})
+
+test('Details copies every color as lines of text, also past the shown swatches', async ({ page }, testInfo) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { (window as unknown as { copied: string }).copied = text } } }))
+  await ready(page)
+  const copy = async () => {
+    if (testInfo.project.use.hasTouch) {
+      await button(page, 'More').click()
+      await page.getByRole('menuitem', { name: 'Details' }).click()
+    } else await button(page, 'Details').click()
+    await button(page, 'Copy colors').click()
+    return (await page.evaluate(() => (window as unknown as { copied: string }).copied)).split('\n')
+  }
+  const few = await copy(), swatches = page.locator('.sw li')
+  expect(few.every((line) => /^#[0-9a-f]{6}$/.test(line))).toBe(true)
+  await expect(swatches).toHaveCount(few.length)
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText(`Copied ${few.length} colors.`)
+  await button(page, 'Close').click()
+  await page.keyboard.press('6') // a plain resize blends into many more
+  const many = await copy()
+  expect(many.length).toBeGreaterThan(64)
+  expect(new Set(many).size).toBe(many.length)
+  await expect(swatches).toHaveCount(65)
+  await expect(swatches.last()).toHaveText(`+${many.length - 64}`)
 })

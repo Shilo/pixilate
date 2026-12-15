@@ -9,7 +9,7 @@
   import Dialog from './Dialog.svelte'
   import Menu from './Menu.svelte'
 
-  let { name, filename, sample, detailsEnabled, inspectorOpen, keysAnywhere, onkeys, reset, onpick, onexample, ondetails, oninspector, children }: {
+  let { name, filename, sample, detailsEnabled, inspectorOpen, keysAnywhere, onkeys, reset, onpick, onpaste, onexample, ondetails, oninspector, children }: {
     name: string
     filename: string
     sample: string | null
@@ -19,6 +19,7 @@
     onkeys: (on: boolean) => void
     reset: (() => void) | null | undefined // null: nothing to reset; undefined: the Tools panel has it (phones)
     onpick: () => void
+    onpaste: (() => void) | null // null: this browser cannot read the clipboard from a button
     onexample: (path: string) => void
     ondetails: () => void
     oninspector: () => void
@@ -82,7 +83,7 @@
         <img src="{import.meta.env.BASE_URL}brand/inline{dark ? '' : '-light'}.svg" alt={T.app} />
       </picture>
     </h1>
-    <button class="open" title={t('openImage')} aria-label={t('openImage')} onclick={onpick}>
+    <button class="open" title={t('openHint')} aria-label={t('openImage')} onclick={onpick}>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#folder-open" /></svg>
       <span>{t('openImage')}</span><span class="brief">{t('open')}</span>
     </button>
@@ -122,6 +123,12 @@
 
 <div id="image-options" class="menu" popover="auto" bind:this={options}>
   {#if name}<p class="current num">{name}</p>{/if}
+  {#if onpaste}
+    <button class="pill-btn paste" onclick={() => { options.hidePopover(); onpaste() }}>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#clipboard-paste" /></svg>{t('keyPaste')}
+    </button>
+  {/if}
+  <p class="small hint">{t('openHint')}</p>
   <h2 class="block-title">{t('examples')}</h2>
   <div class="samples">
     {#each examples as e (e.path)}
@@ -207,6 +214,8 @@
   }
   .current { font-size: .8125rem; color: var(--gl-color-text-muted); padding: 4px 8px 12px; overflow-wrap: anywhere; }
   #image-options { inset-inline: 0; margin-inline: auto; width: min(288px, 100vw - 24px); }
+  .paste { width: 100%; }
+  .hint { color: var(--gl-color-text-muted); line-height: 1.4; padding: 8px 8px 10px; }
   .menu h2 { padding: 6px 8px 8px; }
   .samples button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; text-align: start; overflow-wrap: anywhere; }
   .samples img { object-fit: contain; image-rendering: pixelated; border-radius: 5px; }

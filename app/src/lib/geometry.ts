@@ -56,10 +56,10 @@ export function countColours(rgba: Uint8ClampedArray) {
   return count
 }
 
-/** Read-only palette in first appearance order, bounded even on larger exact art. */
-export function paletteSwatches(rgba: Uint8ClampedArray) {
+/** Read-only palette in first appearance order, up to `max` colours. */
+export function paletteSwatches(rgba: Uint8ClampedArray, max = 64) {
   const seen = new Set<number>()
-  for (let p = 0; p < rgba.length && seen.size < 64; p += 4) {
+  for (let p = 0; p < rgba.length && seen.size < max; p += 4) {
     if (rgba[p + 3]) seen.add((rgba[p] << 16) | (rgba[p + 1] << 8) | rgba[p + 2])
   }
   return Array.from(seen, rgb => '#' + rgb.toString(16).padStart(6, '0'))

@@ -37,8 +37,9 @@
   {#if caption}
     <span class="note small muted num">{caption}</span>
   {:else if loopSide}
-    <!-- Both words keep their place, so the label never changes size. -->
-    <span class="loop-side stack small" aria-hidden="true"><span class:on={loopSide === 'before'}>{t('before')}</span><span class:on={loopSide === 'after'}>{t('after')}</span></span>
+    <!-- Both words keep their place, so the label never changes size. Screen readers find the current one here, but it
+         is no live region: a word every 1.2 seconds would drown out everything else. -->
+    <span class="loop-side stack small"><span class:on={loopSide === 'before'}>{t('before')}</span><span class:on={loopSide === 'after'}>{t('after')}</span></span>
   {/if}
   <div class="zoom" role="group" aria-label={t('zoomMenu')}>
     <button class="icon-btn" title={t('zoomOut')} aria-label={t('zoomOut')} onclick={() => onzoom(-1)} disabled={!enabled}>
@@ -130,6 +131,6 @@
     .divider { display: none; }
   }
   @container workspace (max-height: 220px) {
-    :global(#app:has(input[type=number]:focus)) .bar { display: none; }
+    :global(#app:has(input[inputmode]:focus)) .bar { display: none; }
   }
 </style>

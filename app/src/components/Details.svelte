@@ -1,15 +1,15 @@
 <script lang="ts">
   import { t } from '../lib/i18n.ts'
   import type { Info, Result } from '../lib/types.ts'
-  interface Props { swatches: string[]; open: boolean; ready: boolean; toast: string; onclose: () => void; variant: string; info: Info | null; result: Result | null; shown: string | null; onrecipe: () => void; oncopyhash: (hash: string) => void }
+  interface Props { open: boolean; ready: boolean; toast: string; onclose: () => void; variant: string; info: Info | null; result: Result | null; shown: string | null; onrecipe: () => void; oncopyhash: (hash: string) => void; oncopycolours: (colours: string[]) => void }
 // Plain report of the shown result (spec §8.7): what you get, how its size came about, what to know. Everything
   // measured for experts, and raw engine text, sits in the one Technical disclosure at the end.
   import Dialog from './Dialog.svelte'
   import icons from '../lib/icons.svg?no-inline'
   import { dims, decimal, gridLine, periodLabel, styleLabel, styleDesc, reason, warningSentences, bgLine, failedStyle, makerName, cleanLine, bestIs } from '../lib/copy.ts'
-  import { countColours } from '../lib/geometry.ts'
+  import { countColours, paletteSwatches } from '../lib/geometry.ts'
 
-  let { swatches, open, ready, toast, onclose, variant, info, result, shown, onrecipe, oncopyhash }: Props = $props()
+  let { open, ready, toast, onclose, variant, info, result, shown, onrecipe, oncopyhash, oncopycolours }: Props = $props()
 
   const c = $derived(result?.candidates.find((x) => x.id === shown) ?? null)
   const r = $derived(c?.report ?? null)
@@ -21,6 +21,9 @@
   // the squares behind the picture, after any crop
   const squares = $derived(r?.trim?.enabled ? r.trim.cells : own ? [own.cols, own.rows] : g0 && g0.class !== 'none' ? g0.suggestedSize : null)
   const matched = $derived(!!c && !!squares && !redrawn && c.width === squares[0] && c.height === squares[1])
+  // every visible colour of the shown pixels; a plain resize can have thousands
+  const swatches = $derived(open && c ? paletteSwatches(c.rgba, Infinity) : [])
+  const SHOWN = 64
   const label = $derived(c ? styleLabel(c.id) : '')
   const best = $derived(!!c && c.id === result!.recommended)
   const bestCand = $derived(result?.candidates.find((x) => x.id === result.recommended) ?? null)
@@ -64,8 +67,12 @@
         </dl>
         {#if swatches.length}
           <ul class="sw" aria-label={t('coloursUsed')}>
-            {#each swatches as s (s)}<li style:background={s} aria-label={s} title={s}></li>{/each}
+            {#each swatches.slice(0, SHOWN) as s (s)}<li style:background={s} aria-label={s} title={s}></li>{/each}
+            {#if swatches.length > SHOWN}<li class="rest num">+{swatches.length - SHOWN}</li>{/if}
           </ul>
+          {#if navigator.clipboard}
+            <button class="glass-btn glass-btn--secondary glass-btn--sm" disabled={!ready} onclick={() => oncopycolours(swatches)}>{t('copyColours')}</button>
+          {/if}
         {/if}
       </section>
     {/if}
@@ -138,6 +145,7 @@
   summary { cursor: pointer; font-weight: 560; min-height: 36px; padding-block: 8px; color: var(--ring); }
   .sw { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 0; padding: 0; }
   .sw li { width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--gl-border-subtle); forced-color-adjust: none; }
+  .sw .rest { width: auto; padding-inline: 4px; border-color: transparent; font-size: .8125rem; line-height: 18px; color: var(--gl-color-text-muted); }
   .steps { list-style: none; margin: 0; padding: 0; }
   .steps li { position: relative; display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 12px; padding: 0 0 10px 18px; }
   .steps li:last-child { padding-bottom: 0; }

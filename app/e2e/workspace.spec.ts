@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { encodePng } from '../../prototype/src/lib/decode.ts'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
 
@@ -49,10 +50,24 @@ test('samples follow the real import path and help and theme controls work', asy
   await expect(page.locator('.styles .on .best')).toBeVisible()
   await expect(page.locator('.styles .on .name')).toHaveText('Clean') // D104
   const warnings = page.locator('.style-info .notes.on'), description = page.locator('.descriptions .on')
-  await expect(warnings).toBeHidden()
+  await expect(page.locator('.style-info')).toHaveCount(0) // a WebP alone is nothing to warn about
   // Switching styles never moves the rest of the panel, with the warnings closed or open.
   for (const open of [false, true]) {
-    if (open) await page.locator('.style-info summary').click()
+    if (open) {
+      // 4 × 4 blocks whose colors also repeat in no larger block, so 2 × 2 fits as well
+      const n = 64, data = new Uint8ClampedArray(n * n * 4)
+      for (let i = 0; i < n * n; i++) {
+        const x = i % n >> 2, y = Math.floor(i / n) >> 2
+        data.set([[200, 40, 40, 255], [40, 200, 40, 255], [40, 40, 200, 255]][(x * x + 3 * y * y + x * y) % 3], i * 4)
+      }
+      await page.locator('input[type=file]').setInputFiles({ name: 'blocks.png', mimeType: 'image/png', buffer: Buffer.from(encodePng({ width: n, height: n, data })) })
+      await expect(page.locator('.filename')).toContainText('blocks.png')
+      await expect(page.locator('#save')).toBeEnabled()
+      if (!await page.locator('.styles').isVisible()) await button(page, 'Style').click()
+      await page.locator('.styles input[value=grid]').locator('..').click() // the recommended Nearest has nothing to warn about
+      await expect(warnings).toBeHidden()
+      await page.locator('.style-info summary').click()
+    }
     const heights = new Set<number>(), texts = new Set<string>()
     for (const id of ['original', 'nearest', 'adaptive', 'grid', 'smooth', 'clean']) {
       await page.locator(`.styles input[value=${id}]`).locator('..').click()
@@ -64,7 +79,7 @@ test('samples follow the real import path and help and theme controls work', asy
     expect(texts.size).toBe(6)
     expect([...heights]).toHaveLength(1)
   }
-  await expect(warnings).toContainText('compatibility mode')
+  await expect(warnings).toContainText('Several grid sizes fit this image')
   expect(errors).toEqual([])
 })
 

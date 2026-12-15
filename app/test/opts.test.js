@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  DEFAULT_TOOLS, detectedGrid, gridOfPeriod, manualPeriodOf, sizeAfterReset, sizeForGrid, gridState, otherGrids, uncropSize, squareGrid, startSize, validateGrid, applyPreset, baseName, cropSize, clampScale, deriveH, deriveW, fileName, recipe, recoverJob, showsFit, toEngineOpts, typed, validate,
+  DEFAULT_TOOLS, detectedGrid, gridOfPeriod, manualPeriodOf, gridOfSquare, squareSize, squareRange, periodFor, sizeAfterReset, sizeForGrid, gridState, otherGrids, uncropSize, squareGrid, startSize, validateGrid, applyPreset, baseName, cropSize, clampScale, deriveH, deriveW, fileName, recipe, recoverJob, showsFit, toEngineOpts, typed, validate,
 } from '../src/lib/opts.ts'
 import pkg from '../package.json'
 import { dims } from '../src/lib/copy.ts'
@@ -213,6 +213,28 @@ describe('pixel grid override (AUTO-008)', () => {
     expect(sizeAfterReset({ ...fromGrid, lock: false }, S).lock).toBe(false)
     const preset = { ...S, w: 64, h: 64, source: 'preset' }
     expect(sizeAfterReset(preset, S)).toBe(preset)
+  })
+  test('the size of one square and the two counts say the same', () => {
+    expect(gridOfSquare(8, 256, 192)).toEqual({ cols: 32, rows: 24 })
+    expect(gridOfSquare(8.53, 1024, 1024)).toEqual({ cols: 120, rows: 120 })
+    for (const [W, H] of [[256, 192], [863, 863], [1500, 1000], [760, 571]]) for (let cols = Math.ceil(W / 100); cols <= Math.min(W, 1024); cols += 7) {
+      const g = squareGrid('cols', cols, W, H), px = squareSize(g, W, H)
+      if (px !== null) expect(gridOfSquare(px, W, H)).toEqual(g) // shown and typed again: the same grid
+    }
+    expect(squareSize({ cols: 256, rows: 256 }, 863, 863)).toBe(3.37) // no more digits than needed
+    expect(squareSize({ cols: 32, rows: 24 }, 256, 192)).toBe(8)
+    expect(squareSize({ cols: 151, rows: 136 }, 760, 760)).toBeNull() // not square
+    expect(squareRange(1500, 1000)).toEqual([1.47, 1000])
+    expect(squareRange(256, 192)).toEqual([1, 192])
+  })
+  test('another exact grid needs no override at its own size, where the engine copies its squares', () => {
+    const i = { ...several, width: 1024, height: 1024 }, g = { cols: 32, rows: 32 }, own = { ...S, w: 32, h: 32 }
+    expect(periodFor(g, own, i, DEFAULT_TOOLS)).toBeNull()
+    expect(periodFor(g, { ...S, w: 40, h: 40 }, i, DEFAULT_TOOLS)).toEqual([32, 32])
+    expect(periodFor(g, own, i, { ...DEFAULT_TOOLS, trim: true })).toEqual([32, 32]) // a size of the cropped part
+    expect(periodFor(g, { ...S, w: 9, h: 7, whole: { w: 32, h: 32 } }, i, { ...DEFAULT_TOOLS, trim: true })).toBeNull()
+    expect(periodFor({ cols: 20, rows: 20 }, { ...S, w: 20, h: 20 }, i, DEFAULT_TOOLS)).toEqual([51.2, 51.2])
+    expect(periodFor(null, own, i, DEFAULT_TOOLS)).toBeNull()
   })
   test('the recipe records the override', () => {
     const report = { recipe: { engine: {}, profile: null, alphaPolicy: 'Binary(128)', options: { manualPeriod: [8, 8] } }, output: { colors: 1 }, warnings: [] }

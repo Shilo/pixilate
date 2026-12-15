@@ -258,7 +258,7 @@
     }
     const primary = e.button === 0
     dividing = primary && split
-    panning = !primary
+    panning = covered = !primary
     start = primary ? { x: e.clientX, y: e.clientY } : null
     if (dividing) {
       covered = true
@@ -282,7 +282,7 @@
       const { midpoint, distance } = fingers()
       zoomAt(0, midpoint, pinchZoom(pinch.z, distance / pinch.distance, fitz), pinch.image)
     } else if (!dividing) {
-      panning = true
+      panning = covered = true
       pan(dx, dy)
     }
   }
@@ -369,7 +369,7 @@
         >
           <!-- Never clip or rescale the result when entering Split. At fractional
                zoom a new clipping layer can shift nearest-neighbour sampling. -->
-          <div class={['pic', { hidden: before && !original }]} role="img" aria-label={label} aria-hidden={before}>
+          <div class={['pic', { hidden: before && !original }]} role="img" aria-label={label} aria-hidden={before || (loop && loopBefore)}>
             <canvas bind:this={canvas} {@attach draw}></canvas>
             {#if showGrid && !before && p >= 6}
               <div class="pixgrid" class:splitGrid={original && (split || loop)} style:background-size="{p}px {p}px" aria-hidden="true"></div>
@@ -377,7 +377,7 @@
           </div>
           {#if (before || split || loop) && geo}
             <!-- The source's opaque checker masks the result even in transparent areas. -->
-            <div class={['source', { checker: !original, split: split || loop, cut: !uncut }]}>
+            <div class={['source', { checker: !original, split: split || loop, cut: !uncut }]} aria-hidden={loop && !loopBefore}>
               <div
                 class="crop"
                 style:left={px(geo.dst[0])} style:top={px(geo.dst[1])}

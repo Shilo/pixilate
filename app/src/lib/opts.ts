@@ -161,8 +161,28 @@ export function validateGrid(grid: GridOverride | null, W: number, H: number) {
   return errors
 }
 
+/** The squares of one size that cover the picture: how people describe a grid without counting it. */
+export const gridOfSquare = (px: number, W: number, H: number): GridOverride => ({ cols: Math.round(W / px), rows: Math.round(H / px) })
+/** The square size behind two counts, as short as it can be while still meaning exactly them. Null: not square. */
+export function squareSize({ cols, rows }: GridOverride, W: number, H: number) {
+  for (let digits = 0; digits <= 3; digits++) for (const exact of [W / cols, H / rows]) {
+    const px = Math.round(exact * 10 ** digits) / 10 ** digits, g = gridOfSquare(px, W, H)
+    if (g.cols === cols && g.rows === rows) return px
+  }
+  return null
+}
+/** The square sizes whose counts are allowed, to two decimals inwards. */
+export const squareRange = (W: number, H: number) => [Math.ceil(Math.max(1, W / MAX, H / MAX) * 100) / 100, Math.min(W, H)]
+
 /** cols x rows -> the engine's manualPeriod [px, py] (source px per block); it locks round(W / px) = cols. */
 export const manualPeriodOf = (grid: GridOverride | null, W: number, H: number) => (grid ? [W / grid.cols, H / grid.rows] : null)
+/** What a conversion needs to follow the grid. Other exact grids (Also fits) are the engine's own readings: at such a
+ * grid's size it copies their squares without loss, and naming the grid would only make it estimate the lines again. */
+export function periodFor(grid: GridOverride | null, size: Size, info: Info, tools: Tools) {
+  const exact = grid && !(tools.trim && !size.whole) && alternatives(info).some((a) => a.cols === grid.cols && a.rows === grid.rows)
+  const { w, h } = (tools.trim && size.whole) || size
+  return exact && w === grid.cols && h === grid.rows ? null : manualPeriodOf(grid, info.width, info.height)
+}
 /** The inverse, for reading a recipe back. */
 export const gridOfPeriod = (period: number[] | null, W: number, H: number) => (period ? { cols: Math.max(1, Math.round(W / period[0])), rows: Math.max(1, Math.round(H / period[1])) } : null)
 
@@ -198,7 +218,7 @@ export function recipe({ result, shown, size, derivation, info, grid = null }: {
     options: r.recipe.options,
     size: c.report.path === 'noop' && (c.width !== size.w || c.height !== size.h) ? { w: c.width, h: c.height, source: 'original', derivation: null } : { w: size.w, h: size.h, source: size.source, derivation },
     crop: c.cut && size.whole ? { whole: [size.whole.w, size.whole.h], box: c.cut } : null, // the options describe the whole picture
-    grid: grid && shown !== 'nearest' && shown !== 'original' ? { cols: grid.cols, rows: grid.rows, source: 'override' } : null, // options.manualPeriod holds the engine form
+    grid: grid ? { cols: grid.cols, rows: grid.rows, source: 'override' } : null, // options.manualPeriod holds the engine form, where it is needed
     style: { chosen: shown, recommended: result.recommended, rule: result.recommendation.rule, evidence: result.recommendation.evidence },
     input: { width: info.width, height: info.height, format: info.format, decode: info.decode },
     output: { width: c.width, height: c.height, colors: r.output.colors, hash: c.hash },

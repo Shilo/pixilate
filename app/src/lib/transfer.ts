@@ -79,6 +79,18 @@ export function transferredImage(data: DataTransfer | null): File | URL | null {
   return null
 }
 
+export const canPaste = () => !!navigator.clipboard?.read
+
+/** The image on the clipboard, for a Paste button. It goes through the same checks as a pasted or dropped one. */
+export async function clipboardImage(): Promise<File | URL | null> {
+  const data = new DataTransfer()
+  for (const item of await navigator.clipboard.read()) for (const type of item.types) {
+    if (imageType.test(type)) return new File([await item.getType(type)], 'image.' + type.slice(6), { type })
+    if (type === 'text/html' || type === 'text/plain') data.setData(type, await (await item.getType(type)).text())
+  }
+  return transferredImage(data)
+}
+
 export async function fetchDiscordImage(url: URL, signal: AbortSignal): Promise<File> {
   if (!isDiscordImage(url)) throw new Error('Unsupported image host')
   const response = await fetch(url.href, {

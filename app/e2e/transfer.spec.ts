@@ -153,3 +153,42 @@ test('dragging a selection inside the editor never advertises an image import', 
   })
   await expect(page.locator('.drop')).toBeVisible()
 })
+
+test('Paste image opens a copied picture or link, and says calmly when there is none', async ({ page }) => {
+  // The button reads the clipboard itself. Stand in for the part that needs a permission.
+  await page.evaluate(bytes => {
+    const item = (parts: Record<string, Blob>) => ({ types: Object.keys(parts), getType: async (type: string) => parts[type] })
+    const state = { mode: 'none' }
+    Object.assign(window, { clip: state })
+    Object.defineProperty(navigator.clipboard, 'read', { value: async () => {
+      if (state.mode === 'denied') throw new DOMException('no', 'NotAllowedError')
+      if (state.mode === 'text') return [item({ 'text/plain': new Blob(['just words']) })]
+      return state.mode === 'image' ? [item({ 'text/html': new Blob(['<b>x</b>']), 'image/png': new Blob([Uint8Array.from(bytes)], { type: 'image/png' }) })] : []
+    } })
+  }, [...await sample('island-thumb')])
+  const toast = page.locator('.toast'), paste = async (mode: string) => {
+    await page.evaluate(mode => { (window as unknown as { clip: { mode: string } }).clip.mode = mode }, mode)
+    await menu(page).click()
+    await page.getByRole('button', { name: 'Paste image' }).click()
+  }
+  for (const mode of ['none', 'text']) {
+    await paste(mode)
+    await expect(toast).toHaveText('There’s no image to paste. Copy an image first.')
+  }
+  await paste('denied')
+  await expect(toast).toContainText('Allow pasting')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(menu(page)).toContainText('Lighthouse')
+  await paste('image')
+  await expect(menu(page)).toHaveText('Pasted image')
+  await expect(page.getByRole('img', { name: /^Pixel art, 36 by 34 pixels/ })).toBeVisible()
+})
+
+test('Paste image is missing where a button cannot read the clipboard', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await page.reload()
+  await expect(page.locator('#save')).toBeEnabled({ timeout: 15_000 })
+  await menu(page).click()
+  await expect(page.getByRole('button', { name: 'Calico cat' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Paste image' })).toHaveCount(0)
+})

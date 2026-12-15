@@ -16,7 +16,7 @@ Open an image, choose or confirm its dimensions, inspect a recommended result an
 
 ## Capabilities and constraints
 
-The browser runs the conversion locally through a worker using the shared engine. No upload, generative processing or account is required. Grid detection can be uncertain. Explain the evidence and let the user choose. Always open at a size: the grid, even a faint one, or a starting size. Keep all five styles visible, including identical results. Nearest and Bilinear, set apart below a divider, give people a consistent comparison against the processed styles without discarding grid or tool settings. Background removal, cropping, color limits and manual grid correction are opt-in. Preserve the engine bytes and the separate recipe.
+The browser runs the conversion locally through a worker using the shared engine. No upload, generative processing or account is required. Grid detection can be uncertain. Explain the evidence and let the user choose. Always open at a size: the grid, even a faint one, or a starting size. Keep all six styles visible, including identical results. Nearest and Bilinear, the last two tiles, give people a consistent comparison against the processed styles without discarding grid or tool settings. Background removal, cropping, color limits and manual grid correction are opt-in. Preserve the engine bytes and the separate recipe.
 
 ## Product principles
 

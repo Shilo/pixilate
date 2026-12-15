@@ -113,6 +113,7 @@ test('swatches reflect only the visible output colours, in order and up to 64', 
   expect(paletteSwatches(bytes)).toEqual(['#04ff06', '#000102'])
   const many = Uint8ClampedArray.from(Array.from({ length: 100 }, (_, i) => [i, i, i, 255]).flat())
   expect(paletteSwatches(many)).toHaveLength(64)
+  expect(paletteSwatches(many, Infinity)).toHaveLength(100) // what Copy colors takes
 })
 
 test('countColours counts distinct visible colours only', () => {
