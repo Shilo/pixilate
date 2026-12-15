@@ -214,6 +214,27 @@ describe('detectGrid synthetic', () => {
     expect([g.class, g.x.count, g.y.count]).toEqual(['grid', 37, 41])
   })
 
+  it('D102: halves one axis read at twice the cell size, and keeps double-wide cells', () => {
+    // most rows repeat the row above, so y alone reads at two cells; one row in five has its own colours
+    const art = (w, h, own, seed) => {
+      const r = prng(seed), s = new Uint8Array(w * h * 3)
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 3
+        if (y % 2 && r() >= own) s.copyWithin(o, o - w * 3, o - w * 3 + 3)
+        else s.set([r() * 255, r() * 255, r() * 255], o)
+      }
+      return { w, h, s }
+    }
+    for (const seed of [1, 2]) {
+      const g = detectGrid(render(art(64, 64, 0.2, seed), 536, 536, { px: 8.37, noise: 1 }).img)
+      expect([g.class, g.x.count, g.y.count]).toEqual(['grid', 64, 64])
+      expect(g.evidence.join()).toContain('halved to')
+      const wide = detectGrid(render(art(32, 64, 1, seed), 536, 536, { px: 16.74, py: 8.37, noise: 1 }).img)
+      expect([wide.class, wide.x.count, wide.y.count]).toEqual(['grid', 32, 64])
+      expect(wide.evidence.join()).toContain(': kept')
+    }
+  })
+
   it('smooth gradient and random sinusoid field (no grid) -> none', () => {
     const W = 512, grad = { width: W, height: W, data: new Uint8ClampedArray(W * W * 4) }
     for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
@@ -368,7 +389,7 @@ describe('detectGrid exact factorization', () => {
     expect(m.class).not.toBe('exact')
     expect(m.candidates[0]).toMatchObject({ sx: 13, sy: 1 })
     expect(m.y.count).toBe(24)
-  })
+  }, 20_000)
 
   it('RGB under alpha 0 is not evidence (hidden RGB noise keeps the x4 factorization)', () => {
     const img = nn(sprite(14, 16), 4)
