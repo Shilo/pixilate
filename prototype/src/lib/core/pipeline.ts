@@ -14,7 +14,7 @@ type NativeTrim = { box: Box | null; cells: Pair }
 // stage, Trim, Stretch/Contain/Cover, palette, optional Clean profile, placement, final validator, report.
 // Pure and synchronous; the worker calls convert() or convertCandidates().
 import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lockGrid, secondOpinion, verifyInterior } from './grid.ts'
-import { sampleCells } from './sample.ts'
+import { quarterDetail, sampleCells } from './sample.ts'
 import { buildPalette, nearest as nearestEntry } from './palette.ts'
 import { analyzeBackground, calmStrays, cleanup, peelBlends, removeBackground, surfaceAt } from './cleanup.ts'
 import { areaCells, ridges, sampleHeavyOpaque, smoothCells, workingImage, reduceToTarget, upscaleInteger } from './resample.ts'
@@ -704,7 +704,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
           g = lock(fw / rx.k, fh / ry.k)
           cells = resample(fw / rx.k, fh / ry.k)
         }
-        out = upscaleInteger(clean(base()), rx.k, ry.k)
+        out = enlarge(clean(base()), src, g, rx.k, ry.k, o)
         lap('reduce')
       } else if (o.trim && o.fit === 'contain' && fw >= N && fh >= M) {
         // a trimmed sprite with T > N: never stretch by a non-integer factor (mixels); integer-upscale and pad
@@ -1012,6 +1012,12 @@ function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run
   return r
 }
 
+/** Enlarge cells by whole factors, with the half-size detail of the source where it has any (D131). */
+function enlarge(cells: Indexed, src: Image, grid: Grid, kx: number, ky: number, o: NormalizedOptions) {
+  const fine = kx === ky && !o.trim && !o.background && grid.profile !== 'd2' ? quarterDetail(cells, src, grid, kx, o.cleanup) : null
+  return fine ? upscaleInteger(fine, kx / 2, ky / 2) : upscaleInteger(cells, kx, ky)
+}
+
 /** Use the same locks, palette and cleanup as the 1× request before duplicating its output. */
 function renderStyle(A: Analysis, o: NormalizedOptions): ReturnType<typeof run> {
   let enlargedGrid: Grid | undefined
@@ -1057,7 +1063,7 @@ function renderStyle(A: Analysis, o: NormalizedOptions): ReturnType<typeof run> 
   // A full-canvas lock can lose edge capture when it replaces partial border cells.
   if (!o.trim && enlargedGrid && lockedGrid &&
       (lockedGrid.x.coherence < 0.9 * enlargedGrid.x.coherence || lockedGrid.y.coherence < 0.9 * enlargedGrid.y.coherence)) return rendered
-  const indexed = upscaleInteger(r.indexed, scale, scale)
+  const indexed = lockedGrid ? enlarge(r.indexed, img, lockedGrid, scale, scale, o) : upscaleInteger(r.indexed, scale, scale)
   return {
     indexed, image: indexedToImage(indexed),
     report: {

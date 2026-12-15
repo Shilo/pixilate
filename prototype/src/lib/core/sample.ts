@@ -1,4 +1,4 @@
-import type { Image, Grid, Axis } from './types.ts'
+import type { Image, Grid, Axis, Indexed } from './types.ts'
 import { warpCut } from './grid.ts'
 // Step 5a: sample one color per grid cell from its inset interior (contract: algorithm-design.md).
 import { srgbToOklab, toeL } from './color.ts'
@@ -132,4 +132,71 @@ export function sampleCells(img: Image, grid: Grid, { mask = null }: { mask?: Ui
     }
   }
   return { w, h, lab, alpha, dominance, masked, pure, rgb: rgbOf }
+}
+
+const QUARTER_PX = 8, QUARTER_FAR = 0.1, QUARTER_PURE = 0.75, QUARTER_SHARE = 0.02
+/**
+ * D131: detail that a picture draws at half its grid's pitch, for an even enlargement of the cells. AI pictures mix
+ * sizes: ten-pixel blocks with five-pixel eyes, lettering and snow. A cell cannot hold those, so plain enlargement
+ * repeats its one colour. Here a quarter of a cell takes another palette colour when nearly all its pixels agree on
+ * a colour that is QUARTER_FAR from the cell's and at most half as far from the new entry. Returns null when fewer
+ * than QUARTER_SHARE of the quarters change: on true single-size art those would only be blurred borders.
+ */
+export function quarterDetail(cells: Indexed, img: Image, grid: Grid, k: number, calm: boolean) {
+  const { w, h, index, palette } = cells, W = img.width, H = img.height, K = palette.length / 3
+  if (k % 2 || grid.x.count !== w || grid.y.count !== h || Math.min(W / w, H / h) < QUARTER_PX) return null
+  const B = cellRanges(grid, W, H), fine = new Int16Array(4 * w * h), entry = new Float64Array(palette), t = new Float64Array(3)
+  for (let q = 0; q < K; q++) entry[q * 3] = toeL(entry[q * 3])
+  const dist = (a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number) => {
+    const x = a[i] - b[j], y = a[i + 1] - b[j + 1], z = a[i + 2] - b[j + 2]
+    return x * x + y * y + z * z
+  }
+  const FAR = QUARTER_FAR * QUARTER_FAR
+  let visible = 0, changes = 0
+  for (let c = 0; c < w * h; c++) {
+    const x = c % w, y = (c - x) / w, own = index[c]
+    for (let part = 0; part < 4; part++) {
+      const at = (2 * y + (part >> 1)) * 2 * w + 2 * x + (part & 1)
+      fine[at] = own
+      if (own < 0) continue
+      visible++
+      // the cell's inset range is its middle half; a quarter's is an eighth to three eighths of the cell
+      const span = (lo: number, hi: number, far: number, len: number) => {
+        const s = 2 * (hi - lo), from = lo - s / 4 + s / 8 + far * s / 2
+        return [Math.max(0, Math.round(from)), Math.min(len, Math.round(from + s / 4))]
+      }
+      const [x0, x1] = span(B[4 * c], B[4 * c + 1], part & 1, W), [y0, y1] = span(B[4 * c + 2], B[4 * c + 3], part >> 1, H)
+      const px: number[] = [], l: number[] = [], a: number[] = [], b: number[] = []
+      let clear = 0
+      for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) {
+        const p = (j * W + i) * 4
+        if (img.data[p + 3] < 128) { clear++; continue }
+        srgbToOklab(img.data[p], img.data[p + 1], img.data[p + 2], t, 0)
+        px.push(toeL(t[0]), t[1], t[2]); l.push(px[px.length - 3]); a.push(t[1]); b.push(t[2])
+      }
+      const n = l.length, mid = n >> 1, up = (p: number, q: number) => p - q
+      if (!n || clear) continue
+      t[0] = l.sort(up)[mid]; t[1] = a.sort(up)[mid]; t[2] = b.sort(up)[mid]
+      const from = dist(t, 0, entry, own * 3)
+      if (from < FAR) continue
+      let near = 0
+      for (let i = 0; i < n; i++) if (dist(px, i * 3, t, 0) < FAR / 4) near++
+      if (near < QUARTER_PURE * n) continue
+      let best = own, bd = from / 4
+      for (let q = 0; q < K; q++) { const d = dist(t, 0, entry, q * 3); if (d < bd) { bd = d; best = q } }
+      if (best !== own) { fine[at] = best; changes++ }
+    }
+  }
+  if (changes < QUARTER_SHARE * visible) return null
+  if (calm) { // Clean: a quarter with no neighbour of its colour is a stray
+    const src = Int16Array.from(fine), fw = 2 * w
+    for (let p = 0; p < src.length; p++) {
+      const x = p % fw, v = src[p]
+      if (v < 0 || v === index[(p / fw >> 1) * w + (x >> 1)]) continue
+      let company = false
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i || j) && x + i >= 0 && x + i < fw && src[p + j * fw + i] === v) company = true
+      if (!company) fine[p] = index[(p / fw >> 1) * w + (x >> 1)]
+    }
+  }
+  return { w: 2 * w, h: 2 * h, index: fine, palette, rgb: cells.rgb }
 }
