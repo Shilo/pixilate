@@ -183,6 +183,9 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
     const shared = fitGrid === grid
     fitGrid = alignRequestedGrid(img, fitGrid, o.targetW, o.targetH) ?? fitGrid
     if (shared) grid = fitGrid
+    // D120: at the size the second opinion suggests, sample its lattice instead of reducing without one.
+    const own = secondOpinion(img, grid, { mask, edges })
+    if (own.x !== grid.x && own.x.count === o.targetW && own.y.count === o.targetH) grid = fitGrid = own
   }
   lap('grid')
   return { img, gen, wm, bg, mask, grid, fitGrid, ramp, timingsMs, edges, readGrid, memo: new Map<unknown, unknown>() }

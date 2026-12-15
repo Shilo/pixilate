@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { analyze, canonicalHash, convert, convertCandidates, editorCandidates, indexedToImage, PixilateError, CLEAN_PROFILE, rampShare, rampShareNoisy } from '../src/lib/core/pipeline.ts'
 import { degrade, PRESETS, noGrid } from './synth.js'
 import { CANVAS_OPTS, matrixCases, proceduralSprites, readPng, repoPath } from './fixtures.js'
-import { indexImage, q4, scoreCase } from './metrics.js'
+import { g2, indexImage, q4, scoreCase } from './metrics.js'
 import { oklabToSrgb, srgbToOklab } from '../src/lib/core/color.ts'
 import { cases as letterCases, render } from '../scripts/letter-probe.mjs'
 
@@ -1200,4 +1200,8 @@ it('offers the source count of a rotated low-color sprite', () => {
   expect(grid.cuts.x).toHaveLength(img.width + 1)
   expect(grid.cuts.y).toHaveLength(img.height + 1)
   expect(grid.evidence.some(line => line.startsWith('strip lattice') && line.endsWith('accepted as weak'))).toBe(true)
+  // D120: converting at that size samples the recovered cells
+  const out = convert(input, { fit: 'stretch', cleanup: false, targetW: img.width, targetH: img.height })
+  expect(out.report.path).toBe('grid-locked')
+  expect(g2(out.image, { ...img, data }).deMean).toBeLessThan(0.001)
 })
