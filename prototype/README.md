@@ -40,7 +40,7 @@ The collapsed **Custom** section holds every other option: trim, fit, route, Cle
   - `trim = false`: size from alpha > 0 bounds.
   - `fit = 'contain' | 'stretch' | 'cover'`: contain by default, anchor center.
   - `route = 'auto' | 'grid' | 'raster' | 'adaptive'`: `auto` by default. `adaptive` is the raster route with the Adaptive labeling.
-  - `cleanup = false`: `true` selects the Clean profile `ai-sprite-crisp/15`, which reports changed cells per rule.
+  - `cleanup = false`: `true` selects the Clean profile `ai-sprite-crisp/16`, which reports changed cells per rule.
   - `background = false | 'auto' | { key: [r, g, b], tolerance = 0.03, connectivity: 4 | 8 }`, and `halo = false`.
   - `colors = 'auto' | 1..256`, `palette?` (`[[r, g, b], ...]`), `manualPeriod?` (`[px, py]`).
 - `convertCandidates(img, opts, bytes?) -> { candidates, recommended, analysis, failed }`. It runs the shared analysis once, then sets route and cleanup per candidate:
@@ -88,7 +88,7 @@ Scope of the evidence: output was observed byte-identical between Chromium and N
 - WebP and other non-PNG/JPEG inputs use canvas decode, which is not guaranteed deterministic; the report says so.
 - Images without a detectable grid go through the approximate raster route.
 - Non-integer ratios between the native grid and the target are approximate.
-- Alpha is binary only (`Binary(128)`); coverage-preserving alpha is unsupported.
+- Processed styles use binary alpha (`Binary(128)`). Bilinear and Nearest keep partial alpha on Auto colors; a color limit makes it binary. Coverage-preserving alpha is unsupported elsewhere.
 - One image at a time; no batch mode.
 - Inputs are capped at 16.7 MP (4096×4096) and targets at 1024 px per side.
 - Thresholds are starting values until the benchmark calibrates them.

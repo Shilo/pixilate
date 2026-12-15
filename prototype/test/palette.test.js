@@ -159,6 +159,13 @@ describe('buildPalette', () => {
     expect(count(ix)).toBe(3)
   })
 
+  it('D122: Auto may pass 64 colors where the picture draws more, a chosen number may not', () => {
+    const tones = Array.from({ length: 80 }, (_, i) => [0.3 + 0.1 * (i % 5), 0.05 * ((i / 5 | 0) % 4) - 0.075, 0.06 * (i / 20 | 0) - 0.09])
+    const c = cells(160, 160, tones, (i) => Math.floor((i % 160) / 16) + 10 * Math.floor(i / 160 / 20), 0.003, 6)
+    expect(count(buildPalette(c))).toBe(80)
+    for (const colors of [64, 100]) expect(count(buildPalette(c, { colors }))).toBeLessThanOrEqual(64)
+  })
+
   it('D116: no split on a small sprite, and never more colours than asked for', () => {
     expect(count(buildPalette(shades(16, 16, false)))).toBe(2)
     for (const colors of [2, 3]) expect(count(buildPalette(shades(48, 48, false), { colors }))).toBeLessThanOrEqual(colors)

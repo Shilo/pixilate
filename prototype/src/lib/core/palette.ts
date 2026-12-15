@@ -13,7 +13,7 @@ const TAU_MERGE = 0.045, TAU_PROTECT = 0.12, MAX_LLOYD = 20, K_MAX = 64
 // (MID_BAND .. 1 - MID_BAND) of the centroid axis (overlapping, not separable, clusters).
 const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10, MID_BAND = 1 / 3, MID_SHARE = 0.1
 // D116 area split (see splitAreas)
-const AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_KAPPA = 0.5, AREA_STEP = 0.6, AREA_SETTLE = 8
+const AREA_MAX = 96, AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_DARK = 0.25, AREA_KAPPA = 0.5, AREA_STEP = 0.6, AREA_SETTLE = 8
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
 const BINS = 32, S1 = BINS + 1, LO = [0, -0.25, -0.33], HI = [1, 0.28, 0.21]
 
@@ -219,7 +219,7 @@ export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = f
   for (let q = 0; q < k; q++) if (alive[q]) slot[q] = K++
   for (let i = 0; i < nu; i++) uCluster[i] = slot[root(assign[i])]
   // D116: give back separately drawn areas that merging joined, where the picture has room for more colours
-  const splitK = splitAreas(cells, cellU, uCluster, Ulist, wt, K, Math.min(K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
+  const splitK = splitAreas(cells, cellU, uCluster, Ulist, wt, K, Math.min(colors === 'auto' ? AREA_MAX : K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
   K = splitK ?? K
   // entry = medoid (member nearest the cluster's centroid)
   const M = new Float64Array(K * 3), W = new Float64Array(K), bestD = new Float64Array(K).fill(Infinity), med = new Int32Array(K)
@@ -294,8 +294,9 @@ function splitGate(cells: Cells, cellU: Int32Array, assign: Int32Array, U: Float
  * Merging compares colours only, so a chain of close shades can join areas that
  * were drawn apart: dark rock, roof and night sky, or grey stone and tan skin. This puts them back, judged by
  * where the colours lie in the picture. `label` (unique colour -> cluster, changed in place) and K are the merged
- * clusters; distances are plain OKLab with the a and b differences times AREA_HUE. The toe used for merging
- * squeezes dark shades together, so a roof, a cliff and the night sky would never come apart.
+ * clusters; distances are OKLab with the a and b differences times AREA_HUE. The toe used for merging squeezes
+ * dark shades together, so a roof, a cliff and the night sky would never come apart: below AREA_DARK, where its
+ * slope falls under 1, lightness stays plain.
  *  - Every cluster is cut in two at its mean along lightness, a and b, each refined by one 2-means step.
  *  - A cut counts when both sides hold AREA_MIN cells, their centres lie AREA_TAU apart, and neighbouring cells
  *    fall on the same side clearly more often than chance (Cohen's kappa >= AREA_KAPPA), which rejects scattered
@@ -305,11 +306,12 @@ function splitGate(cells: Cells, cellU: Int32Array, assign: Int32Array, U: Float
  *  - The best cut goes first: squared centre distance x the square root of the Ward weight x kappa^2. The root
  *    lets a small, clearly different material win over one more step of a large texture.
  *  - After the last cut every colour settles on its nearest centre (at most AREA_SETTLE k-means rounds).
+ * Auto may end above K_MAX, up to AREA_MAX, on large pictures with many drawn colours (D122).
  * With fewer than AREA_CELLS cells per colour, `max` <= K and nothing changes: small sprites keep their palette.
  */
 function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain: number[], wt: Float64Array, K: number, max: number) {
   if (K >= max) return null
-  const nu = wt.length, U = Float64Array.from(plain, (v, i) => (i % 3 ? v * AREA_HUE : v)), before = K
+  const nu = wt.length, U = Float64Array.from(plain, (v, i) => (i % 3 ? v * AREA_HUE : v < AREA_DARK ? v : toeL(v) - toeL(AREA_DARK) + AREA_DARK)), before = K
   /** Best cut of cluster q: { gain, side } with side 0 | 1 per unique colour (-1 outside q), or null. */
   const cut = (q: number) => {
     const ids: number[] = [], at: number[] = [], m = [0, 0, 0]

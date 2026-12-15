@@ -509,7 +509,7 @@ describe('convert: degenerate inputs', () => {
     const t = performance.now(), { report, indexed } = convert(nn(uniqueColors(200, 200), 2), { targetW: 200, targetH: 200 })
     expect(report.grid.class).toBe('exact')
     expect(report.output.transparent).toBe(false)
-    expect(indexed.palette.length / 3).toBeLessThanOrEqual(64)
+    expect(indexed.palette.length / 3).toBeLessThanOrEqual(96) // the Auto ceiling (D122)
     expect(report.warnings).toContain('exact art quantized: 40000 unique colors > 256')
     expect(performance.now() - t).toBeLessThan(5000)
   })

@@ -30,7 +30,7 @@ The size score uses Pixilate's suggested dimensions, including weak suggestions,
 
 Install the prototype dependencies with Node 24.22.1. Run `cargo build --release` in `rust/` at revision `ef376e57e1c272633ca2dbf5f29ec3fcf6596465` of [Pixel Art Fixer](https://github.com/Retro-Diffusion/pixel-art-fixer). The tested executable's SHA-256 was `709b65188febcd65f0f1fae3e81cf7d969fc74dd7f14b24dfb5733972bf0cea8`.
 
-From the Pixilate repository root, with Pixilate engine revision `c9cb4d1` and the benchmark script present, run:
+From the Pixilate repository root, with the engine source of Pixilate revision `c9cb4d1` and the benchmark script from this revision, run:
 
 ```sh
 node prototype/scripts/reference-bench.mjs --reference /path/to/pixelfixer --seeds 1,2,3 --out .local/reference-results.json
