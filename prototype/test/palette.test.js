@@ -182,6 +182,23 @@ describe('buildPalette', () => {
     for (const colors of [2, 3]) expect(count(buildPalette(shades(48, 48, false), { colors }))).toBeLessThanOrEqual(colors)
   })
 
+  it('D125: a picture past 64 colors gets finer shades in its smooth areas, a small palette does not', () => {
+    // 80 flat blocks of clearly different colours beside one long smooth ramp
+    const scene = (blocks) => {
+      const w = 160, h = 160, c = { w, h, lab: new Float32Array(w * h * 3), alpha: new Uint8Array(w * h).fill(255), dominance: new Float32Array(w * h).fill(1) }
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const b = ((y >> 4) * 8 + ((x - 80) >> 3 > 7 ? 7 : (x - 80) >> 3)) % blocks
+        c.lab.set(x < 80 ? [0.35 + y * 0.003, 0.05, 0.05] : [0.3 + (b % 5) * 0.14, ((b / 5 | 0) % 4 - 1.5) * 0.09, ((b / 20 | 0) - 1.5) * 0.09], (y * w + x) * 3)
+      }
+      const ix = buildPalette(c), ramp = new Set()
+      for (let y = 0; y < h; y++) ramp.add(ix.index[y * w + 10])
+      return { colours: count(ix), shades: ramp.size }
+    }
+    const rich = scene(80), plain = scene(8)
+    expect(rich.colours).toBeGreaterThan(64)
+    expect(rich.shades).toBeGreaterThan(plain.shades)
+  })
+
   it('D116: a noisy gradient is not cut again where no border is drawn', () => {
     const r = rng(9), c = { w: 64, h: 64, lab: new Float32Array(4096 * 3), alpha: new Uint8Array(4096).fill(255), dominance: new Float32Array(4096).fill(1) }
     const noise = () => (r() * 2 - 1) * 0.012
