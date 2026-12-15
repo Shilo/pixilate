@@ -113,7 +113,7 @@ export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = f
   }
   // dedupe by RGB8 (first occurrence is the representative) with counts
   const keyOf = new Map(), cellU = new Int32Array(n).fill(-1), rgb = new Float64Array(3)
-  const Ulist = [], wlist = [], klist = []
+  const Ulist: number[] = [], wlist: number[] = [], klist: number[] = []
   for (let c = 0; c < n; c++) {
     if (!alpha[c] || (masked && masked[c])) continue
     let key = exactRgb ? exactRgb[c] : -1
@@ -233,7 +233,12 @@ export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = f
     const tinted = (q: number) => Math.hypot(Q[q * 3 + 1], Q[q * 3 + 2]) >= WHITE_TINT * N[q]
     for (let q = 0; q < K; q++) if (tinted(q)) lost += L[q]
     if (lost >= WHITE_CELLS) {
-      for (let i = 0; i < nu; i++) if (white(klist[i]) && tinted(uCluster[i])) uCluster[i] = K
+      // the whites, and every colour nearer to plain white than to its tinted entry
+      const far = (i: number, q: number) => (Ulist[i * 3] - Q[q * 3] / N[q]) ** 2 + (Ulist[i * 3 + 1] - Q[q * 3 + 1] / N[q]) ** 2 + (Ulist[i * 3 + 2] - Q[q * 3 + 2] / N[q]) ** 2
+      for (let i = 0; i < nu; i++) {
+        const q = uCluster[i], d = (Ulist[i * 3] - 1) ** 2 + Ulist[i * 3 + 1] ** 2 + Ulist[i * 3 + 2] ** 2
+        if (tinted(q) && (white(klist[i]) || d < far(i, q))) uCluster[i] = K
+      }
       splitK = ++K
     }
   }

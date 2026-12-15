@@ -1071,7 +1071,7 @@ describe('convertCandidates', () => {
       const { img, truth } = degrade(sprite('proc-icon'), PRESETS['fake-alpha'], 3) // seed 10 before D91: its Clean now agrees 98.3 % (light touch)
       const r = run(img, truth.sprite)
       expect(rec(r)).toEqual(['clean', 'noisy-grid-clean'])
-      expect(r.recommendation.evidence).toBe('recommended clean: noisy grid (noise orphans 19.4 % of opaque >= 4 %, 12 px >= 12, agreement 95.2 % >= 90 %, outline kept 0.18 vs 0.17)')
+      expect(r.recommendation.evidence).toBe('recommended clean: noisy grid (noise orphans 19.4 % of opaque >= 4 %, 12 px >= 12, agreement 96.8 % >= 90 %, outline kept 0.17 vs 0.17)')
       const noise = (id) => q4(indexImage(r.candidates.find((c) => c.id === id).image)).noise
       expect(noise('clean')).toBeLessThan(noise('grid'))
       expect(em(r, 'clean', truth.sprite, truth)).toBeGreaterThanOrEqual(em(r, 'grid', truth.sprite, truth) - 0.03)

@@ -182,6 +182,16 @@ describe('buildPalette', () => {
     for (const colors of [2, 3]) expect(count(buildPalette(shades(48, 48, false), { colors }))).toBeLessThanOrEqual(colors)
   })
 
+  it('D127: white highlights keep an entry beside a tinted light', () => {
+    const n = 1024, c = { w: 32, h: 32, lab: new Float32Array(n * 3), alpha: new Uint8Array(n).fill(255), dominance: new Float32Array(n).fill(1) }
+    const put = (i, rgb) => srgbToOklab(...rgb, c.lab, i * 3)
+    for (let i = 0; i < n; i++) put(i, i % 32 < 16 ? [252, 244, 215] : [52, 33, 61])
+    for (const i of [20, 21, 52, 53]) put(i, [251, 251, 252])
+    const ix = buildPalette(c)
+    expect([...ix.rgb.slice(ix.index[20] * 3, ix.index[20] * 3 + 3)]).toEqual([251, 251, 252])
+    expect([...ix.rgb.slice(ix.index[0] * 3, ix.index[0] * 3 + 3)]).toEqual([252, 244, 215])
+  })
+
   it('D125: a picture past 64 colors gets finer shades in its smooth areas, a small palette does not', () => {
     // 80 flat blocks of clearly different colours beside one long smooth ramp
     const scene = (blocks) => {
