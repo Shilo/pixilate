@@ -980,24 +980,29 @@ export function lockGrid(img: Image, countX: number, countY: number, { mask, pre
   const [b7, b8, b9] = pr.blockiness
   const jpeg = !!preset?.jpegStrict || b8 >= 1.2 * Math.max(b7, b9)
   const [X, Y] = [countX, countY].map((n, a) => {
-    const A = axes[a], p = A.len / n, ax = buildAxis(A, p, n)
-    // D52: elastic cuts rejected for their count, or regular cuts with the wrong count: count-constrained DP
-    if (!A.d2 && p >= 4 && n >= 2 && (ax.count !== n || (!ax.elastic && ax.gain >= 1.5))) {
-      const cc = countCuts(A.e, A.len, n, ax.phase)
-      if (cc) {
-        Object.assign(ax, { cuts: Float64Array.from(cc), count: n, elastic: false, countDP: true, coherence: coherence(A.x, cc), support: edgeSupport(A, cc, p) })
-        ev.push(`${a ? 'y' : 'x'}: count-constrained cuts (${n - 1} by DP; elastic missed the count)`)
-      }
-    }
-    if (ax.count !== n) { // a numeric edge case: fall back to n regular cells
-      let c = regularCuts(A.len, p, ax.phase)
-      if (c.length - 1 !== n) c = Array.from(regularAxis(A.len, p).cuts)
-      Object.assign(ax, { cuts: Float64Array.from(c), count: n, elastic: false, coherence: coherence(A.x, c), support: edgeSupport(A, c, p) })
-    }
-    return { ...ax, agreement: agreement(A.bands, A.len, p) }
+    const A = axes[a], ax = lockedAxis(A, n, ev, a ? 'y' : 'x')
+    return { ...ax, agreement: agreement(A.bands, A.len, ax.period) }
   })
   const { cls, confidence } = classify(pr, X, Y, jpeg, ev, null)
   return { x: X, y: Y, class: cls, confidence, evidence: ev, profile }
+}
+
+function lockedAxis(A: AxisSetup, n: number, ev?: string[], name?: string): Axis {
+  const p = A.len / n, ax = buildAxis(A, p, n)
+  // D52: elastic cuts rejected for their count, or regular cuts with the wrong count: count-constrained DP
+  if (!A.d2 && p >= 4 && n >= 2 && (ax.count !== n || (!ax.elastic && ax.gain >= 1.5))) {
+    const cc = countCuts(A.e, A.len, n, ax.phase)
+    if (cc) {
+      Object.assign(ax, { cuts: Float64Array.from(cc), count: n, elastic: false, countDP: true, coherence: coherence(A.x, cc), support: edgeSupport(A, cc, p) })
+      ev?.push(`${name}: count-constrained cuts (${n - 1} by DP; elastic missed the count)`)
+    }
+  }
+  if (ax.count !== n) { // a numeric edge case: fall back to n regular cells
+    let c = regularCuts(A.len, p, ax.phase)
+    if (c.length - 1 !== n) c = Array.from(regularAxis(A.len, p).cuts)
+    Object.assign(ax, { cuts: Float64Array.from(c), count: n, elastic: false, coherence: coherence(A.x, c), support: edgeSupport(A, c, p) })
+  }
+  return ax
 }
 
 // ---------------------------------------------------------------- drifting AI lattices (D98)
@@ -1611,5 +1616,130 @@ export function secondOpinion(img: Image, prior: Grid, opts: GridOptions): Grid 
     ...prior, x: X, y: Y, class: 'weak', confidence: score, suggestedSize: [x.n, y.n],
     evidence: [...prior.evidence, `${evidence}; accepted as weak`],
     warp: wx && wy ? { x: wx, y: wy } : null,
+  }
+}
+
+type InteriorCuts = Pick<Grid, 'x' | 'y' | 'warp'>
+
+/** Sample a stratified subset of cells, using the same two band lookups as cell sampling. */
+function interiorLoss(img: Image, grid: InteriorCuts, budget: number, salt: number) {
+  const { width: W, height: H, data } = img
+  const { x: X, y: Y, warp } = grid
+  const cells = X.count * Y.count, count = Math.min(cells, budget)
+  const colors = new Float32Array(48), l = new Float32Array(16), a = new Float32Array(16), b = new Float32Array(16)
+  const offsets = new Int32Array(16)
+  const rgba = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  let far = 0
+  for (let i = 0; i < count; i++) {
+    const start = Math.floor(i * cells / count), end = Math.floor((i + 1) * cells / count)
+    const cell = start + ((Math.imul(i + 1 + salt, 0x9e3779b9) ^ (i >>> 3)) >>> 0) % (end - start)
+    const x = cell % X.count, y = Math.floor(cell / X.count)
+    let x0 = X.cuts[x], x1 = X.cuts[x + 1], y0 = Y.cuts[y], y1 = Y.cuts[y + 1]
+    if (warp) for (let round = 0; round < 2; round++) {
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+      x0 = warpCut(warp.x, x, cy); x1 = warpCut(warp.x, x + 1, cy)
+      y0 = warpCut(warp.y, y, cx); y1 = warpCut(warp.y, y + 1, cx)
+    }
+    let j = 0
+    for (let v = 1; v <= 4; v++) {
+      const py = Math.min(H - 1, Math.max(0, Math.floor(y0 + (y1 - y0) * v / 5)))
+      for (let u = 1; u <= 4; u++) {
+        const px = Math.min(W - 1, Math.max(0, Math.floor(x0 + (x1 - x0) * u / 5)))
+        offsets[j++] = py * W + px
+      }
+    }
+    const first = rgba.getUint32(4 * offsets[0])
+    if (offsets.every((offset) => rgba.getUint32(4 * offset) === first)) continue
+    for (let j = 0; j < offsets.length; j++) {
+      const p = 4 * offsets[j]
+      if (data[p + 3] < 128) {
+        colors[3 * j] = 2; colors[3 * j + 1] = colors[3 * j + 2] = 0
+      } else srgbToOklab(data[p], data[p + 1], data[p + 2], colors, 3 * j)
+      l[j] = colors[3 * j]; a[j] = colors[3 * j + 1]; b[j] = colors[3 * j + 2]
+    }
+    const L = l.sort()[8], A = a.sort()[8], B = b.sort()[8]
+    for (let p = 0; p < colors.length; p += 3) {
+      if (Math.abs(colors[p] - L) + Math.abs(colors[p + 1] - A) + Math.abs(colors[p + 2] - B) > 0.1) far++
+    }
+  }
+  return far / (16 * count)
+}
+
+/** D124: verify count changes using cell interiors. An existing grid must vouch for the picture. */
+export function verifyInterior(img: Image, prior: Grid, opts: GridOptions): Grid {
+  if (opts.mask || opts.preset?.jpegStrict || prior.profile !== 'd1' ||
+      (prior.class !== 'grid' && prior.class !== 'weak') || prior.confidence >= 0.8) return prior
+  const { width: W, height: H } = img
+  const nx = prior.x.count, ny = prior.y.count, px = W / nx, py = H / ny
+  if (Math.min(nx, ny) < 24 || Math.min(px, py) < 4 || Math.max(px / py, py / px) > 1.15) return prior
+  const hypotheses: Pair[] = []
+  const square = (x: number) => hypotheses.push([x, Math.round(x * H / W)])
+  // Test half cells only when the current reading is weak. Include exact doubling
+  // for pictures with partial cells at the frame.
+  if (prior.class === 'weak' && Math.min(px, py) >= 8) {
+    hypotheses.push([2 * nx, 2 * ny])
+    const twice = Math.round(nx + W / py)
+    for (let d = -1; d <= 1; d++) square(twice + d)
+  }
+  // When drift replaced coherent spectral evidence, check that pitch, using
+  // the axis that measured it to recover a near-square pair.
+  if (prior.base) {
+    for (const [axis, len, old] of [[prior.base.x, W, nx], [prior.base.y, H, ny]] as const) {
+      const n = Math.round(len / axis.period)
+      if ((axis.agreement ?? 0) < 0.5 || n < old * 1.04 || n > old * 1.25) continue
+      const x = Math.round(W / axis.period)
+      square(x)
+      square(x + 1)
+    }
+  }
+  if (!hypotheses.length) return prior
+  const { pr, axes } = edgeSetup(img, opts.mask, 'd1', opts.edges)
+  const [b7, b8, b9] = pr.blockiness
+  if (b8 >= 1.2 * Math.max(b7, b9)) return prior
+  const sample = (g: InteriorCuts) => interiorLoss(img, g, 384, 0)
+  const priorLoss = sample(prior)
+  if (priorLoss < 0.015) return prior
+  const mx = new Map<number, Axis>(), my = new Map<number, Axis>()
+  const lock = (axis: number, n: number, cache: Map<number, Axis>) => {
+    const old = cache.get(n)
+    if (old) return old
+    const fresh = lockedAxis(axes[axis], n)
+    cache.set(n, fresh)
+    return fresh
+  }
+  const cuts = (x: number, y: number): InteriorCuts => ({ x: lock(0, x, mx), y: lock(1, y, my) })
+  const current = cuts(nx, ny), currentLoss = sample(current)
+  if (currentLoss < 0.015) return prior
+  const normal = (g: InteriorCuts, raw: number) => raw * Math.sqrt(g.x.count * g.y.count / (nx * ny))
+  const seen = new Set([nx * (H + 1) + ny])
+  const candidates: { g: InteriorCuts; score: number }[] = []
+  for (const [x, y] of hypotheses) {
+    const key = x * (H + 1) + y
+    if (seen.has(key) || x > W / 4 || y > H / 4 || x < nx || y < ny) continue
+    seen.add(key)
+    const g = cuts(x, y)
+    candidates.push({ g, score: normal(g, sample(g)) })
+  }
+  candidates.sort((a, b) => a.score - b.score)
+  if (!candidates.length || candidates[0].score >= Math.min(priorLoss, currentLoss) * (prior.warp ? 1.25 : 0.8)) return prior
+
+  const confirm = (g: InteriorCuts) => interiorLoss(img, g, 2000, 113)
+  const baseline = Math.min(confirm(prior), confirm(current))
+  let best: InteriorCuts | null = null, bestScore = baseline * 0.74
+  for (const { g } of candidates.slice(0, 2)) {
+    if (prior.warp) {
+      const x = bandCuts(pr.fx, W, H, g.x.cuts, g.x.period, g.y.period)
+      const y = bandCuts(pr.fy, H, W, g.y.cuts, g.y.period, g.x.period)
+      if (x && y) g.warp = { x, y }
+    }
+    const raw = confirm(g), score = normal(g, raw)
+    if (score >= bestScore || raw >= 0.09 || baseline - raw < 0.006) continue
+    best = g
+    bestScore = score
+  }
+  if (!best) return prior
+  return { ...prior, ...best, warp: best.warp ?? null, base: null, interiorVerified: true,
+    suggestedSize: [best.x.count, best.y.count],
+    evidence: [...prior.evidence, `interior loss: ${nx}x${ny} -> ${best.x.count}x${best.y.count}, normalized loss down ${Math.round(100 * (1 - bestScore / baseline))}%`],
   }
 }

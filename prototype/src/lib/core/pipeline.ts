@@ -13,7 +13,7 @@ type NativeTrim = { box: Box | null; cells: Pair }
 // analysis (generator report, background estimate, grid), route (grid | raster), explicit background
 // stage, Trim, Stretch/Contain/Cover, palette, optional Clean profile, placement, final validator, report.
 // Pure and synchronous; the worker calls convert() or convertCandidates().
-import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lockGrid, secondOpinion } from './grid.ts'
+import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lockGrid, secondOpinion, verifyInterior } from './grid.ts'
 import { sampleCells } from './sample.ts'
 import { buildPalette, nearest as nearestEntry } from './palette.ts'
 import { analyzeBackground, calmStrays, cleanup, peelBlends, removeBackground, surfaceAt } from './cleanup.ts'
@@ -175,6 +175,12 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
     grids.set(key, grid)
     return grid
   }
+  const gridOpts = { mask, edges, preset: gen.preset }
+  const checkInterior = !o.trim && !o.background && !mask && !gen.preset.jpegStrict && ramp < 0.15 && noisy! < DRIFT_NOISY
+  const suggestGrid = (prior: Grid) => {
+    const result = secondOpinion(img, prior, gridOpts)
+    return checkInterior ? verifyInterior(img, result, gridOpts) : result
+  }
   let grid = readGrid(o.trim ? undefined : o.targetW ?? undefined, o.trim ? undefined : o.targetH ?? undefined)
   // The direct and raster resizes use the same picture fit when a whole multiple enables drift recovery.
   let fitGrid = grid.base && o.targetW && o.targetH && !o.trim &&
@@ -186,9 +192,17 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
     // D120: at the size the second opinion suggests, sample its lattice instead of reducing without one.
     const own = secondOpinion(img, grid, { mask, edges })
     if (own.x !== grid.x && own.x.count === o.targetW && own.y.count === o.targetH) grid = fitGrid = own
+    // D124: evaluate the unhinted reading used by analyze(), and use the
+    // verified cuts only at their detected size.
+    if (checkInterior && grid.class !== 'exact' && grid.profile !== 'd2' &&
+        grid.confidence < 0.8 && Math.min(o.targetW, o.targetH) >= 24 &&
+        W / o.targetW >= 4 && H / o.targetH >= 4) {
+      const verified = suggestGrid(readGrid())
+      if (verified.interiorVerified && verified.x.count === o.targetW && verified.y.count === o.targetH) grid = fitGrid = verified
+    }
   }
   lap('grid')
-  return { img, gen, wm, bg, mask, grid, fitGrid, ramp, timingsMs, edges, readGrid, memo: new Map<unknown, unknown>() }
+  return { img, gen, wm, bg, mask, grid, fitGrid, ramp, timingsMs, edges, readGrid, suggestGrid, memo: new Map<unknown, unknown>() }
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000
@@ -256,7 +270,7 @@ const generatorReport = (gen: ReturnType<typeof detectGenerator>) => ({ family: 
 export function analyze(img: Image, opts: Options = {}, bytes: Uint8Array | null = null) {
   const o = normalize(opts, false)
   const A = analysis(img, o, bytes)
-  const grid = o.manualPeriod || o.targetW || o.targetH ? A.grid : secondOpinion(A.img, A.grid, { mask: A.mask, edges: A.edges })
+  const grid = o.manualPeriod || o.targetW || o.targetH ? A.grid : A.suggestGrid(A.grid)
   return { grid: gridReport(grid, grid, [0, 0]), generator: generatorReport(A.gen), suggestedSize: suggestedSizeOf(grid) }
 }
 
@@ -623,7 +637,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
     const at = (nx: number, ny: number) => `${box} ${nx}x${ny}`
     const lock = (nx: number, ny: number) => {
       // D98: a drifting lattice (or its crop) at its own count is not solved again
-      const L = memo('lock ' + at(nx, ny), () => src === img && grid.profile === 'aligned' && nx === N0 && ny === M0 ? grid
+      const L = memo('lock ' + at(nx, ny), () => src === img && (grid.profile === 'aligned' || grid.interiorVerified) && nx === N0 && ny === M0 ? grid
         : g.warp && nx === g.x.count && ny === g.y.count ? g : lockGrid(src, nx, ny, { mask: gmask, preset: gen.preset, profile: grid.profile, edges: src === img ? A.edges : null }))
       lap('grid')
       return L
