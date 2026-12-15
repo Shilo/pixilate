@@ -54,14 +54,14 @@ test('samples follow the real import path and help and theme controls work', asy
   for (const open of [false, true]) {
     if (open) await page.locator('.style-info summary').click()
     const heights = new Set<number>(), texts = new Set<string>()
-    for (const id of ['original', 'nearest', 'grid', 'smooth', 'clean']) {
+    for (const id of ['original', 'nearest', 'adaptive', 'grid', 'smooth', 'clean']) {
       await page.locator(`.styles input[value=${id}]`).locator('..').click()
       await expect(page.locator(`.styles input[value=${id}]`)).toBeChecked()
       await expect(description).toHaveCount(1)
       texts.add(await description.innerText())
       heights.add(await page.locator('#panel-style').evaluate(node => node.getBoundingClientRect().height))
     }
-    expect(texts.size).toBe(5)
+    expect(texts.size).toBe(6)
     expect([...heights]).toHaveLength(1)
   }
   await expect(warnings).toContainText('compatibility mode')
@@ -141,7 +141,7 @@ test('short landscape can reach Size, Tools, enlargement and download by touch o
   const width = page.getByRole('spinbutton', { name: 'Width' })
   if (touch) await width.tap()
   else {
-    await button(page, 'Presets').focus()
+    await button(page, 'Size Presets').focus()
     await page.keyboard.press('Tab')
   }
   await expect(width).toBeFocused()
@@ -177,7 +177,7 @@ test('the focused size field stays above a resized viewport and keeps its draft'
   await page.setViewportSize({ width: 390, height: 844 })
   await openCat(page)
   await button(page, /^Size,/).press('Enter')
-  const heading = page.getByRole('heading', { name: 'Size', exact: true })
+  const heading = page.getByRole('heading', { name: 'Size Presets', exact: true })
   await expect(heading).toBeFocused()
   await expect(heading).toHaveCSS('outline-style', 'solid')
   const width = page.getByRole('spinbutton', { name: 'Width' })

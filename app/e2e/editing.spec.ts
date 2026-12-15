@@ -28,8 +28,8 @@ function gradient(name: string, block = 1) {
 async function openRaster(page: Page) {
   await page.goto('/')
   await page.locator('input[type=file]').setInputFiles(gradient('ramp.png'))
-  const width = page.getByRole('spinbutton', { name: 'Width' })
-  const height = page.getByRole('spinbutton', { name: 'Height' })
+  const width = page.locator('#size-w')
+  const height = page.locator('#size-h')
   const save = page.locator('#save')
   await expect(width).toHaveValue('64') // never above the picture
   await expect(height).toHaveValue('64')
@@ -79,8 +79,8 @@ test('a manual grid sets the size, and dropping it returns to the starting size'
   const { width, height, save } = await openRaster(page)
   await expect(page.locator('#grid-state')).toContainText('No pixel grid found')
   await page.locator('#grid-toggle').click()
-  const across = page.getByRole('spinbutton', { name: 'Across' })
-  const down = page.getByRole('spinbutton', { name: 'Down' })
+  const across = page.locator('#grid-w')
+  const down = page.locator('#grid-h')
   await across.fill('16')
   await expect(down).toHaveValue('16') // squares stay square
   await page.locator('#grid-override').getByRole('button', { name: 'Keep shape' }).click()
@@ -227,7 +227,7 @@ test('animated input uses the same still for comparison and conversion', async (
   await page.locator('input[type=file]').setInputFiles({ name: 'animated.gif', mimeType: 'image/gif', buffer })
   await expect(page.getByRole('button', { name: /Image and examples, animated.gif/ })).toBeVisible()
   const save = page.locator('#save')
-  const size = page.getByRole('spinbutton', { name: 'Width' })
+  const size = page.locator('#size-w')
   await size.fill('1')
   await size.press('Enter')
   await expect(save).toBeEnabled()
@@ -243,21 +243,21 @@ test('animated input uses the same still for comparison and conversion', async (
 
 async function showStyles(page: Page) {
   if (!await page.locator('.styles').isVisible()) await page.getByRole('button', { name: 'Style', exact: true }).click()
-  await expect(page.locator('.styles .name')).toHaveText(['Clean', 'Faithful', 'Smooth', 'Nearest', 'Bilinear'])
+  await expect(page.locator('.styles .name')).toHaveText(['Clean', 'Faithful', 'Smooth', 'Adaptive', 'Nearest', 'Bilinear'])
 }
 
-test('five styles remain selectable for identical outputs and save the selected pixels', async ({ page }) => {
+test('six styles remain selectable for identical outputs and save the selected pixels', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('#save')).toBeEnabled()
   await showStyles(page)
   const tiles = page.locator('.styles .swatch')
-  await expect(tiles.locator('canvas')).toHaveCount(5)
+  await expect(tiles.locator('canvas')).toHaveCount(6)
   const sizes = await tiles.evaluateAll(nodes => nodes.map(n => [n.clientWidth, n.clientHeight]))
-  // the plain resizes sit in a smaller second row
-  expect(new Set(sizes.slice(0, 3).map(String)).size).toBe(1)
-  expect(new Set(sizes.slice(3).map(String)).size).toBe(1)
-  expect(sizes[3][0]).toBeLessThan(sizes[0][0])
-  await expect(page.locator('.styles .plain .name')).toHaveText(['Nearest', 'Bilinear'])
+  for (const [w, h] of sizes) {
+    expect(Math.abs(w / h - 1.6)).toBeLessThan(.05)
+    expect(Math.abs(w - sizes[0][0])).toBeLessThanOrEqual(1)
+  }
+  expect(new Set(await tiles.evaluateAll(nodes => nodes.map(n => Math.round(n.getBoundingClientRect().top)))).size).toBe(2)
   await expect(page.locator('.styles .on .best')).toBeVisible()
   const description = page.locator('.descriptions .on')
   await expect(page.locator('.export-bar')).toHaveClass(/primary/)
@@ -283,7 +283,7 @@ test('five styles remain selectable for identical outputs and save the selected 
   await expect(page.locator('#save')).toHaveAccessibleName(/16\s*×\s*16/)
   await showStyles(page)
   const stage = page.getByRole('group', { name: 'Preview', exact: true })
-  for (const [i, id] of ['clean', 'grid', 'smooth', 'nearest', 'original'].entries()) {
+  for (const [i, id] of ['clean', 'grid', 'smooth', 'adaptive', 'nearest', 'original'].entries()) {
     await stage.press(String(i + 1))
     await expect(page.locator('.styles input').nth(i)).toBeChecked()
     expect(await savePng(page, 16, 16)).toContain('-' + ({ grid: 'faithful', original: 'bilinear' }[id] ?? id) + '-')
@@ -384,8 +384,8 @@ test('the crop survives quick toggling, an unlinked size and a new grid', async 
   await width.press('Enter')
   await expect(save).toHaveAccessibleName('Save PNG · 12 × 18')
   await page.locator('#grid-toggle').click()
-  await page.getByRole('spinbutton', { name: 'Across' }).fill('8')
-  await page.getByRole('spinbutton', { name: 'Across' }).press('Enter')
+  await page.locator('#grid-w').fill('8')
+  await page.locator('#grid-w').press('Enter')
   await expect(page.getByRole('button', { name: 'Go back to 16 × 16' })).toBeVisible()
   await expect(save).toBeEnabled()
   await expect(save).toHaveAccessibleName('Save PNG · 12 × 18')
@@ -421,7 +421,7 @@ test('adjusting the pixel grid shows its lines on the original and then returns 
   await toggle.click()
   await expect(view('Before')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.cuts')).toBeVisible()
-  await page.getByRole('button', { name: 'Across: one less' }).click()
+  await page.getByRole('button', { name: 'Width, Pixel grid: one less' }).click()
   await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 143 × 95')
   await page.getByRole('button', { name: 'Go back to 144 × 96' }).click()
   await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 144 × 96')
@@ -437,8 +437,8 @@ test('direct styles bypass a manual grid without clearing it or changing the rec
   expect(await savePng(page, 64, 64)).toContain('-bilinear-')
   if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click()
   await page.locator('#grid-toggle').click()
-  const across = page.getByRole('spinbutton', { name: 'Across' })
-  const down = page.getByRole('spinbutton', { name: 'Down' })
+  const across = page.locator('#grid-w')
+  const down = page.locator('#grid-h')
   await across.fill('16')
   await down.fill('16')
   await down.press('Enter')
@@ -477,7 +477,7 @@ test('Clean exports a continuous antenna and respects an intentional source cut'
     const buffer = Buffer.from(encodePng(radio(39, 30, CLEAR, 0, 2, cut)))
     await page.locator('input[type=file]').setInputFiles({ name: 'radio.png', mimeType: 'image/png', buffer })
     await expect(page.locator('#save')).toHaveAccessibleName(/39\s*×\s*30/)
-    const width = page.getByRole('spinbutton', { name: 'Width' })
+    const width = page.locator('#size-w')
     if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click()
     await width.fill('13')
     await width.press('Enter')
@@ -502,8 +502,8 @@ test('Clean exports a continuous antenna and respects an intentional source cut'
 test('dropping a manual grid keeps the selected colour limit on Bilinear', async ({ page }) => {
   const { save } = await openRaster(page)
   await page.locator('#grid-toggle').click()
-  await page.getByRole('spinbutton', { name: 'Across' }).fill('16')
-  const down = page.getByRole('spinbutton', { name: 'Down' })
+  await page.locator('#grid-w').fill('16')
+  const down = page.locator('#grid-h')
   await expect(down).toHaveValue('16')
   await down.press('Enter')
   await expect(page.locator('#save')).toHaveAccessibleName(/16\s*×\s*16/)
@@ -520,7 +520,7 @@ test('dropping a manual grid keeps the selected colour limit on Bilinear', async
   const drop = page.getByRole('button', { name: 'Stop using this grid' })
   if (!await drop.isVisible()) await page.locator('#grid-toggle').click()
   await drop.click()
-  await expect(page.getByRole('spinbutton', { name: 'Width' })).toHaveValue('64')
+  await expect(page.locator('#size-w')).toHaveValue('64')
   await expect(page.locator('#save')).toHaveAccessibleName(/64\s*×\s*64/)
   await expect(page.locator('#panel-colours button[aria-pressed=true]')).toHaveText('4')
   const [download] = await Promise.all([page.waitForEvent('download'), save.click()])

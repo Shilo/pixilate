@@ -45,9 +45,9 @@ async function bytes(download: Download): Promise<Buffer> {
 async function openAt16(page: Page, input: Buffer): Promise<void> {
   await page.locator('input[type=file]').setInputFiles({ name: 'procedural.png', mimeType: 'image/png', buffer: input })
   await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels/ })).toBeVisible()
-  const presets = page.getByRole('group', { name: 'Common sizes (long side)', exact: true })
+  const presets = page.getByRole('group', { name: 'Presets', exact: true })
   if (!await page.getByRole('spinbutton', { name: 'Width' }).isVisible()) await page.getByRole('button', { name: /^Size,/ }).click()
-  await page.getByRole('button', { name: 'Presets', exact: true }).click()
+  await page.getByRole('button', { name: 'Size Presets', exact: true }).click()
   await presets.getByRole('button', { name: '16 × 16', exact: true }).click()
   await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels, .*Nearest/ })).toBeVisible()
   await expect(page.getByRole('img', { name: /^Pixel art, 16 by 16 pixels/ })).toBeVisible()

@@ -152,6 +152,16 @@ h1, h2, h3, p { margin: 0; }
 .section-head h2 { display: flex; align-items: center; gap: 9px; margin-right: auto; scroll-margin-block: 16px; border-radius: 5px; }
 .section-head .block-title .icon { color: var(--gl-color-text-muted); width: 17px; height: 17px; }
 .section-head .text-action { min-height: 24px; }
+/* A header that opens and closes what is below it: the whole line is the button. */
+.section-head h2:has(.section-toggle) { flex: 1; }
+.section-toggle {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; margin-block: -6px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; font: inherit; letter-spacing: inherit; text-align: start; cursor: pointer;
+}
+.section-toggle .icon { width: 17px; height: 17px; color: var(--gl-color-text-muted); }
+.section-toggle .value { margin-inline-start: auto; text-align: end; font-size: .8125rem; font-weight: 450; letter-spacing: 0; color: var(--gl-color-text-muted); }
+.section-toggle .chevron { width: 16px; height: 16px; }
+.section-toggle[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 .block fieldset { display: grid; min-width: 0; margin: 0; padding: 0; gap: 12px; border: 0; }
 .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
 /* Alternatives share one cell: the tallest sets the height, so choosing another never moves the page. */
@@ -201,7 +211,7 @@ h1, h2, h3, p { margin: 0; }
   .top, .menu, #more-menu { --head-h: calc(104px + env(safe-area-inset-top)); }
   .block .section-head h2 { flex-basis: 100%; }
   .dock .section-head { gap: 4px; justify-content: space-between; }
-  .dock .block-title .icon { display: none; }
+  .dock .block-title .icon:not(.chevron) { display: none; }
   .dock .glass-input-wrap__suffix { display: none; }
   .dock .glass-input-wrap .glass-input { padding-inline: 4px; }
   .dock .chips.presets { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -209,7 +219,7 @@ h1, h2, h3, p { margin: 0; }
 }
 @media (max-width: 355px) {
   .block { padding-inline: 13px; }
-  .section-head .block-title .icon { display: none; }
+  .block-title .icon:not(.chevron) { display: none; }
 }
 button:disabled, fieldset:disabled { opacity: .5; cursor: not-allowed; }
 .linkish, .text-action, .icon-btn, .pill-btn {
@@ -240,15 +250,18 @@ svg.icon, .glass-btn svg.icon { width: 19px; height: 19px; fill: none; stroke: c
 .glass-segmented .glass-segmented__item { border-radius: 7px; font-size: .875rem; min-height: 32px; color: var(--gl-color-text-muted); }
 .glass-segmented__item[aria-pressed="true"] { background: var(--seg-on); box-shadow: var(--seg-on-shadow); color: var(--gl-color-text-heading); font-weight: 620; }
 .glass-segmented__item:focus-visible, .glass-segmented__item[aria-pressed="true"]:focus-visible { box-shadow: none; outline: 2px solid var(--ring); outline-offset: 1px; }
+/* The invisible input is absolutely positioned: without this it escapes a scrolling panel, and focusing it scrolls the window around it. */
+.glass-toggle { position: relative; }
 .glass-toggle__track { background: var(--switch); border: 1px solid transparent; }
 .glass-toggle__input:checked + .glass-toggle__track { border-color: transparent; background: var(--gl-color-primary); }
 @media (any-pointer: coarse) {
-  .chips button, .glass-segmented .glass-segmented__item, .linkish, .icon-btn, .pill-btn, .text-action, .section-head .text-action, .glass-input { min-height: 44px; }
+  .chips button, .glass-segmented .glass-segmented__item, .linkish, .icon-btn, .pill-btn, .text-action, .section-head .text-action, .section-toggle, .glass-input { min-height: 44px; }
   .chips button, .glass-segmented__item, .icon-btn, .text-action { min-width: 44px; }
   .icon-btn { height: 44px; }
 }
 @media (hover: hover) {
   .icon-btn:not(:disabled):not([aria-disabled="true"]):hover, .pill-btn:not(:disabled):hover, .chips .glass-badge:hover { background: var(--hover); color: var(--gl-color-text); }
+  .section-toggle:hover :is(.icon, .value) { color: var(--gl-color-text-heading); }
   .text-action:not(:disabled):hover, .glass-segmented__item:not(:disabled):hover { color: var(--gl-color-text-heading); }
 }
 /* ---- Spinner (GlassKit has none) ---- */

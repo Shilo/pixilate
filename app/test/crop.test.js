@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { cutStyles, drawnBox, gridTimes } from '../src/lib/crop.ts'
+import { around, cutStyle, drawnBox, gridTimes } from '../src/lib/crop.ts'
 
 const picture = (width, height, inked) => {
   const data = new Uint8ClampedArray(width * height * 4)
@@ -8,13 +8,14 @@ const picture = (width, height, inked) => {
 }
 
 describe('Crop empty space', () => {
-  test('the box covers every pixel-art style and ignores the plain resizes', () => {
-    const styles = [{ id: 'grid', image: picture(8, 8, [[3, 3]]) }, { id: 'smooth', image: picture(8, 8, [[5, 2]]) }, { id: 'nearest', image: picture(8, 8, [[0, 7]]) }]
-    expect(drawnBox(styles)).toEqual([3, 2, 6, 4])
-    expect(drawnBox(styles, 2)).toEqual([2, 2, 6, 4]) // whole squares at twice the grid
+  test('each style has its own box, and one frame holds them all', () => {
+    const boxes = [picture(8, 8, [[3, 3], [5, 2]]), picture(8, 8, [[0, 6], [2, 3]])].map((p) => drawnBox(p))
+    expect(boxes).toEqual([[3, 2, 6, 4], [0, 3, 3, 7]])
+    expect(around(boxes)).toEqual([0, 2, 6, 7])
+    expect(drawnBox(picture(8, 8, [[3, 3], [5, 2]]), 2)).toEqual([2, 2, 6, 4]) // whole squares at twice the grid
   })
   test('faint pixels are no drawing, and an empty picture has no box', () => {
-    expect(drawnBox([{ id: 'grid', image: picture(4, 4, [[1, 1, 127]]) }])).toBeNull()
+    expect(drawnBox(picture(4, 4, [[1, 1, 127]]))).toBeNull()
   })
   test('whole multiples of the grid', () => {
     const g = { cols: 12, rows: 10 }
@@ -25,7 +26,7 @@ describe('Crop empty space', () => {
     const image = picture(4, 4, [[1, 1], [2, 1], [2, 2]])
     const report = { route: 'grid', grid: { cuts: { x: [0, 9, 20, 31, 40], y: [0, 10, 20, 30, 40] } }, fit: { offset: [0, 0], resized: [4, 4] }, output: { width: 4, height: 4, colors: 3, transparent: true } }
     const raster = { ...report, route: 'raster', output: { ...report.output, colors: null } }
-    const [a, b] = cutStyles([{ id: 'grid', image, report }, { id: 'nearest', image, report: raster }], [1, 1, 3, 3], [2, 2], 40, 40)
+    const done = new Map(), [a, b] = [{ id: 'grid', image, report }, { id: 'nearest', image, report: raster }].map((s) => cutStyle(s, [1, 1, 3, 3], [2, 2], 40, 40, done))
     expect(a.image.data).toBe(b.image.data)
     expect([...a.image.data.slice(0, 4)]).toEqual([10, 10, 7, 255])
     expect(a.report).toMatchObject({ trim: { box: [9, 10, 31, 30], cells: [2, 2] }, output: { width: 2, height: 2, colors: 3, transparent: true }, fit: { resized: [2, 2] }, grid: { cuts: { x: [9, 31], y: [10, 30] } } })

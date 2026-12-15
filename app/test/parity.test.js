@@ -47,8 +47,8 @@ test.each([['lighthouse', 144, 96], ['cat', 36, 30], ['island', 36, 34], ['potio
     const info = await ask(handle, { type: 'open', jobId: 1, bytes, mime: 'image/png', analyze: true })
     expect(info.grid.suggestedSize).toEqual([w, h])
     const result = await ask(handle, { type: 'convert', jobId: 2, opts: toEngineOpts({ w, h }) })
-    // Five distinct pictures: Original is the source resized to the size (D78), the others are pixel art.
-    expect(new Set(result.candidates.map(candidate => candidate.hash)).size).toBe(5)
+    // Six distinct pictures: Original is the source resized to the size (D78), the others are pixel art.
+    expect(new Set(result.candidates.map(candidate => candidate.hash)).size).toBe(6)
     const best = result.candidates.find(candidate => candidate.id === result.recommended)
     expect(Buffer.from(best.png).equals(sample('-thumb'))).toBe(true)
   }, 15000,
@@ -173,15 +173,18 @@ test('Crop empty space cuts the picture and leaves every pixel of the drawing as
     const side = n * scale, W = 6 * scale, H = 9 * scale, left = 4 * scale, top = Math.floor(3 * scale)
     const whole = await ask(handle, { type: 'convert', jobId: 2, opts: size(side, side) })
     const cut = await ask(handle, { type: 'convert', jobId: 3, opts: { ...size(side, side), trim: { basis: 'cells' } }, crop: { grid } })
-    expect(whole.size).toBeUndefined()
-    const [x0, y0, x1, y1] = cut.cut, w = x1 - x0, h = y1 - y0
-    expect(cut.size).toEqual([w, h])
-    if (scale !== 1.5) expect([x0, y0, w, h]).toEqual([left, top, W, H])
-    else for (const [a, b] of [[w, W], [h, H]]) expect(Math.abs(a - b)).toBeLessThanOrEqual(1)
-    for (const id of ['grid', 'clean', 'smooth', 'nearest', 'original']) {
-      const a = whole.candidates.find(c => c.id === id), b = cut.candidates.find(c => c.id === id)
-      if (!a) continue // Clean can be the same picture as Faithful
+    expect(whole.frame).toBeUndefined()
+    expect(cut.candidates.map(c => c.id)).toEqual(whole.candidates.map(c => c.id))
+    for (const b of cut.candidates) {
+      const id = b.id, a = whole.candidates.find(c => c.id === id), [x0, y0, x1, y1] = b.cut, w = x1 - x0, h = y1 - y0
+      if (scale !== 1.5) expect([x0, y0, w, h]).toEqual([left, top, W, H])
+      else for (const [a, b] of [[w, W], [h, H]]) expect(Math.abs(a - b)).toBeLessThanOrEqual(1)
       expect([b.width, b.height]).toEqual([w, h])
+      expect([cut.frame[0] <= x0, cut.frame[1] <= y0, cut.frame[2] >= x1, cut.frame[3] >= y1]).toEqual([true, true, true, true])
+      if (scale === 1.5) { // no style keeps an empty row or column
+        const drawn = (x, y) => b.rgba[4 * (y * w + x) + 3] > 127, cols = [...Array(w).keys()], rows = [...Array(h).keys()]
+        expect([cols.some(x => drawn(x, 0)), cols.some(x => drawn(x, h - 1)), rows.some(y => drawn(0, y)), rows.some(y => drawn(w - 1, y))], id).toEqual([true, true, true, true])
+      }
       for (let y = 0; y < h; y++) {
         const from = 4 * ((y + y0) * side + x0)
         expect(Buffer.from(b.rgba.subarray(4 * y * w, 4 * (y + 1) * w)).equals(Buffer.from(a.rgba.subarray(from, from + 4 * w))), `${id} ${scale}x row ${y}`).toBe(true)
@@ -190,7 +193,7 @@ test('Crop empty space cuts the picture and leaves every pixel of the drawing as
     for (const c of cut.candidates) {
       expect(c.report.trim.cells, c.id).toEqual([6, 9])
       if (scale !== 1.5) expect(c.report.trim.box, c.id).toEqual([48, 36, 120, 144])
-      expect(c.report.output).toMatchObject({ width: w, height: h })
+      expect(c.report.output).toMatchObject({ width: c.width, height: c.height })
     }
   }
 })
@@ -228,7 +231,7 @@ test('a grid override gives the engine output for the same manualPeriod', async 
   expect(g.hash).toBe(await canonicalHash(one.image))
 }, 60000)
 
-test('the source keeps its full dimensions and direct styles ignore every correction but the colour limit', async () => {
+test('the source keeps its full dimensions and direct styles follow the colour limit and the tools but not the grid', async () => {
   const width = 1200, height = 24, data = new Uint8ClampedArray(width * height * 4)
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
     data.set([x % 251, y * 8, x % 127, 255], 4 * (width * y + x))
@@ -240,9 +243,10 @@ test('the source keeps its full dimensions and direct styles ignore every correc
   const opts = { targetW: 300, targetH: 6, manualPeriod: [4, 4], colors: 4, trim: true, background: 'auto' }
   const r = await ask(handle, { type: 'convert', jobId: 2, opts })
   const limited = r.candidates.find(c => c.id === 'nearest'), original = r.candidates.find(c => c.id === 'original')
-  expect(limited.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 4, background: false, trim: false })
-  // Original is the source resized to the size (D78), then limited; the grid, trim and background stay off.
-  expect(original.report.recipe.options).toMatchObject({ targetW: 300, targetH: 6, colors: 4, manualPeriod: null, background: false, trim: false })
+  expect(limited.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 4, background: { mode: 'auto' }, trim: false })
+  // Original is the source resized to the size (D78), then limited; the grid stays off. The background is asked for (D114) but refused here.
+  expect(original.report.recipe.options).toMatchObject({ targetW: 300, targetH: 6, colors: 4, manualPeriod: null, background: { mode: 'auto' }, trim: false })
+  for (const c of [limited, original]) expect(c.report.background.applied).toBe(false)
   expect([original.width, original.height]).toEqual([300, 6])
   expect(original.hash).toBe(await canonicalHash(originalStyle({ width, height, data }, { targetW: 300, targetH: 6, colors: 4 }).image))
   for (const c of [limited, original]) expect(c.report.output.colors).toBeLessThanOrEqual(4)
@@ -250,8 +254,8 @@ test('the source keeps its full dimensions and direct styles ignore every correc
   // Without a limit the direct styles are the plain resize and the nearest sampling of the source.
   const r2 = await ask(handle, { type: 'convert', jobId: 3, opts: { ...opts, colors: 'auto' } })
   const direct = r2.candidates.find(c => c.id === 'nearest'), plain = r2.candidates.find(c => c.id === 'original')
-  expect(direct.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 'auto', background: false, trim: false })
-  expect(plain.report.recipe.options).toMatchObject({ targetW: 300, targetH: 6, colors: 'auto', manualPeriod: null, background: false, trim: false })
+  expect(direct.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 'auto', background: { mode: 'auto' }, trim: false })
+  expect(plain.report.recipe.options).toMatchObject({ targetW: 300, targetH: 6, colors: 'auto', manualPeriod: null, background: { mode: 'auto' }, trim: false })
   expect(plain.hash).toBe(await canonicalHash(originalStyle({ width, height, data }, { targetW: 300, targetH: 6 }).image))
   // The cached source-size Original is untouched by any conversion.
   expect(Buffer.from(info.original.rgba).equals(Buffer.from(data))).toBe(true)

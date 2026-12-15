@@ -1,18 +1,19 @@
 <script lang="ts">
   import icons from '../lib/icons.svg?no-inline'
   import { t } from '../lib/i18n.ts'
-  import type { Candidate, Report, Zoom } from '../lib/types.ts'
+  import type { Candidate, Report, View, Zoom } from '../lib/types.ts'
   import { beforeRect, fitZoom, pinchZoom, visibleSpan } from '../lib/geometry.ts'
+  import Magnifier from './Magnifier.svelte'
   import { sourceAlt, splitValue } from '../lib/copy.ts'
 
   interface Point { x: number; y: number }
   type Lines = { x: number[]; y: number[]; warp: NonNullable<Report['grid']>['warp'] }
-  interface Props { candidate?: Candidate | null; source: { url: string; width: number; height: number }; thumbnail?: string; report?: Report | null; cuts?: Lines | null; measure?: boolean; mode?: string; showGrid?: boolean; zoom?: number | null; fitz?: number; dpr?: number; dim?: boolean; faded?: boolean; label?: string; onpeek: (peek: boolean) => void; onzoom: Zoom; onfit: () => void; onstyle: (index: number) => void; ontoggle: () => void; ongrid: () => void }
+  interface Props { candidate?: Candidate | null; keep?: number[] | null; source: { url: string; width: number; height: number }; thumbnail?: string; report?: Report | null; cuts?: Lines | null; measure?: boolean; mode?: View; loopBefore?: boolean; whole?: boolean; magnify?: boolean; showGrid?: boolean; zoom?: number | null; fitz?: number; dpr?: number; dim?: boolean; faded?: boolean; label?: string; onpeek: (peek: boolean) => void; onzoom: Zoom; onfit: () => void }
 
   let {
-    candidate = null, source, thumbnail = '', report = null, cuts = null, measure = false, mode = 'after', showGrid = false,
+    candidate = null, keep = null, source, thumbnail = '', report = null, cuts = null, measure = false, mode = 'after', loopBefore = false, whole = false, magnify = false, showGrid = false,
     zoom = null, fitz = $bindable(1), dpr = $bindable(1), dim = false, faded = false, label = '',
-    onpeek, onzoom, onfit, onstyle, ontoggle, ongrid,
+    onpeek, onzoom, onfit,
   }: Props = $props()
 
   let el = $state<HTMLDivElement>(undefined!)
@@ -31,20 +32,27 @@
   let thumbnailW = $state(0), thumbnailH = $state(0)
   const w = $derived(candidate?.width ?? (thumbnail ? thumbnailW : 0))
   const h = $derived(candidate?.height ?? (thumbnail ? thumbnailH : 0))
+  // Cropped styles can end a row apart. All of them keep their place in one frame, so the drawing never moves or rescales.
+  const held = $derived(keep && candidate?.cut ? [keep[0] - candidate.cut[0], keep[1] - candidate.cut[1], keep[2] - candidate.cut[0], keep[3] - candidate.cut[1]] : [0, 0, w, h])
+  const fw = $derived(held[2] - held[0]), fh = $derived(held[3] - held[1])
   const z = $derived(zoom ?? fitz)
   const p = $derived(z / dpr) // CSS px per art pixel
   const before = $derived(!!candidate && mode === 'before' && !!report)
+  // Before shows what the result shows, so switching views never changes the cut. The grid editor needs all of it.
+  const uncut = $derived(before && whole)
   const split = $derived(!!candidate && mode === 'split' && !!report)
+  // Loop switches like Split with its divider at either end, so nothing but the picture changes.
+  const loop = $derived(!!candidate && mode === 'loop' && !!report)
   // Original is the unmodified decoded buffer. Keep a single rasterization at
   // fractional zoom, where <img> and <canvas> can round opposite ways.
   const original = $derived(report?.path === 'noop')
   let position = $state(50)
   // Only manual views have scroll space beyond the art. Leave an edge in reach.
-  const gutterX = $derived(zoom == null ? padding : width - Math.min(64, width / 2, w * p / 2))
-  const gutterY = $derived(zoom == null ? padding : height - Math.min(64, height / 2, h * p / 2))
-  const visibleX = $derived(visibleSpan(w * p, width, scrollX, gutterX))
-  const visibleY = $derived(visibleSpan(h * p, height, scrollY, gutterY))
-  const seam = $derived(visibleX.start + visibleX.length * position / 100)
+  const gutterX = $derived(zoom == null ? padding : width - Math.min(64, width / 2, fw * p / 2))
+  const gutterY = $derived(zoom == null ? padding : height - Math.min(64, height / 2, fh * p / 2))
+  const visibleX = $derived(visibleSpan(w * p, width, scrollX, gutterX, fw * p, -held[0] * p))
+  const visibleY = $derived(visibleSpan(h * p, height, scrollY, gutterY, fh * p, -held[1] * p))
+  const seam = $derived(split ? visibleX.start + visibleX.length * position / 100 : loop && loopBefore ? w * p : 0)
 
   // Before geometry in output pixels: the whole source placed so that src lands on dst.
   const geo = $derived.by(() => {
@@ -52,12 +60,11 @@
     const { src, dst } = beforeRect(report, source.width, source.height)
     const kx = dst[2] / (src[2] - src[0]), ky = dst[3] / (src[3] - src[1])
     const img = [dst[0] - src[0] * kx, dst[1] - src[1] * ky, source.width * kx, source.height * ky]
-    const full = src[0] === 0 && src[1] === 0 && src[2] === source.width && src[3] === source.height
-    return { dst, img, full }
+    return { dst, img }
   })
   // The frame: the art box (After) or its union with the source extent (Before), in output pixels.
   const frame = $derived.by(() => {
-    if (!before || !geo) return [0, 0, w, h]
+    if (!uncut || !geo) return held
     const [l, t, iw, ih] = geo.img
     // Allow an asymmetrically cropped result to stay centred even at Fit.
     const mx = Math.max(0, ((width - 2 * padding) / p - w) / 2)
@@ -79,7 +86,7 @@
 
   // Fit: recomputed on stage resize and on a DPR change.
   $effect(() => {
-    if (w) fitz = fitZoom({ width: width - 2 * padding, height: height - 2 * padding }, w, h, dpr)
+    if (w) fitz = fitZoom({ width: width - 2 * padding, height: height - 2 * padding }, fw, fh, dpr)
   })
   $effect(() => {
     const q = matchMedia(`(resolution: ${dpr}dppx)`)
@@ -98,7 +105,7 @@
 
   // Preserve the image point under a wheel cursor or the midpoint of a pinch.
   // For toolbar zoom and inspector resizing, preserve the centre of the old view.
-  const layout = $derived({ w, h, p, frame, width, height, fit: zoom == null })
+  const layout = $derived({ w, h, p, frame, width, height, fit: zoom == null, keep, centre: { x: (held[0] + held[2]) / 2 / (w || 1), y: (held[1] + held[3]) / 2 / (h || 1) } })
   let previous: typeof layout | undefined
   interface Anchor { image: Point; view: Point }
   let anchor: Anchor | null = null
@@ -124,8 +131,10 @@
   })
   $effect(() => {
     const next = layout
+    // Another cropped style in the same frame: nothing on screen may move.
+    const still = !anchor && next.keep && previous?.keep === next.keep && previous.p === next.p && previous.width === next.width && previous.height === next.height && !next.fit
     previous = next
-    if (art) align(anchor ?? { image: { x: 0.5, y: 0.5 }, view: { x: next.width / 2, y: next.height / 2 } })
+    if (art && !still) align(anchor ?? { image: next.centre, view: { x: next.width / 2, y: next.height / 2 } })
     anchor = null
   })
 
@@ -155,6 +164,9 @@
     const onWheel = (e: WheelEvent) => {
       if (!candidate || !e.deltaY) return
       e.preventDefault()
+      wheeling = true
+      clearTimeout(settle)
+      settle = setTimeout(() => { wheeling = false }, 150)
       const point = local(e.clientX, e.clientY)
       // Trackpad pinch arrives as a stream of small Ctrl-wheel events.
       if (e.ctrlKey && !e.deltaMode) {
@@ -171,7 +183,7 @@
       delta = 0
     }
     el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
+    return () => { clearTimeout(settle); el.removeEventListener('wheel', onWheel) }
   })
 
   const pts = new Map<number, Point>()
@@ -180,20 +192,31 @@
   let start: Point | null = null, lastTap: (Point & { time: number }) | null = null
   let restore = 50 // the divider before a press moved it
   let dividing = $state(false), panning = $state(false)
+
+  // Magnifier: beside a hovering mouse. With touch or keys it stays in the middle and the picture moves under it.
+  // A pressed mouse, a moving divider, a pinch, a peek and a turning wheel hide it until they are over.
+  let canvas = $state<HTMLCanvasElement>(), image = $state<HTMLImageElement>(), loaded = $state(0)
+  let aim = $state.raw<Point | 'centre' | null>('centre'), covered = $state(false), wheeling = $state(false)
+  let settle: ReturnType<typeof setTimeout> | number = 0
+  const look = $derived(aim === 'centre' ? { x: width / 2, y: height / 2 } : aim)
+  function steer(e: PointerEvent) {
+    if (e.pointerType === 'touch') aim = 'centre'
+    else if (!pts.size) aim = local(e.clientX, e.clientY)
+  }
   function fingers() {
     const [a, b] = [...pts.values()]
     return { midpoint: local((a.x + b.x) / 2, (a.y + b.y) / 2), distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }
   }
   function endPeek() {
     clearTimeout(hold)
-    if (peeking) { peeking = false; onpeek(false) }
+    if (peeking) { peeking = covered = false; onpeek(false) }
   }
   function cancel() {
     endPeek()
     for (const id of pts.keys()) if (el?.hasPointerCapture(id)) el.releasePointerCapture(id)
     pts.clear()
     pinch = start = lastTap = null
-    panning = dividing = false
+    panning = dividing = covered = false
   }
   $effect(() => {
     void source.url
@@ -212,6 +235,7 @@
     // A second finger can always start a pinch.
     e.preventDefault()
     if (!pts.size) el.focus({ preventScroll: true })
+    aim = e.pointerType === 'touch' ? 'centre' : null
     try { el.setPointerCapture(e.pointerId) } catch {} // synthetic or already-released pointers
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
     endPeek()
@@ -221,6 +245,7 @@
       start = lastTap = null
       dividing = false
       panning = true
+      covered = true
       const { midpoint, distance } = fingers()
       pinch = { distance, z, image: imagePoint(midpoint) }
       return
@@ -230,15 +255,16 @@
     panning = !primary
     start = primary ? { x: e.clientX, y: e.clientY } : null
     if (dividing) {
+      covered = true
       restore = position
       placeDivider(e.clientX)
     } else if (primary) {
-      hold = setTimeout(() => { start = null; peeking = true; onpeek(true) }, 450)
+      hold = setTimeout(() => { start = null; peeking = covered = true; onpeek(true) }, 450)
     }
   }
   function move(e: PointerEvent) {
     const q = pts.get(e.pointerId)
-    if (!q) return
+    if (!q) return steer(e)
     // Track the divider exactly, even inside the tap slop.
     if (dividing && split) placeDivider(e.clientX)
     const dx = e.clientX - q.x, dy = e.clientY - q.y
@@ -259,7 +285,7 @@
     endPeek()
     pinch = null
     if (pts.size) return
-    panning = dividing = false
+    panning = dividing = covered = false
     const tap = start
     start = null
     if (!tap || e.type !== 'pointerup') return
@@ -282,16 +308,14 @@
   function key(e: KeyboardEvent) {
     if (e.target !== el || e.ctrlKey || e.metaKey || e.altKey || !candidate) return
     const k = e.key
-    if (k >= '1' && k <= '5') onstyle(+k - 1)
-    else if (k === ' ') { e.preventDefault(); if (!e.repeat) { peeking = true; onpeek(true) } }
-    else if (k === 'b' || k === 'B') ontoggle()
-    else if (k === 'g' || k === 'G') ongrid()
+    if (k === ' ') { e.preventDefault(); if (!e.repeat) { peeking = covered = true; onpeek(true) } }
     else if (k === '+' || k === '=') onzoom(1)
     else if (k === '-' || k === '_') onzoom(-1)
     else if (k === '0') onfit()
-    else if (ARROWS[k]) {
+    else if (e.shiftKey && ARROWS[k]) { // plain arrows switch the view (App)
       e.preventDefault()
-      const s = Math.max(1, p) * (e.shiftKey ? 10 : 1) // one art pixel x zoom
+      aim ??= 'centre'
+      const s = Math.max(32, p) // at least one art pixel
       pan(-ARROWS[k][0] * s, -ARROWS[k][1] * s)
     }
   }
@@ -322,6 +346,7 @@
   onpointerup={up}
   onpointercancel={up}
   onlostpointercapture={up}
+  onpointerleave={(e) => { if (e.pointerType !== 'touch' && !pts.size) aim = null }}
   onscroll={readScroll}
   onblur={cancel}
   onkeydown={key}
@@ -333,22 +358,22 @@
         <div
           bind:this={art}
           class={['art', { checker: report?.output?.transparent }]}
-          style:--seam={split ? `${seam}px` : '0px'}
+          style:--seam="{seam}px"
           style:left={px(-frame[0])} style:top={px(-frame[1])} style:width={px(w)} style:height={px(h)}
         >
           <!-- Never clip or rescale the result when entering Split. At fractional
                zoom a new clipping layer can shift nearest-neighbour sampling. -->
           <div class={['pic', { hidden: before && !original }]} role="img" aria-label={label} aria-hidden={before}>
-            <canvas {@attach draw}></canvas>
+            <canvas bind:this={canvas} {@attach draw}></canvas>
             {#if showGrid && !before && p >= 6}
-              <div class="pixgrid" class:splitGrid={original && split} style:background-size="{p}px {p}px" aria-hidden="true"></div>
+              <div class="pixgrid" class:splitGrid={original && (split || loop)} style:background-size="{p}px {p}px" aria-hidden="true"></div>
             {/if}
           </div>
-          {#if (before || split) && geo}
+          {#if (before || split || loop) && geo}
             <!-- The source's opaque checker masks the result even in transparent areas. -->
-            <div class={['source', { checker: !original, split }]}>
+            <div class={['source', { checker: !original, split: split || loop, cut: !uncut }]}>
               <div
-                class={['crop', { outline: before && !geo.full }]}
+                class="crop"
                 style:left={px(geo.dst[0])} style:top={px(geo.dst[1])}
                 style:width={px(geo.dst[2])} style:height={px(geo.dst[3])}
               >
@@ -358,6 +383,7 @@
                   style:width={px(geo.img[2])} style:height={px(geo.img[3])}
                 >
                   <img class="src" class:shared={original} class:sharp={geo.img[2] * z >= source.width && geo.img[3] * z >= source.height}
+                    bind:this={image} onload={() => loaded++}
                     src={source.url} alt={sourceAlt(source.width, source.height)} draggable="false" />
                   {#if before && showGrid && lines}
                     <svg class="cuts" aria-hidden="true" viewBox="0 0 {source.width} {source.height}" preserveAspectRatio="none">
@@ -397,6 +423,14 @@
     {/if}
   </div>
 </div>
+{#if magnify && look && candidate && canvas && geo && !covered && !wheeling}
+  <!-- Outside the scroll region, and never in the way of the pointer. -->
+  <div class="lens-layer" aria-hidden="true">
+    <Magnifier at={look} centred={aim === 'centre'} {width} {height} {art} result={canvas} {w} {h} {z} {dpr}
+      source={image} sourceRect={geo.img} crop={geo.dst} reveal={before ? w : p ? seam / p : 0} {before} whole={uncut} {lines} grid={showGrid && (before || p >= 6)}
+      tick={[scrollX, scrollY, loaded, frame, candidate, report]} />
+  </div>
+{/if}
 
 <style>
   .stage {
@@ -404,6 +438,7 @@
     outline-offset: -3px; user-select: none; -webkit-user-select: none;
     container-type: size; overflow-anchor: none; scrollbar-width: none;
   }
+  .lens-layer { position: absolute; inset: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); pointer-events: none; overflow: hidden; }
   .interactive { cursor: grab; -webkit-touch-callout: none; }
   .interactive.comparing { cursor: ew-resize; }
   .panning, .panning .divider { cursor: grabbing; }
@@ -423,7 +458,7 @@
   .shared { opacity: 0; }
   .splitGrid { clip-path: inset(0 0 0 var(--seam)); }
   .source.split { clip-path: inset(0 calc(100% - var(--seam)) 0 0); }
-  .split .crop { overflow: clip; }
+  .cut .crop { overflow: clip; }
   .art canvas { width: 100%; height: 100%; }
   .checker {
     background-color: var(--checker-a);
@@ -445,7 +480,6 @@
     position: absolute; left: 50%; top: 6px; transform: translateX(-50%); padding: 2px 8px; border-radius: 6px; white-space: nowrap;
     background: var(--floating); color: var(--gl-color-text); border: 1px solid var(--gl-border-subtle);
   }
-  .outline::after { content: ''; position: absolute; inset: 0; outline: 2px dashed #fff; box-shadow: 0 0 0 2px #000; }
   .whole {
     display: block; width: min(100cqw - 2 * var(--padding), (100cqh - 2 * var(--padding)) * var(--aspect)); height: auto;
   }

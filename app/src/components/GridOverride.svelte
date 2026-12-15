@@ -1,12 +1,13 @@
 <script lang="ts">
   import icons from '../lib/icons.svg?no-inline'
+  import Dimensions from './Dimensions.svelte'
   import { t } from '../lib/i18n.ts'
   import { dims } from '../lib/copy.ts'
   import type { GridOverride, Size } from '../lib/types.ts'
   import { gridState, squareGrid, validateGrid } from '../lib/opts.ts'
 
-  // The one line under Size: how the size relates to the pixel grid, with one fix (Match grid) and the way into the
-  // editor. Editing shows the grid on the original, so people match lines to squares instead of counting them.
+  // How the size relates to the pixel grid, with one fix (Match grid), then the grid itself: its header says how many
+  // squares there are and opens the editor, like the Size header opens the presets. Editing shows the grid on the original, so people match lines to squares instead of counting them.
   // The counts always cover the whole original, also while empty space is cropped (PRD AUTO-008).
   interface Props {
     state: ReturnType<typeof gridState>; size: Size
@@ -31,12 +32,13 @@
     return () => clearTimeout(timer)
   })
 
-  const good = $derived(!open && (relation === 'gridSame' || relation === 'gridTimes'))
-  const line = $derived(open ? t('gridLabel') : !relation ? '' : t(relation, {
+  const counts = $derived(grid ?? detected ?? (found ? { cols: found[0], rows: found[1] } : null))
+  const good = $derived(relation === 'gridSame' || relation === 'gridTimes')
+  // the header already says that there is none
+  const line = $derived(!relation || relation === 'gridNone' ? '' : t(relation, {
     size: found ? dims(found[0], found[1]) : '',
     count: match && size.w ? size.w / match.cols : 1,
   }))
-  const action = $derived(open ? t('close') : t(relation === 'gridGuess' ? 'gridCheck' : grid || detected ? 'gridAdjust' : 'gridSet'))
 
   const draft = () => ({ cols: dc.trim() === '' ? NaN : Number(dc), rows: dr.trim() === '' ? NaN : Number(dr) })
   const errors = $derived(editing ? validateGrid(draft(), W, H) : {})
@@ -46,10 +48,6 @@
     square(k)
     clearTimeout(timer)
     if (!Object.keys(errors).length) timer = setTimeout(commit, 400)
-  }
-  function step(k: 'cols' | 'rows', by: number) {
-    const v = draft()[k], max = Math.min(1024, k === 'cols' ? W : H)
-    input(k, String(Math.max(1, Math.min(max, (Number.isInteger(v) ? v : size[k === 'cols' ? 'w' : 'h'] ?? 64) + by))))
   }
   function square(k: 'cols' | 'rows') {
     const v = draft()[k]
@@ -76,44 +74,30 @@
   }
 </script>
 
-<div class="relation">
-  <svg class={['icon', { good }]} viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{good ? 'check' : 'grid-3x3'}" /></svg>
-  <p class="small" id="grid-state" aria-live="polite">{line}</p>
-  <button id="grid-toggle" class="text-action" title={t('gridLabel')} aria-label="{action}: {t('gridLabel')}" aria-expanded={open} aria-controls={open ? 'grid-override' : undefined}
-    onclick={() => { resetDraft(); ontoggle() }}>{action}</button>
-</div>
+{#if line}
+  <div class="relation">
+    <svg class={['icon', { good }]} viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{good ? 'check' : 'info'}" /></svg>
+    <p class="small" id="grid-state" aria-live="polite">{line}</p>
+  </div>
+{/if}
 {#if match && (size.w !== match.cols || size.h !== match.rows)}
   <div class="chips">
     <button class="glass-badge glass-badge--interactive" onclick={onmatch}>{t('matchGrid')} <span class="num">{dims(match.cols, match.rows)}</span></button>
   </div>
 {/if}
+<h3 class="block-title">
+  <button class="section-toggle" id="grid-toggle" aria-expanded={open} aria-controls={open ? 'grid-override' : undefined} onclick={() => { resetDraft(); ontoggle() }}>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#grid-3x3" /></svg>{t('gridLabel')}
+    <span class="value num">{counts ? t('dSquares', { size: dims(counts.cols, counts.rows) }) : t('dNoGrid')}</span>
+    <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg>
+  </button>
+</h3>
 {#if open}
   <div class="grid-override" id="grid-override" role="group" aria-label={t('gridLabel')}>
     <p class="small muted" id="grid-help">{t('gridHelp')}</p>
-    <div class="counts">
-      {#each [['cols', t('gridAcross'), dc], ['rows', t('gridDown'), dr]] as const as [k, lab, val] (k)}
-        <label class="name" for="grid-{k}">{lab}</label>
-        <div class="stepper">
-          <button class="icon-btn" aria-label={t('gridFewer', { name: lab })} onclick={() => step(k, -1)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#minus" /></svg></button>
-          <input
-            id="grid-{k}" class="glass-input num" class:glass-input--error={errors[k]}
-            type="number" inputmode="numeric" min="1" max={Math.min(1024, k === 'cols' ? W : H)} step="1" value={val}
-            aria-invalid={!!errors[k]} aria-describedby="grid-help grid-{k}-err"
-            oninput={(e) => input(k, e.currentTarget.value)}
-            onkeydown={(e) => e.key === 'Enter' && commit()}
-            onblur={commit}
-          />
-          <button class="icon-btn" aria-label={t('gridMore', { name: lab })} onclick={() => step(k, 1)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#plus" /></svg></button>
-        </div>
-      {/each}
-      <button class="keep icon-btn" aria-label={t('keepShape')} title={t('keepShape')} aria-pressed={lock}
-        onmousedown={(e) => e.preventDefault() /* keep the field focused: a commit on blur could move this button away */} onclick={toggleLock}>
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{lock ? 'link' : 'unlink'}" /></svg>
-      </button>
-    </div>
-    {#each ['cols', 'rows'] as const as k (k)}
-      <span class="glass-hint glass-hint--error" id="grid-{k}-err" aria-live="polite">{errors[k] ?? ''}</span>
-    {/each}
+    <Dimensions id="grid" of={t('gridLabel')} w={dc} h={dr} max={{ w: Math.min(1024, W), h: Math.min(1024, H) }} start={{ w: size.w ?? 64, h: size.h ?? 64 }}
+      errors={{ w: errors.cols, h: errors.rows }} help="grid-help" {lock} onlock={toggleLock}
+      oninput={(k, raw) => input(k === 'w' ? 'cols' : 'rows', raw)} oncommit={commit} />
     {#if grid || editing}
       <button class="pill-btn reset" onclick={() => { resetDraft(); if (grid) onchange(null) }}>{detected ? t('gridReset', { size: dims(detected.cols, detected.rows) }) : t('gridClear')}</button>
     {/if}
@@ -121,26 +105,10 @@
 {/if}
 
 <style>
-  .relation { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 28px; }
+  .relation { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: center; }
   .relation .icon { width: 16px; height: 16px; color: var(--gl-color-text-muted); }
   .relation .good { color: var(--ring); }
-  .relation p { margin: 0; line-height: 1.4; color: var(--gl-color-text-muted); }
-  .grid-override { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--gl-border-subtle); border-radius: 12px; }
-  .grid-override p { margin: 0; }
-  .counts { display: grid; grid-template-columns: auto minmax(0, 1fr) 36px; gap: 6px 10px; align-items: center; }
-  .name { grid-column: 1; font-size: .875rem; }
-  .stepper { grid-column: 2; display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; gap: 4px; align-items: center; }
-  .stepper input { font-size: 1rem; text-align: center; padding-inline: 4px; appearance: textfield; }
-  .stepper input::-webkit-inner-spin-button { appearance: none; }
-  .stepper .icon-btn { width: 36px; height: 36px; }
-  .keep { grid-column: 3; grid-row: 1 / span 2; width: 36px; }
-  .keep[aria-pressed] { background: transparent; }
-  .counts .icon { width: 18px; height: 18px; }
-  .glass-hint:empty { display: none; }
+  .relation p { line-height: 1.4; color: var(--gl-color-text-muted); }
+  .grid-override { display: flex; flex-direction: column; gap: 10px; }
   .reset { align-self: flex-start; }
-  @media (any-pointer: coarse) {
-    .relation { min-height: 44px; }
-    .stepper { grid-template-columns: 44px minmax(0, 1fr) 44px; }
-    .stepper .icon-btn { width: 44px; height: 44px; }
-  }
 </style>

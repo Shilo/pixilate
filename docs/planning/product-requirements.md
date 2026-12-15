@@ -1085,3 +1085,16 @@ These entries are the documented product decisions that §21 requires before a d
 - **Rationale:** the owner found the terms indistinguishable, and saw a crop at 58 × 58 enlarge the character. Converting the cropped part separately read its squares again: on ten cropped local pictures 50.6–100% of Faithful's pixels stayed the same, all of them on four (**OBSERVED, local-only, not rights-cleared**). As a cut they all do, by construction.
 - **Check:** four AI readers answered the same questions from screenshots, two per version. Both readers of the old screens thought the crop had enlarged the character; both readers of the new ones described the crop and its size correctly. "Pixel grid" stayed the hardest term, so the editor and Details now say that each square becomes one pixel. Human testing is still open.
 - **Limits kept:** small faces and text need more pixels than 64 px can hold, so without a grid the line suggests 128. Sizes that are not a whole multiple of the grid are redrawn, and the line says so.
+
+### OWN-013 — Matching panels, Loop, single keys and a magnifier (2026-12-15)
+
+- **Decision:** Size and Pixel grid have the same form: a header whose whole line opens and closes, then Width and Height rows with − and +. Presets close only with the header. This replaces the Adjust action of `OWN-012`.
+- **Decision:** the term stays **Pixel grid**, counted in squares. "Virtual pixels" would add a second meaning of pixel, and px stays with Size because a square is not a pixel of the original.
+- **Decision:** the styles are equal tiles in two rows of three, without a divider or bars beside the pictures: Clean, Faithful, Smooth; Adaptive, Nearest, Bilinear. Adaptive ships although it stays close to Smooth (D113).
+- **Decision:** Remove background works for every style, Nearest and Bilinear included (D114).
+- **Decision:** Crop empty space cuts each style where its own drawing ends, so sizes can differ by a pixel. Only the whole-picture size is stored; the cropped size is read from the shown style.
+- **Decision:** a tool never moves the panel by explaining itself. A refused removal shows an icon beside its switch, and Crop empty space is only dimmed until it can be used.
+- **Decision:** **Loop** is a fourth view that alternates Before and After every 1.2 seconds. The order is Before, After, Split, Loop, and ← and → step through them, wrapping around. Shift and an arrow key moves the picture. Reduced motion turns the timer off.
+- **Decision:** 1–6 pick a style; B, S, A, L, G and M pick the view, grid lines and magnifier, anywhere except in a text field. A switch limits them to the preview, as WCAG 2.1.4 asks of single-key shortcuts.
+- **Decision:** the magnifier shows three times the preview's zoom, is off by default, ignores the pointer and hides during every gesture. On touch it stays in the middle and the picture moves under it, because every touch gesture is already in use.
+- **Open:** testing by people, above all the magnifier on real phones.

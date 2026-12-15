@@ -32,8 +32,9 @@ export function pinchZoom(start: number, ratio: number, fit: number) {
 
 /** Visible interval along one axis of the art, in CSS pixels from its edge.
  * The split control spans this interval, even when the middle of the art is offscreen. */
-export function visibleSpan(size: number, viewport: number, scroll: number, padding: number) {
-  const origin = Math.max(padding, (viewport - size) / 2) - scroll
+/** `frame` is what the stage centres; the picture starts `offset` into it. */
+export function visibleSpan(size: number, viewport: number, scroll: number, padding: number, frame = size, offset = 0) {
+  const origin = Math.max(padding, (viewport - frame) / 2) - scroll + offset
   const start = Math.max(0, -origin)
   return { start, length: Math.max(0, Math.min(size, viewport - origin) - start) }
 }
@@ -75,3 +76,8 @@ export function upscale(rgba: Uint8ClampedArray, w: number, h: number, k: number
   }
   return out
 }
+
+/** Magnifier zoom in whole screen pixels per art pixel: three times the preview, or two where that
+ * would leave fewer than five art pixels across the lens, and at least 12 CSS pixels. */
+export const lensZoom = (z: number, dpr: number, edge: number) =>
+  Math.round(Math.max(12 * dpr, 2 * z, Math.min(3 * z, edge / 5)))

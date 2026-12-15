@@ -29,16 +29,16 @@ export const T = {
     const mod = t('keyCtrl') + '/⌘'
     return [
       [mod + ' + O', t('keyOpen')], [mod + ' + V', t('keyPaste')], [mod + ' + S', t('keySave')],
-      [mod + ' + ' + t('keyShift') + ' + C', t('keyCopy')], ['Esc', t('keyClose')], ['1–5', t('keyStyle')],
-      [t('keyHoldName'), t('keyHold')], ['B', t('keyBefore')], ['G', t('keyGrid')],
+      [mod + ' + ' + t('keyShift') + ' + C', t('keyCopy')], ['Esc', t('keyClose')], ['1–6', t('keyStyle')], ['← / →', t('keyView')],
+      ['B', t('before')], ['A', t('after')], ['S', t('split')], ['L', `${t('loop')} · ${t('loopHelp')}`],
+      ['G', t('grid')], ['M', t('magnifier')], [t('keyHoldName'), t('keyHold')],
       ['+ / − / 0', t('keyZoom')], [t('keyPanName'), t('keyPan')],
     ]
   },
 }
 
 // Picker and shortcut order: Pixilate's styles, the most recommended first, then the plain resizes to compare with.
-export const PLAIN_STYLES = ['nearest', 'original'] as const
-export const STYLE_ORDER = ['clean', 'grid', 'smooth', ...PLAIN_STYLES] as const
+export const STYLE_ORDER = ['clean', 'grid', 'smooth', 'adaptive', 'nearest', 'original'] as const
 const knownStyle = (id?: string | null): id is typeof STYLE_ORDER[number] => STYLE_ORDER.some(style => style === id)
 export const styleLabel = (id?: string | null) => knownStyle(id) ? t(`style_${id}`) : id ?? ''
 /** Faithful without its grid says why: none was found, or the chosen size does not fit it. */
@@ -97,7 +97,7 @@ const WARN = [
   // beyond the spec table: the canvas decode warning, so no engine warning reaches the UI verbatim
   ['non-strict browser decode', 'warnCompat'],
 ] as const
-const HIDDEN = ['no reliable source grid', 'grid route refused']
+const HIDDEN = ['no reliable source grid', 'grid route refused', 'adaptive labeling skipped']
 const hidden = (w: string) => w === 'approximate' || HIDDEN.some((p) => w.startsWith(p))
 
 /** Sentence for one engine warning: mapped, null when hidden, or the raw text when unmapped. */
