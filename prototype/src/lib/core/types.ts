@@ -109,7 +109,7 @@ export interface Options {
   targetH?: number | null
   trim?: boolean | { basis?: 'pixels' | 'cells'; tau?: 0; comparison?: '>' }
   fit?: 'contain' | 'cover' | 'stretch'
-  route?: 'auto' | 'grid' | 'raster'
+  route?: 'auto' | 'grid' | 'raster' | 'adaptive'
   cleanup?: boolean
   background?: false | 'auto' | BackgroundOptions
   halo?: boolean

@@ -3,16 +3,16 @@
   import icons from '../lib/icons.svg?no-inline'
   import { t } from '../lib/i18n.ts'
   import type { Candidate, ResultReply } from '../lib/types.ts'
-  interface Props { hasGrid: boolean; onsize: () => void; result: ResultReply; source: Candidate; shown: string | null; onchoose: (id: string) => void }
-  import { PLAIN_STYLES, STYLE_ORDER, styleDesc, styleLabel, styleName } from '../lib/copy.ts'
+  interface Props { hasGrid: boolean; onsize: () => void; result: ResultReply; source: Candidate; shown: string | null; onchoose: (id: string) => void; onpointer: () => void }
+  import { STYLE_ORDER, styleDesc, styleLabel, styleName } from '../lib/copy.ts'
 
-  let { hasGrid, onsize, result, source, shown, onchoose }: Props = $props()
+  let { hasGrid, onsize, result, source, shown, onchoose, onpointer }: Props = $props()
 
   const waiting = $derived(result.candidates.length === 1 && result.candidates[0].id === 'original')
   const area = $derived(detail(result.candidates, source))
   const description = $derived(styleDesc(shown, result.candidates.find(c => c.id === shown)?.report.route, hasGrid))
   const descriptions = $derived([...STYLE_ORDER.map(id => styleDesc(id)), styleDesc('grid', 'raster', hasGrid)])
-  const own = STYLE_ORDER.slice(0, -PLAIN_STYLES.length)
+  let pointer = false // after a click or tap the keys belong to the preview; arrows move between styles only for keyboard users
   function thumb(c: Candidate) {
     return (node: HTMLCanvasElement) => {
       const { data, edge } = preview(c, source, area)
@@ -24,35 +24,33 @@
 
 <fieldset class="styles">
   <legend class="sr-only">{t('style')}</legend>
-  {#each waiting ? [['original']] : [own, PLAIN_STYLES] as group, g (g)}
-    <div class={['opts', { waiting, plain: !waiting && g === 1 }]}>
-      {#each group as sid (sid)}
-        {@const c = result.candidates.find(item => item.id === sid)}
-        {@const best = sid === result.recommended}
-        <label class:on={sid === shown} class:off={!c}>
-          <input
-            type="radio" name="style" class="sr-only" value={sid} checked={sid === shown} disabled={!c}
-            aria-label={styleName(sid, c?.report.route ?? null, best, hasGrid)}
-            onclick={() => onchoose(sid)}
-            onchange={() => { if (shown !== sid) onchoose(sid) }}
-          />
-          <span class="swatch">
-            {#if c}
-              <canvas class="thumb" {@attach thumb(c)} aria-hidden="true"></canvas>
-            {/if}
-            {#if sid === shown}<svg viewBox="-5 -5 34 34" class="selected" aria-hidden="true"><use href="{icons}#check" width="24" height="24" /></svg>{/if}
-            {#if best}
-              <svg viewBox="-6 -6 36 36" class="best" aria-hidden="true"><use href="{icons}#star" width="24" height="24" /></svg>
-            {/if}
-          </span>
-          <span class="name">{styleLabel(sid)}</span>
-        </label>
-      {/each}
-      {#if waiting}
-        <button class="text-action" onclick={onsize}>{t('chooseSize')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-right" /></svg></button>
-      {/if}
-    </div>
-  {/each}
+  <div class={['opts', { waiting }]}>
+    {#each waiting ? ['original'] : STYLE_ORDER as sid, i (sid)}
+      {@const c = result.candidates.find(item => item.id === sid)}
+      {@const best = sid === result.recommended}
+      <label class:on={sid === shown} class:off={!c} onpointerup={() => (pointer = true)} title={waiting ? undefined : `${styleLabel(sid)} (${i + 1})`}>
+        <input
+          type="radio" name="style" class="sr-only" value={sid} checked={sid === shown} disabled={!c}
+          aria-label={styleName(sid, c?.report.route ?? null, best, hasGrid)}
+          onclick={() => { onchoose(sid); if (pointer) onpointer(); pointer = false }}
+          onchange={() => { if (shown !== sid) onchoose(sid) }}
+        />
+        <span class="swatch">
+          {#if c}
+            <canvas class="thumb" {@attach thumb(c)} aria-hidden="true"></canvas>
+          {/if}
+          {#if sid === shown}<svg viewBox="-5 -5 34 34" class="selected" aria-hidden="true"><use href="{icons}#check" width="24" height="24" /></svg>{/if}
+          {#if best}
+            <svg viewBox="-6 -6 36 36" class="best" aria-hidden="true"><use href="{icons}#star" width="24" height="24" /></svg>
+          {/if}
+        </span>
+        <span class="name">{sid === 'nearest' ? t('nearestShort') : styleLabel(sid)}</span>
+      </label>
+    {/each}
+    {#if waiting}
+      <button class="text-action" onclick={onsize}>{t('chooseSize')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-right" /></svg></button>
+    {/if}
+  </div>
 </fieldset>
 <!-- Every description shares one grid cell, so the longest sets the height and switching styles never moves the page. -->
 <div class="descriptions stack">
@@ -61,17 +59,13 @@
 
 <style>
   fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-  /* Two rows at every width and in every language: Pixilate's styles, then the plain resizes, smaller, below a line. */
-  .opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .plain { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--gl-border-subtle); }
-  .plain label { flex-direction: row; gap: 10px; min-height: 44px; }
-  .plain .swatch { flex: none; width: 44px; height: 44px; }
-  .plain .name { text-align: start; }
+  /* Two rows of equal tiles at every width and in every language, each filled by its picture. */
+  .opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
   .off { opacity: .48; cursor: default; }
   .name { text-align: center; line-height: 1.25; hyphens: auto; overflow-wrap: anywhere; }
-  label { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .swatch { display: block; position: relative; width: 100%; height: 64px; background: var(--seg-track); border-radius: 7px; }
-  .thumb { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; border-radius: inherit; }
+  label { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .swatch { display: block; position: relative; width: 100%; aspect-ratio: 8 / 5; background: var(--seg-track); border-radius: 7px; }
+  .thumb { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; border-radius: inherit; }
   .name { font-size: .8125rem; color: var(--gl-color-text-muted); font-weight: 560; }
   .opts.waiting { display: flex; align-items: center; justify-content: space-between; }
   .opts.waiting label { flex: 1; width: auto; flex-direction: row; gap: 12px; min-height: 44px; }
@@ -91,6 +85,5 @@
   @media (hover: hover) { label:not(.on):hover .swatch { outline: 2px solid var(--gl-border-medium); outline-offset: 2px; } }
   .descriptions { font-size: .8125rem; line-height: 1.5; color: var(--gl-color-text-muted); }
   .descriptions p { margin: 0; }
-  @media (max-height: 800px) { .opts:not(.plain, .waiting) .swatch { height: 52px; } }
   @media (forced-colors: active) { .on .swatch { outline: 3px solid Highlight; } }
 </style>

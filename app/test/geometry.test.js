@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { convertCandidates } from '$engine/core/pipeline.ts'
-import { beforeRect, countColours, paletteSwatches, exportScales, fitZoom, pinchZoom, upscale, visibleSpan, zoomLimit } from '../src/lib/geometry.ts'
+import { beforeRect, countColours, paletteSwatches, exportScales, fitZoom, lensZoom, pinchZoom, upscale, visibleSpan, zoomLimit } from '../src/lib/geometry.ts'
 
 // 16 x 16 cells at 8 px (128 x 128): a 2-colour cell checker in cells 4..11, transparent around it.
 function sprite() {
@@ -117,4 +117,12 @@ test('swatches reflect only the visible output colours, in order and up to 64', 
 
 test('countColours counts distinct visible colours only', () => {
   expect(countColours(Uint8ClampedArray.from([1, 2, 3, 255, 1, 2, 3, 255, 9, 9, 9, 0, 4, 5, 6, 255]))).toBe(2)
+})
+
+test('the magnifier shows whole pixels at three times the preview, or at least twice', () => {
+  expect(lensZoom(3, 1, 240)).toBe(12) // at least 12 CSS px each
+  expect(lensZoom(13, 1, 240)).toBe(39)
+  expect(lensZoom(20, 1, 240)).toBe(48) // five across
+  expect(lensZoom(40, 1, 240)).toBe(80)
+  expect(lensZoom(3, 2, 480)).toBe(24)
 })

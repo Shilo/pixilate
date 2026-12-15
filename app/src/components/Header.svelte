@@ -9,12 +9,14 @@
   import Dialog from './Dialog.svelte'
   import Menu from './Menu.svelte'
 
-  let { name, filename, sample, detailsEnabled, inspectorOpen, onpick, onexample, ondetails, oninspector, children }: {
+  let { name, filename, sample, detailsEnabled, inspectorOpen, keysAnywhere, onkeys, onpick, onexample, ondetails, oninspector, children }: {
     name: string
     filename: string
     sample: string | null
     detailsEnabled: boolean
     inspectorOpen: boolean | null
+    keysAnywhere: boolean
+    onkeys: (on: boolean) => void
     onpick: () => void
     onexample: (path: string) => void
     ondetails: () => void
@@ -142,6 +144,12 @@
     <section class="keys">
       <h3>{t('keys')}</h3>
       <table><tbody>{#each T.keyRows as [k, a] (k)}<tr><th scope="row"><kbd>{k}</kbd></th><td>{a}</td></tr>{/each}</tbody></table>
+      <label class="glass-toggle key-switch">
+        <input class="glass-toggle__input" type="checkbox" role="switch" checked={keysAnywhere} aria-describedby="keys-hint" onchange={(e) => onkeys(e.currentTarget.checked)} />
+        <span class="glass-toggle__track"><span class="glass-toggle__thumb"></span></span>
+        <span class="glass-toggle__label">{t('quickKeys')}</span>
+      </label>
+      <p class="small" id="keys-hint">{t('quickKeysHint')}</p>
     </section>
     <a class="linkish" href="https://github.com/Shilo/pixilate" target="_blank" rel="noreferrer">
       {t('source')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#external-link" /></svg>
@@ -206,6 +214,7 @@
   .keys table { border-collapse: collapse; font-size: .875rem; }
   .keys th, .keys td { text-align: start; padding: 4px 12px 4px 0; vertical-align: top; }
   .keys th { font-weight: 500; }
+  .key-switch { min-height: 44px; margin-top: 8px; }
   kbd { font-family: inherit; font-size: .8125rem; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--gl-border-medium); }
   @media (hover: hover) {
     .open:hover, .filename:hover, .samples button:hover { background: var(--hover); }

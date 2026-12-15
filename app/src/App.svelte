@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Info, Result, ResultReply, Reply, Size, GridOverride as GridSettings, Settings, OpenFile, Previous, Status, Tools as ToolsState } from './lib/types.ts'
+  import type { Info, Result, ResultReply, Reply, Size, GridOverride as GridSettings, Settings, OpenFile, Previous, Status, Tools as ToolsState, View } from './lib/types.ts'
   // App shell and state machine (spec §5): EMPTY → ANALYSING → NEEDS_SIZE | CONVERTING → RESULT | FAILED.
   // The worker does all decoding and conversion; this thread only draws, so the output is the engine's bytes.
   import { t } from './lib/i18n.ts'
@@ -28,9 +28,11 @@
   } from './lib/opts.ts'
   import { countColours, paletteSwatches, zoomLimit } from './lib/geometry.ts'
   import { gridTimes } from './lib/crop.ts'
+  import { quickKey, VIEWS } from './lib/keys.ts'
 
   const sideLayout = new MediaQuery('(min-width: 860px) and (min-height: 560px), (min-width: 560px) and (max-height: 559px) and (min-aspect-ratio: 3/2)')
   const touchPointer = new MediaQuery('(pointer: coarse)')
+  const stillness = new MediaQuery('(prefers-reduced-motion: reduce)')
   const canCopy = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write
   const shareFiles = !!navigator.canShare?.({ files: [new File([new Uint8Array(1)], 'x.png', { type: 'image/png' })] })
   const blankSize = (lock = true): Size => ({ w: null, h: null, lock, fit: 'contain', source: null, chip: null, derived: null })
@@ -57,7 +59,7 @@
   let busy = $state({ pill: false, stop: false, slow: false })
   let looking = $state(false)
   let stoppedFlash = $state(false)
-  let mode = $state<'before' | 'after' | 'split'>('after'), peek = $state(false), showGrid = $state(false)
+  let mode = $state<View>('after'), loopBefore = $state(false), loopTurn = $state(0), magnify = $state(false), peek = $state(false), showGrid = $state(false)
   let zoom = $state<number | null>(null), fitz = $state(1), dpr = $state(1)
   let exportScale = $state(1)
   let openSection = $state<string | null>(matchMedia('(min-height: 700px)').matches ? 'style' : null)
@@ -66,6 +68,7 @@
   let dragging = $state(false)
   let toast = $state(''), live = $state('')
   let picker: HTMLInputElement
+  let keysAnywhere = $state(savedKeys())
   let loadingStarter = $state(true)
   let linkRequest = $state.raw<AbortController | null>(null)
   let readId = 0, announceTimer: ReturnType<typeof setTimeout>
@@ -94,10 +97,7 @@
   const cand = $derived(display?.candidates.find(c => c.id === shown) ?? null)
   const shownStyle = $derived(cand?.id ?? null)
   const report = $derived(cand?.report ?? null)
-  const direct = $derived(shown === 'original' || shown === 'nearest')
-  const processed = $derived(direct ? result?.candidates.find(c => c.id === 'grid')?.report ??
-    result?.candidates.find(c => c.id === 'clean')?.report : report)
-  const gridReport = $derived(processed?.route === 'grid' ? processed : result?.candidates.find(c => c.id === 'grid')?.report ?? null)
+  const gridReport = $derived(report?.route === 'grid' ? report : result?.candidates.find(c => c.id === 'grid')?.report ?? null)
   // the grid behind the current result, unless a tool or an edit makes its counts mean something else
   const usedGrid = $derived(status === 'result' && !tools.trim && gridReport?.route === 'grid' ? { cols: gridReport.grid!.native[0], rows: gridReport.grid!.native[1] } : null)
   const overridden = $derived(!!result && !!chosen)
@@ -121,12 +121,12 @@
   const toolCount = $derived([tools.background, tools.trim, tools.colors !== 'auto'].filter(Boolean).length)
   // Crop empty space: from here on every number describes the cropped part, as if the picture had been opened without
   // its empty space. `part` is that part in the picture (box) and on its pixel grid (cells).
-  const part = $derived(tools.trim && result?.settings.tools.trim && processed?.trim?.box ? processed.trim : null)
+  const part = $derived(tools.trim && result?.settings.tools.trim && report?.trim?.box ? report.trim : null)
   const wholeGrid = $derived(grid ?? detectedGrid(info))
   const partGrid = $derived(part ? part.cells ? { cols: part.cells[0], rows: part.cells[1] } : null : wholeGrid)
   const shape = $derived(part ? part.cells ?? [part.box![2] - part.box![0], part.box![3] - part.box![1]] : info ? [info.width, info.height] : [1, 1])
   // Fit/Fill/Stretch appear only when the size's shape differs from the picture's, in pixels and in squares.
-  const basis = $derived((!part && (gridReport ?? processed)?.fit?.basis) || shape)
+  const basis = $derived((!part && (gridReport ?? report)?.fit?.basis) || shape)
   const fitShown = $derived.by(() => {
     if (!isValid(size)) return false
     if (!size.whole) return showsFit(size, basis[0]!, basis[1]!) || showsFit(size, shape[0], shape[1])
@@ -243,6 +243,7 @@
     size = start = startSize(m)
     grid = null
     gridOpen = false
+    viewBefore = null
     presetsOpen = !detectedGrid(m)
     // The automatic example may finish while someone is interacting with the toolbar.
     const moveFocus = !file?.sample && !document.querySelector('dialog[open], :popover-open')
@@ -254,26 +255,25 @@
 
   function onResult(m: ResultReply) {
     stopBusy()
-    const previous = cand, shownZ = z, cropped = !!result && result.settings.tools.trim !== pending!.tools.trim
-    if (m.size && size.whole) size = { ...size, w: m.size[0], h: m.size[1] }
+    const previous = cand, cropped = !!result && result.settings.tools.trim !== pending!.tools.trim
     result = { ...m, settings: { ...pending!, size } }
     error = null
     status = 'result'
-    if (gridOpen) void frameGrid()
-    else {
-      if (mode !== 'split') mode = 'after'
-      // Cropping cuts and never enlarges: hold the zoom so the drawing keeps its size on screen.
-      if (previous?.width !== cand?.width || previous?.height !== cand?.height) zoom = cropped ? shownZ : null
+    showCutSize()
+    if (gridOpen) { if (!cropped) void frameGrid() } else {
+      if (mode === 'before') mode = 'after'
+      loopBefore = false
+      if (previous?.width !== cand?.width || previous?.height !== cand?.height) zoom = cropped ? zoom : null
     }
     // A refused Remove background switches itself back off (the result would be the same) and says so.
-    if (pending!.tools.background && processed && !processed.background.applied) {
-      refusedBackground = processed.background
+    if (pending!.tools.background && report && !report.background.applied) {
+      refusedBackground = report.background
       const next = { ...tools, background: false, trim: info!.hasAlpha ? tools.trim : false }
       size = cropped ? sizeForTools(next) : size
       tools = next
       return run() // announced with the next result
     }
-    const extra = [bgKept, !direct && tools.background && bgLine(report!.background)].filter(Boolean).join(' ')
+    const extra = [bgKept, tools.background && bgLine(report!.background)].filter(Boolean).join(' ')
     announce(`${readyStatus(cand!.width, cand!.height, shownStyle, shown === result!.recommended)}${extra ? ' ' + extra : ''}`)
   }
 
@@ -284,7 +284,7 @@
     clearTimeout(announceTimer)
     if (file) URL.revokeObjectURL(file.url)
     if (!prev) { client.clear(); file = null; info = null; result = null; status = 'empty'; return }
-    ;({ file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, start, size, tools, grid, gridOpen, result, chosen, status } = prev)
+    ;({ file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, start, size, tools, grid, gridOpen, presetsOpen, result, chosen, status } = prev)
     prev = null
     lastKey = result?.settings?.key ?? null
     client.restore(file.bytes, file.mime)
@@ -301,18 +301,15 @@
     const opts = toEngineOpts(whole ? { ...size, w: whole.w, h: whole.h } : size, tools, fitShown, manualPeriodOf(grid, info.width, info.height))
     const exact = whole?.fixed ? [size.w, size.h] : null
     const key = JSON.stringify(opts) + (whole ? ' cropped ' + exact : '')
-    let settings: { size: Size; tools: ToolsState; grid: GridSettings | null; key: string } = { size, tools, grid, key }
+    const settings: { size: Size; tools: ToolsState; grid: GridSettings | null; key: string } = { size, tools, grid, key }
     // A same-sized preset can change the recipe and automatic crop behaviour without changing pixels.
     if (status === 'converting' && key === lastKey) { pending = settings; return }
     if (key === result?.settings.key && status !== 'failed') {
       if (status === 'converting') { client.stop(); stopBusy() }
-      if (whole && result.size) { // the size to show is the cut one, also when this crop was already done
-        size = { ...size, w: result.size[0], h: result.size[1] }
-        settings = { ...settings, size }
-      }
       result = { ...result, settings }
       lastKey = key
       status = 'result'
+      showCutSize() // also when this crop was already done
       return
     }
     lastKey = key
@@ -321,6 +318,13 @@
     status = 'converting'
     startBusy()
     client.convert(opts, whole ? { grid: $state.snapshot(wholeGrid), exact } : undefined)
+  }
+  /** Only the whole picture's size is kept (size.whole). With the crop on, each style ends where its drawing ends, so the
+   * size to show is always read from the shown style and switching back and forth has nothing to undo. */
+  function showCutSize() {
+    if (status !== 'result' || !result || !cand || !tools.trim || !size.whole || (size.w === cand.width && size.h === cand.height)) return
+    size = { ...size, w: cand.width, h: cand.height }
+    result = { ...result, settings: { ...result.settings, size } }
   }
   function startBusy() {
     stopBusy()
@@ -342,19 +346,20 @@
       sourceGrid = !!grid
       lastKey = result.settings.key
       status = 'result'
+      showCutSize()
       stoppedFlash = true
       setTimeout(() => (stoppedFlash = false), 2000)
     } else {
       lastKey = null
       status = 'needs' // the size stays; its button converts again
-      inspectorOpen = true
+      inspectorOpen = presetsOpen = true
       openSection = 'size'
     }
     announce(t('stopped'))
     focusStage()
   }
   // a user change dismisses an engine error only through its replacement job; a refusal note clears at once
-  function setSize(s: Size, fromChip?: boolean, followsGrid = false) {
+  function setSize(s: Size, followsGrid = false) {
     // Any size the user sets stays put. With the crop on, a whole multiple of the drawing's own squares is still a cut.
     const k = tools.trim && isValid(s) ? gridTimes([s.w, s.h], partGrid) : 0
     const w = k && wholeGrid ? wholeGrid.cols * k : 0, h = k && wholeGrid ? wholeGrid.rows * k : 0
@@ -362,8 +367,6 @@
       s = { ...s, whole: w && w <= 1024 && h <= 1024 ? { w, h, source: s.source, chip: s.chip, fixed: !followsGrid } : null }
     size = s
     run()
-    if (fromChip) presetsOpen = false
-    if (fromChip && !gridDraft && !side && openSection === 'size') toggleSection('size')
   }
   // Grid override: a detected output size follows the grid counts; Reset to detected undoes both.
   function setGrid(g: GridSettings | null) {
@@ -376,7 +379,7 @@
     run()
   }
   function matchGrid() {
-    if (partGrid) setSize({ ...size, w: partGrid.cols, h: partGrid.rows, source: grid ? 'grid' : 'detected', chip: 'grid', derived: null }, true, true)
+    if (partGrid) setSize({ ...size, w: partGrid.cols, h: partGrid.rows, source: grid ? 'grid' : 'detected', chip: 'grid', derived: null }, true)
   }
   // The grid editor shows the original under its grid lines, close enough to see the squares, and then puts the view back.
   let viewBefore: { mode: typeof mode; zoom: number | null; sourceGrid: boolean } | null = null
@@ -404,6 +407,8 @@
   }
   function setTools(t: ToolsState) {
     refusedBackground = null
+    // Cropping only cuts: hold the zoom, also while the panel grows, so the drawing keeps its size on screen.
+    if (t.trim !== tools.trim) zoom ??= fitz
     size = sizeForTools(t)
     tools = t
     run()
@@ -443,7 +448,7 @@
     if (id !== readId) return
     loadingStarter = false
     document.querySelector<HTMLElement>(':popover-open')?.hidePopover()
-    if (file && !prev) prev = { file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, start, size, tools, grid, gridOpen, result, chosen, status }
+    if (file && !prev) prev = { file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, start, size, tools, grid, gridOpen, presetsOpen, result, chosen, status }
     else if (file) URL.revokeObjectURL(file.url)
     file = { sample, name, base: baseName(name), bytes, mime: f.type || '', url: URL.createObjectURL(f) }
     info = null; result = null; chosen = null; error = null; fileErr = null; refusedBackground = null; size = blankSize(); tools = { ...DEFAULT_TOOLS }
@@ -573,6 +578,26 @@
   }
 
   // ---- styles, zoom, sections ----
+  // Loop shows Before and After in turn, so styles can be tried without switching views. People who prefer less
+  // motion switch it themselves with every press.
+  $effect(() => {
+    void loopTurn // a picked style starts with its own full turn
+    if (mode !== 'loop' || stillness.current || peek || status === 'converting') return
+    const timer = setInterval(() => { loopBefore = !loopBefore }, 1200)
+    return () => clearInterval(timer)
+  })
+  function setMode(next: View) {
+    loopBefore = next === 'loop' && mode === 'loop' && (stillness.current ? !loopBefore : loopBefore)
+    mode = next
+    if (viewBefore) viewBefore.mode = next // a view picked while the grid editor is open stays
+  }
+  function savedKeys() {
+    try { return localStorage.getItem('pixilate-keys') !== 'preview' } catch { return true }
+  }
+  function setKeysAnywhere(on: boolean) {
+    keysAnywhere = on
+    try { localStorage.setItem('pixilate-keys', on ? 'anywhere' : 'preview') } catch { /* Session only. */ }
+  }
   function toggleGrid() {
     if (!gridOk) return say(viewMode === 'before' ? t('noGrid') : t('gridZoom'))
     if (viewMode === 'before') sourceGrid = !sourceGrid
@@ -582,14 +607,14 @@
     if (id && !display?.candidates.some(c => c.id === id)) return
     const previous = cand
     if (mode === 'before') mode = 'after'
+    loopBefore = false
+    loopTurn++
     chosen = id
-    if (previous?.width !== cand?.width || previous?.height !== cand?.height) zoom = null
+    if (!part && (previous?.width !== cand?.width || previous?.height !== cand?.height)) zoom = null
+    showCutSize()
     if (cand) announce(readyStatus(cand.width, cand.height, shownStyle, shown === result?.recommended))
   }
   function useBest() { choose(null); focusStage() }
-  function styleN(n: number) {
-    if (STYLE_ORDER[n]) choose(STYLE_ORDER[n])
-  }
   function zoomBy(dir: number, value?: number | null) {
     if (value !== undefined) { zoom = value; return }
     const cur = zoom ?? fitz
@@ -615,7 +640,25 @@
     if (mod && !e.shiftKey && k === 'o') { e.preventDefault(); picker.click() }
     else if (mod && !e.shiftKey && k === 's' && file) { e.preventDefault(); void save() }
     else if (mod && e.shiftKey && k === 'c' && file && canCopy) { e.preventDefault(); if (ready) copyPng(); else say(saveWhy!) }
-    else if (e.key === 'Escape' && openSection && !side && !document.querySelector(':popover-open')) toggleSection(openSection!)
+    else if (document.querySelector(':popover-open')) return
+    else if (e.key === 'Escape' && magnify) magnify = false
+    else if (e.key === 'Escape' && openSection && !side) toggleSection(openSection!)
+    else pressQuickKey(e)
+  }
+  function pressQuickKey(e: KeyboardEvent) {
+    const focus = document.activeElement, pressed = quickKey(e)
+    const step = pressed === 'next' ? 1 : pressed === 'previous' ? -1 : 0
+    if (step && focus?.matches('input')) return // a slider, a number or a chosen style has its own arrows
+    if (!pressed || !hasResult || focus?.matches('input:not([type=radio], [type=checkbox], [type=range])')) return
+    if (!keysAnywhere && !focus?.closest('.stage')) return
+    if (typeof pressed === 'number') choose(STYLE_ORDER[pressed - 1])
+    else if (pressed === 'grid') toggleGrid()
+    else if (pressed === 'magnifier') magnify = !magnify
+    else {
+      const view = pressed === 'previous' || pressed === 'next' ? VIEWS[(VIEWS.indexOf(mode) + step + VIEWS.length) % VIEWS.length] : pressed
+      setMode(view)
+      announce(t(view))
+    }
   }
   function onTransfer(e: ClipboardEvent | DragEvent) {
     clearDrag()
@@ -655,24 +698,24 @@
 
 <Header sample={stagingSample ? starter : file?.sample ?? null} name={documentName} {filename} detailsEnabled={!!info}
   inspectorOpen={side ? inspectorOpen : null} oninspector={() => (inspectorOpen = !inspectorOpen)}
+  {keysAnywhere} onkeys={setKeysAnywhere}
   onpick={() => picker.click()} onexample={example} ondetails={() => (detailsOpen = true)}>
   <Export w={cand?.width} h={cand?.height} {scale} disabled={saveWhy} primary={ready}
     onscale={(s) => (exportScale = s)} onsave={save} oncopy={copyPng} onshare={share} {canCopy} {canShare} />
 </Header>
 
 <main class={['stage-area', { working: busy.pill }]}>
-  <ViewBar enabled={hasResult} mode={viewMode} onmode={(m) => (mode = m)} showGrid={gridVisible} ongrid={toggleGrid}
-    {gridOk} gridWhy={viewMode === 'before' ? t('noGrid') : t('gridZoom')} {caption}
+  <ViewBar enabled={hasResult} mode={viewMode} onmode={setMode} showGrid={gridVisible} ongrid={toggleGrid} {magnify} onmagnify={() => (magnify = !magnify)}
+    {gridOk} gridWhy={viewMode === 'before' ? t('noGrid') : t('gridZoom')} {caption} loopSide={viewMode === 'loop' && cand && !busy.pill ? loopBefore ? 'before' : 'after' : null}
     {zoomText} zoomTitle={zoomTip(z)} onzoom={zoomBy}>
     <Stage
-      candidate={cand}
+      candidate={cand} keep={part ? result?.frame : null}
       source={{ url: file && info ? file.url : '', width: info?.width ?? 0, height: info?.height ?? 0 }}
       thumbnail={stagingSample ? import.meta.env.BASE_URL + 'samples/lighthouse-thumb.png' : ''}
-      {report} cuts={sourceCuts} {measure} mode={viewMode} showGrid={gridVisible} {zoom} bind:fitz bind:dpr
+      {report} cuts={sourceCuts} {measure} mode={viewMode} {loopBefore} whole={gridOpen} {magnify} showGrid={gridVisible} {zoom} bind:fitz bind:dpr
       dim={status === 'failed'} faded={status === 'analysing'}
       label={cand ? artLabel(cand.width, cand.height, colours, shownStyle, z) : ''}
-      onpeek={(v) => (peek = v)} onzoom={zoomBy} onfit={() => (zoom = null)} onstyle={styleN}
-      ontoggle={() => (mode = mode === 'before' ? 'after' : 'before')} ongrid={toggleGrid}
+      onpeek={(v) => (peek = v)} onzoom={zoomBy} onfit={() => (zoom = null)}
     />
     {#if !stagingSample && status === 'empty'}
       <div class="placeholder"><button class="pill-btn" onclick={() => example(starter)}>{t('retryExample')}</button></div>
@@ -711,16 +754,20 @@
   {/if}
 </main>
 
+{#snippet headTitle(title: string, glyph: string)}
+  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{glyph}" /></svg>{title}
+{/snippet}
 {#snippet sectionHead(id: string, title: string, glyph: string)}
   <div class="section-head">
     <h2 class="block-title" id="h-{id}" tabindex="-1" bind:this={heads[id]}>
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{glyph}" /></svg>{title}
+      {#if id === 'size' && info}
+        <button class="section-toggle" aria-expanded={presetsOpen} onclick={() => (presetsOpen = !presetsOpen)}>
+          {@render headTitle(title, glyph)}<span class="value">{t('sizePresets')}</span>
+          <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg>
+        </button>
+      {:else}{@render headTitle(title, glyph)}{/if}
     </h2>
-    {#if id === 'size' && info && status !== 'needs'}
-      <button class="text-action presets-toggle" aria-expanded={presetsOpen} onclick={() => (presetsOpen = !presetsOpen)}>
-        {t('sizePresets')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg>
-      </button>
-    {:else if id === 'style' && overridden}
+    {#if id === 'style' && overridden}
       <button class="text-action" onclick={useBest}>{t('useBest')}</button>
     {:else if id === 'style' && result}
       <span class="recommended">{t('recommended')}</span>
@@ -741,7 +788,7 @@
     <section class="block sizing" id="panel-size" hidden={!side && openSection !== 'size'} aria-labelledby="h-size">
       {@render sectionHead('size', t('size'), 'ruler')}
       {#if info}
-        <SizePicker {size} W={shape[0]} H={shape[1]} {info} onmeasure={(on) => (measure = on)} presetsOpen={status === 'needs' || presetsOpen}
+        <SizePicker {size} W={shape[0]} H={shape[1]} {info} onmeasure={(on) => (measure = on)} {presetsOpen}
           heading={status === 'needs' ? t('needStopped') : null} onretry={run}
           {fitShown} onchange={setSize} bind:editing={sizeDraft} />
         <GridOverride {grid} detected={detectedGrid(info)} W={info.width} H={info.height} open={gridOpen}
@@ -755,7 +802,7 @@
     <section class="block style-choice" id="panel-style" hidden={!side && openSection !== 'style'} aria-labelledby="h-style">
       {@render sectionHead('style', t('style'), 'layers')}
       {#if display}
-        <StylePicker hasGrid={!!(grid ?? detectedGrid(info))} result={display} source={info!.original} {shown} onchoose={choose} onsize={focusSize} />
+        <StylePicker hasGrid={!!(grid ?? detectedGrid(info))} result={display} source={info!.original} {shown} onchoose={choose} onpointer={focusStage} onsize={focusSize} />
         {#if stoppedFlash}<p class="notes">{t('stopped')}</p>{/if}
         {#if status !== 'failed' && result && styleWarnings.some((w) => w.list.length)}
           <!-- Keeps its place while any style has a warning, so switching to one without never moves the page. -->
@@ -776,7 +823,7 @@
         {/if}
       {:else if stagingSample}
         <div class="style-loading" aria-busy="true" aria-label={t('analysing')}>
-          <span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span>
         </div>
       {/if}
     </section>
@@ -791,9 +838,8 @@
     <section class="block" id="panel-tools" hidden={!side && openSection !== 'tools'} aria-labelledby="h-tools">
       {@render sectionHead('tools', t('tools'), 'sliders-horizontal')}
       <fieldset disabled={!result}>
-        <Tools {tools} {size} hasAlpha={!!info?.hasAlpha} report={result && status !== 'failed' ? processed : null} {bgKept} onchange={setTools} />
+        <Tools {tools} {size} hasAlpha={!!info?.hasAlpha} report={result && status !== 'failed' ? report : null} {bgKept} onchange={setTools} />
       </fieldset>
-      {#if !side && toolCount}<button class="text-action" onclick={() => setTools({ ...DEFAULT_TOOLS })}>{t('allOff')}</button>{/if}
     </section>
   </div>
   {#if side}
@@ -857,10 +903,8 @@
   }
   .file-banner p { flex: 1 1 220px; overflow-wrap: anywhere; }
   .placeholder { position: absolute; inset: 0; display: grid; place-items: center; }
-  .style-loading { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; min-height: 160px; }
-  .style-loading span { grid-column: span 2; }
-  .style-loading span:nth-child(n + 4) { grid-column: span 3; height: 44px; }
-  .style-loading span { border-radius: 7px; background: var(--field); height: 62px; }
+  .style-loading { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 33px 8px; min-height: 230px; }
+  .style-loading span { border-radius: 7px; background: var(--field); aspect-ratio: 8 / 5; }
   .style-info summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-size: .8125rem; min-height: 36px; color: var(--gl-color-text-muted); }
   .style-info summary::-webkit-details-marker { display: none; }
   .style-info summary:hover { color: var(--gl-color-text-heading); }
@@ -872,9 +916,6 @@
   @media (pointer: coarse) { .style-choice .recommended { min-height: 44px; } }
   .recommended { display: flex; align-items: center; min-height: 24px; font-size: .8125rem; font-weight: 450; color: var(--gl-color-text-muted); }
   .close-panel { margin-inline-start: 8px; }
-  .presets-toggle { gap: 4px; }
-  .presets-toggle svg { width: 14px; height: 14px; }
-  .presets-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
   .full-reset { margin-inline-start: auto; }
   .output-label { color: var(--gl-color-text-muted); display: inline-flex; gap: 7px; align-items: center; }
   .output-label .icon { width: 16px; height: 16px; }

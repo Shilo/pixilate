@@ -76,9 +76,9 @@ test('magnified Before and Split preserve original colours without smoothing', a
     await source.evaluate((img: HTMLImageElement) => img.decode())
     await expect(source).toHaveCSS('image-rendering', /pixelated|crisp-edges/)
     const { img } = await decodeImage(await preview(page).locator('.art').screenshot(), 'image/png')
-    // Sample the source side clear of the divider, handle and rounded screenshot edges.
+    // Sample the source side clear of the divider, handle, rounded screenshot edges and the toolbar's shadow.
     let blended = 0
-    for (let y = 2; y < img.height - 2; y++) for (let x = 2; x < img.width / 2 - 32; x++) {
+    for (let y = 8; y < img.height - 2; y++) for (let x = 2; x < img.width / 2 - 32; x++) {
       const i = 4 * (y * img.width + x)
       const [red, green, blue] = [img.data[i], img.data[i + 1], img.data[i + 2]]
       if (red % 16 || green % 16 || blue !== 255 - red / 16 - green / 16) blended++
@@ -140,7 +140,8 @@ test('Fit uses the full canvas under the controls without blending the example p
       const gap = Math.min((stage.width - image.width) / 2, (stage.height - image.height) / 2)
       return {
         top: Math.max(zoom.bottom, view.bottom) <= stage.top,
-        aligned: stage.width < 374 || (view.right < zoom.left && Math.abs(view.top - zoom.top) < 5),
+        aligned: stage.width < 480 || // phones: the views, then the zoom tools
+           (view.right < zoom.left && Math.abs(view.top - zoom.top) < 5),
         centred: Math.abs(image.left + image.right - stage.left - stage.right) < 2 &&
           Math.abs(image.top + image.bottom - stage.top - stage.bottom) < 2,
         fitted: gap >= 7.9 && gap <= 12.1 && Math.abs(image.width - 1.5 * image.height) < 1,

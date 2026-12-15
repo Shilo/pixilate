@@ -2,16 +2,17 @@
 
 ## Purpose
 
-This is the resume point. It sums up the December 12–15 algorithm round (engine 0.14.10 to 0.15.11, decisions D69–D112), what shipped, what was rejected and what is open. Earlier history is in the [2026-10-21 findings](session-findings-2026-10-21.md). Where a number here differs from its source, the source governs: the [Deviations log](prototype-algorithm-design.md#deviations) and the linked reviews.
+This is the resume point. It sums up the December 12–15 algorithm round (engine 0.14.10 to 0.16.0, decisions D69–D114), what shipped, what was rejected and what is open. Earlier history is in the [2026-10-21 findings](session-findings-2026-10-21.md). Where a number here differs from its source, the source governs: the [Deviations log](prototype-algorithm-design.md#deviations) and the linked reviews.
 
 Results on real AI images are **OBSERVED, local-only, not rights-cleared**. The raters are two AI models, not people.
 
 ## Current state
 
-- **Engine** 0.15.11, constants 77, Clean profile `ai-sprite-crisp/15`.
-- **Styles.** Clean, Faithful and Smooth, then below a divider the two ordinary resizes, Nearest and Bilinear (called Original before). The [algorithm reference](../algorithm-reference.md) explains how each one works.
-- **Size and grid.** Every picture opens at a size: the detected grid, even a faint one (with a warning), or a starting size when there is none. One line under the size says how it relates to the grid, and **Match grid** returns to it. The grid counts open from that line, over the original with its grid lines. ([`OWN-012`](product-requirements.md#own-012--one-wording-for-size-and-grid-and-a-crop-that-only-cuts-2026-12-15))
-- **Crop empty space** cuts the finished picture, so it never enlarges or changes the drawing. The cut is made in the app (`app/src/lib/crop.ts`), not by the engine's Trim, which reads the cropped part again.
+- **Engine** 0.16.0, constants 78, Clean profile `ai-sprite-crisp/15`.
+- **Styles.** Clean, Faithful and Smooth, then Adaptive (D113) and the two ordinary resizes, Nearest and Bilinear (called Original before). All six follow Remove background (D114). The [algorithm reference](../algorithm-reference.md) explains how each one works.
+- **Size and grid.** Every picture opens at a size: the detected grid, even a faint one (with a warning), or a starting size when there is none. One line under the size says how it relates to the grid, and **Match grid** returns to it. Size and Pixel grid are two matching headers that open the presets and the grid editor. ([`OWN-012`](product-requirements.md#own-012--one-wording-for-size-and-grid-and-a-crop-that-only-cuts-2026-12-15))
+- **Crop empty space** cuts the finished picture, so it never enlarges or changes the drawing. The cut is made in the app (`app/src/lib/crop.ts`), not by the engine's Trim, which reads the cropped part again. Each style is cut on its own, and its size is read from its result.
+- **Views.** Before, After, Split and Loop, which alternates the two, plus an optional magnifier and single-key shortcuts ([`OWN-013`](product-requirements.md#own-013--matching-panels-loop-single-keys-and-a-magnifier-2026-12-15)).
 - **App.** A short description of the selected style is always visible under the picker, in all ten languages, in a space of fixed height. A Warnings section appears only when a style has something to report. The reason for the recommendation is in Details, which now starts with the PNG and the steps from the original to it.
 
 ## What was found and changed
@@ -42,7 +43,7 @@ The Smooth row covers only 17 changed cases at one size. A wider check of 63 pai
 
 ## Tried and rejected
 
-- **Adaptive, a sixth style.** It changed 1.4–4.1 % of Smooth's pixels on real AI images and looked the same. Stronger variants lost small features (D93–D95, [review](../reviews/adaptive-style.md)).
+- **Adaptive, a sixth style.** It changed 1.4–4.1 % of Smooth's pixels on real AI images and looked the same. Stronger variants lost small features. Rejected here, then shipped as an option by owner decision in 0.16.0 (D93–D95, D113, [review](../reviews/adaptive-style.md)).
 - **A second Clean rework for large cutouts** (D99, not in the log). It failed the blind line-up ([round 3](../reviews/style-lineup.md)).
 - **Choosing the border sliver by edge strength.** It broke the heavy-drift quality gate ([review](../reviews/recommend-round3.md#tried-and-not-shipped)).
 - **Recommending Nearest for reductions.** It looked better mainly because other styles left empty strips, which D100 fixed.

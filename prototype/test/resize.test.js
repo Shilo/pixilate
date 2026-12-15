@@ -160,7 +160,7 @@ describe('Original style', () => {
     const opts = { targetW: 10, targetH: 8 }
     const expected = editorCandidates(subject, opts).candidates
     const { candidates } = editorCandidates(img, { ...opts, trim: true })
-    expect(candidates).toHaveLength(5)
+    expect(candidates).toHaveLength(6)
     for (const c of candidates) {
       expect(c.report.trim.box).toEqual([1, 2, 6, 6])
       expect(c.report.trim.cells).toBeUndefined()

@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.15.11 · Clean profile `ai-sprite-crisp/15` · December 15, 2026
+Engine 0.16.0 · Clean profile `ai-sprite-crisp/15` · December 15, 2026
 
 ## Which style should I use?
 
@@ -9,8 +9,9 @@ Engine 0.15.11 · Clean profile `ai-sprite-crisp/15` · December 15, 2026
 | 1 | [Clean](#4-clean) | You have messy AI pixel art or a detailed picture. | Compare eyes, lettering, texture and intentional gaps with Faithful. |
 | 2 | [Faithful](#3-faithful) | You see a regular pixel grid, even through blur. | Inspect the detected size and one-pixel details. |
 | 3 | [Smooth](#5-smooth) | You have a small cutout without a grid, or flat poster-like art. | Check whether small shapes survived the reduction. |
-| 4 | [Nearest](#2-nearest) | You want an exact block reduction, or a plain resize to compare with. | Look for skipped lines, uneven pixel widths and thousands of colors. |
-| 5 | [Bilinear](#1-bilinear) | You want to compare with what an ordinary resize gives. | Soft edges and partial transparency remain. It is not pixel art. |
+| 4 | [Adaptive](#6-adaptive) | Smooth looks speckled on a textured picture. | Compare with Smooth. On simple pictures they are nearly the same. |
+| 5 | [Nearest](#2-nearest) | You want an exact block reduction, or a plain resize to compare with. | Look for skipped lines, uneven pixel widths and thousands of colors. |
+| 6 | [Bilinear](#1-bilinear) | You want to compare with what an ordinary resize gives. | Soft edges and partial transparency remain. It is not pixel art. |
 
 **How each style works, in one line each** (CODE-DERIVED):
 
@@ -21,10 +22,11 @@ Engine 0.15.11 · Clean profile `ai-sprite-crisp/15` · December 15, 2026
 | Faithful | One color per cell of the detected grid, read from the inside of the cell. Without a grid, Smooth's resize. | Reduced palette, solid or empty pixels. |
 | Clean | Faithful’s cells, or Smooth’s resize without a grid. From 6× reduction on opaque pictures, a color picked directly from the source. | Near-duplicate shades merged, stray pixels and jagged corners removed, short breaks in thin lines repaired. |
 | Smooth | A 4× working image of the whole picture. The most typical sample of each output pixel wins, with extra contrast on thin lines. | Reduced palette, solid or empty pixels. |
+| Adaptive | Smooth's palette and transparency. Each pixel takes the color that covers most of its area and agrees with its neighbors. | Solid or empty pixels. |
 
 The app shows a shorter version of this under the picker ([strings](../app/src/locales/en.json), keys `desc_*`).
 
-The [picker and keyboard shortcuts](../app/src/lib/copy.ts) use a fixed order. Pixilate’s own styles come first: Clean, Faithful, Smooth. Clean leads because it is the most often recommended at the opening size (51 of 96 local AI images, Faithful 36, Smooth 9; **OBSERVED, local-only, not rights-cleared**). Below a divider come the two ordinary resizes, Nearest and Bilinear, for comparison. The recommendation star moves while the keys stay fixed. Shortcuts work with the preview focused.
+The [picker and keyboard shortcuts](../app/src/lib/copy.ts) use a fixed order. Pixilate’s own styles come first: Clean, Faithful, Smooth. Clean leads because it is the most often recommended at the opening size (51 of 96 local AI images, Faithful 36, Smooth 9; **OBSERVED, local-only, not rights-cleared**). The second row holds Adaptive and the two ordinary resizes, Nearest and Bilinear, for comparison. The recommendation star moves while the keys stay fixed.
 
 **Before** is a viewing mode that always shows the source. **Bilinear** is the source resized to the chosen size and fit. A picture always opens at a size, so every style can be compared at once. Equal results keep separate labels in the editor. [Preview crops](../app/src/lib/stylePreview.ts) magnify a shared detail and can miss changes elsewhere. The detail is chosen from the source under the Faithful output, never from output colors, so it stays in place when you change the color limit or the style. Check the full canvas at 1× or higher.
 
@@ -32,13 +34,15 @@ The [picker and keyboard shortcuts](../app/src/lib/copy.ts) use a fixed order. P
 
 **CODE-DERIVED** from the [conversion pipeline](../prototype/src/lib/core/pipeline.ts). All work runs locally. [Decoding](../prototype/src/lib/decode.ts) produces RGBA pixels. [Canonicalization](../prototype/src/lib/core/canonical.ts) zeros hidden RGB where alpha is zero. The editor requests every style at the chosen size and color limit from [the worker](../app/src/lib/jobs.ts).
 
-| Setting | Bilinear | Nearest | Faithful, Clean and Smooth |
+| Setting | Bilinear | Nearest | Faithful, Clean, Smooth and Adaptive |
 | --- | --- | --- | --- |
 | Target dimensions and fit | Applied | Applied | Applied |
-| Manual grid | Ignored | Ignored | Guides grid recovery in Faithful and Clean. Smooth samples the raster. |
+| Manual grid | Ignored | Ignored | Guides grid recovery in Faithful and Clean. Smooth and Adaptive sample the raster. |
 | Color limit | Applied | Applied | Applied |
-| Background removal and subject crop | Ignored | Ignored | Applied when requested and supported |
+| Background removal and subject crop | Cut from the source before the resize | Cut from the source before the resize | Applied when requested and supported |
 | Alpha | Averaged, partial alpha kept; binary with a color limit | Sampled; binary with a color limit | Binary transparent or opaque |
+
+**Background removal on Bilinear and Nearest** (CODE-DERIVED, [decision D114](planning/prototype-algorithm-design.md#deviations)). Both follow Faithful's decision. The engine finds the background on the source, makes it transparent and then resizes, so Bilinear's soft edges hold no background color. Source pixels at the edge that blend background and subject are removed first, because Nearest would copy them as a colored outline.
 
 **Color limit on Bilinear and Nearest** (CODE-DERIVED, [decisions D76 and D77](planning/prototype-algorithm-design.md#deviations)). Auto leaves both styles byte-identical. With a number N, alpha becomes binary first, as in the other styles: alpha 128 or more is opaque and anything lower is transparent. For Bilinear this happens after the resize. If the visible pixels already use N colors or fewer, they keep their exact colors. Otherwise the shared [palette construction](../prototype/src/lib/core/palette.ts) runs with one cell per pixel. Above 262,144 visible pixels, the engine divides them in scan order into 262,144 groups of nearly equal size and takes one pixel at a varying offset from each. All visible pixels then snap to the nearest palette entry. This avoids sampling only one phase of a repeating pattern. Very small details can still miss the sample. The export has at most N visible colors, and Details reports the exact count.
 
@@ -139,7 +143,13 @@ This conservative rule can leave a missing bar inside a closed frame. Even one n
 
 Smooth can discard fine texture or simplify an intentional outline. Compare it with Faithful when a source grid seems plausible. [Content-Adaptive Image Downscaling](https://johanneskopf.de/publications/downscaling/) studies feature-aligned sampling using optimized kernels. Pixilate uses a different, deterministic sequence. See [resampling tests](../prototype/test/resample.test.js).
 
-**Related experiment.** The [adaptive downscaling review](reviews/content-adaptive-downscaling.md) compares feature-aligned sampling with the current editor on thin lines, text and color sprites. The numerical reference runs only in the research scripts. Adaptive, a sixth style that relabeled Smooth's pixels jointly, was measured on the final Smooth and not shipped. It changed only 1.4–4.1 % of Smooth's pixels on real AI images and looked the same. See the [Adaptive review](reviews/adaptive-style.md#final-re-measurement-after-d80d90) and decision D95.
+**Related experiment.** The [adaptive downscaling review](reviews/content-adaptive-downscaling.md) compares feature-aligned sampling with the current editor on thin lines, text and color sprites. The numerical reference runs only in the research scripts. Adaptive, a sixth style that relabeled Smooth's pixels jointly, was measured on the final Smooth and not shipped at first. It changed only 1.4–4.1 % of Smooth's pixels on real AI images and looked the same. See the [Adaptive review](reviews/adaptive-style.md#final-re-measurement-after-d80d90) and decisions D95 and D113.
+
+### 6. Adaptive
+
+[`adaptiveToTarget`](../prototype/src/lib/core/adaptive.ts) starts from Smooth's result and keeps its palette and transparency. It then reassigns colors so that each pixel matches most of its own area (a truncated distance over its 4 × 4 working samples) and differs from a neighbor only where the source shows a real edge. Textured areas become calmer patches while outlines and highlights are protected. Below two source pixels per output pixel there is nothing to choose from, and it returns Smooth's result.
+
+It is never recommended automatically. **OBSERVED, local-only, not rights-cleared:** it differs from Smooth in 0–15.8% of opaque pixels, median 5.2% ([decision D113](planning/prototype-algorithm-design.md#deviations), [experiment](reviews/adaptive-style.md)).
 
 ### Shared color processing
 
@@ -169,7 +179,7 @@ Across 657 conversions (528 procedural, 28 bundled sample, 89 degraded and 12 ra
 
 The 28 additional controls include a radio with a transparent handle opening. Repair alone can restore its antenna and preserve the opening. Engine 0.14.8 restored the antenna and filled the opening as a pinhole. Starting with 0.14.9, Clean keeps the opening too. In 0.14.8, Faithful was recommended in all seven conversions where repair changed Clean, including the controls. Three of those seven also had other cleanup edits, so automatically selecting Clean on every repair could alter unrelated details.
 
-Keep the five stable choices. If more examples show this tradeoff, test independent repair under Faithful before adding another style.
+Keep the stable choices. If more examples show this tradeoff, test independent repair under Faithful before adding another style.
 
 ### Detail checks in 0.14.9
 

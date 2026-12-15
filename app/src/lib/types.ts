@@ -28,6 +28,7 @@ export interface Candidate {
   png: Uint8Array<ArrayBuffer>
   hash: string | null
   report: Report
+  cut?: number[] // Crop empty space: [x0, y0, x1, y1] of this picture in the whole one's output pixels
 }
 export interface Info extends ReturnType<typeof analyze> {
   type: 'analysis'
@@ -44,8 +45,7 @@ export interface Info extends ReturnType<typeof analyze> {
 export interface ResultReply extends Omit<ReturnType<typeof convertCandidates>, 'candidates'> {
   type: 'result'
   jobId: number
-  size?: number[] // the cropped size, when the job asked for a whole-picture size
-  cut?: number[] // [x0, y0, x1, y1] of that crop in the whole picture's output pixels
+  frame?: number[] // [x0, y0, x1, y1] around the cuts of all styles, in the whole picture's output pixels
   candidates: Candidate[]
 }
 export interface Result extends ResultReply { settings: Settings }
@@ -58,9 +58,10 @@ export type Job =
   | { type: 'export'; jobId: number; rgba: Uint8ClampedArray; width: number; height: number; scale: number }
 export type Status = 'empty' | 'analysing' | 'needs' | 'converting' | 'result' | 'failed'
 export interface Previous {
-  sourceGrid: boolean; zoom: number | null; mode: 'before' | 'after' | 'split'; showGrid: boolean; openSection: string | null
+  sourceGrid: boolean; zoom: number | null; mode: View; showGrid: boolean; openSection: string | null
   error: { code: string | null; message: string } | null; refusedBackground: Report['background'] | null
   file: OpenFile; info: Info | null; start: Size | null
-  size: Size; tools: Tools; grid: GridOverride | null; gridOpen: boolean; result: Result | null; chosen: string | null; status: Status
+  size: Size; tools: Tools; grid: GridOverride | null; gridOpen: boolean; presetsOpen: boolean; result: Result | null; chosen: string | null; status: Status
 }
 export type Zoom = (direction: number, value?: number | null) => void
+export type View = 'before' | 'after' | 'split' | 'loop'

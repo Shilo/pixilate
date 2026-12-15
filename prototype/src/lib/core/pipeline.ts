@@ -16,9 +16,10 @@ type NativeTrim = { box: Box | null; cells: Pair }
 import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lockGrid } from './grid.ts'
 import { sampleCells } from './sample.ts'
 import { buildPalette, nearest as nearestEntry } from './palette.ts'
-import { analyzeBackground, cleanup, removeBackground, surfaceAt, tidyPalette } from './cleanup.ts'
-import { areaCells, sampleHeavyOpaque, resampleToTarget, reduceToTarget, upscaleInteger } from './resample.ts'
+import { analyzeBackground, cleanup, peelBlends, removeBackground, surfaceAt, tidyPalette } from './cleanup.ts'
+import { areaCells, sampleHeavyOpaque, smoothCells, workingImage, reduceToTarget, upscaleInteger } from './resample.ts'
 import { detectGenerator } from './detect.ts'
+import { adaptiveToTarget } from './adaptive.ts'
 import { deconvolveCells, fitKernel } from './fitcells.ts'
 import { createImage, dist2, oklabToSrgb, srgbToOklab, toe, toeL } from './color.ts'
 import { PixilateError, canonicalize, roundHalfEven } from './canonical.ts'
@@ -28,7 +29,7 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.11', constants: 77 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.16.0', constants: 78 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/15' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -62,7 +63,7 @@ function normalize(opts: Options, requireTarget = true): NormalizedOptions {
   } else o.trimBasis = 'pixels'
   for (const k of ['trim', 'cleanup', 'halo'] as const) if (typeof o[k] !== 'boolean') bad(`${k} must be a boolean or (trim) { basis }`)
   if (!['stretch', 'contain', 'cover'].includes(o.fit!)) bad(`fit must be 'stretch', 'contain' or 'cover' (got ${o.fit})`)
-  if (!['auto', 'grid', 'raster'].includes(o.route!)) bad(`route must be 'auto', 'grid' or 'raster' (got ${o.route})`)
+  if (!['auto', 'grid', 'raster', 'adaptive'].includes(o.route!)) bad(`route must be 'auto', 'grid', 'raster' or 'adaptive' (got ${o.route})`)
   const B = o.background
   if (B === 'auto') o.background = { mode: 'auto', connectivity: 4 }
   else if (B && typeof B === 'object') {
@@ -551,7 +552,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
   }
 
   const describeTrim = (box: Box): NativeTrim => ({ box: cellPixelBox(grid, box), cells: [box[2] - box[0], box[3] - box[1]] })
-  if (o.trim && hasGrid && route === 'raster' && !subject) {
+  if (o.trim && hasGrid && route !== 'grid' && !subject) {
     subject = memo('trim native', () => {
       const nc = sample(img, grid, wm, 'cells native', false)
       const { pixels, visible, toCells } = nativeTrim(nc)
@@ -702,7 +703,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
       }
     }
   } else {
-    path = 'illustration'
+    path = route === 'adaptive' ? 'adaptive' : 'illustration' // adaptive: the raster route with content-adaptive labeling (D113)
     warnings.push('approximate')
     let box = [0, 0, W, H] // pixel box
     if (o.trim) {
@@ -731,8 +732,14 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
     // D109: Clean only. D110: cutouts only; opaque pictures take the source-colour path (heavyOpaque).
     const cutout = o.cleanup && !hasGrid && !B && !o.trim && large &&
       memo('cutout', () => !limitedPalette(src) && rasterKind(src) === 'cutout')
+    // Smooth and Adaptive share one working image and one selection; past 256 x 256 it is too large to keep.
+    const area = () => workingImage(src, fw, fh)
+    const working = () => fw * fh <= 65536 ? memo(`working ${box} ${fw}x${fh}`, area) : area()
+    const smooth = () => memo(`raster ${box} ${fw}x${fh} ${cutout}`, () => dropBg(smoothCells(working(), src, fw, fh, cutout), boxUV(box, fw, fh)))
     const cells = heavy ? sampleHeavyOpaque(src, fw, fh)
-      : noteBg(memo(`raster ${box} ${fw}x${fh} ${cutout}`, () => dropBg(resampleToTarget(src, fw, fh, cutout), boxUV(box, fw, fh))))
+      : noteBg(route === 'adaptive' ? memo(`adaptive ${box} ${fw}x${fh}`, () => adaptiveToTarget(src, working(), smooth(), fw, fh, { colors: o.colors, palette: o.palette })) : smooth())
+    const fallback = (cells as Cells & { fallback?: string }).fallback
+    if (fallback) warnings.push(`adaptive labeling skipped (${fallback}): used the Smooth selection`)
     lap('sample')
     out = clean(cells, heavy ? 'heavy' : cutout ? 'cutout' : undefined)
   }
@@ -815,6 +822,37 @@ function nearest(img: Image, o: NormalizedOptions, lattice?: Grid, grid?: Grid) 
   return directResult(img, o, { width, height, data }, geo, grid)
 }
 
+/** D114: longest side of the lattice that finds the background for the direct resizes, unless the output is larger. */
+const CUTOUT_SIDE = 512
+
+/**
+ * D114: the source with its background made transparent, for the direct resizes. Removing before resizing keeps
+ * Bilinear's soft edges free of background colour (the resize is alpha-weighted) and gives Nearest the same cutout.
+ * The caller has already seen a processed style accept the removal, so only the looser gate of mode true applies.
+ */
+function cutBackground(A: Analysis, o: NormalizedOptions) {
+  const { img } = A, W = img.width, H = img.height, B = o.background as NormalizedBackground, key = B.mode === 'key'
+  const k = Math.min(1, Math.max(CUTOUT_SIDE, o.targetW!, o.targetH!) / Math.max(W, H))
+  const w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k))
+  let colors = A.bg.bg, field: Float32Array | null = null
+  if (key) { colors = new Float32Array(3); srgbToOklab(...B.key!, colors, 0) }
+  else if (A.bg.surface) {
+    field = new Float32Array(w * h * 3)
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) surfaceAt(A.bg.surface, (i + 0.5) / w, (j + 0.5) / h, field, (j * w + i) * 3)
+  }
+  const cells = removeBackground(areaCells(img, w, h), colors, { mode: key ? 'key' : true, tolerance: B.tolerance, connectivity: B.connectivity, field })
+  const { haloChanged: _, ...found } = cells.background
+  if (!found.applied) return { image: img, found }
+  const gone = (cells as { removed?: Uint8Array }).removed!, data = new Uint8ClampedArray(img.data)
+  // Nearest would copy blended edge pixels whole. Peel them, but never as much as half an output pixel, and never from exactly enlarged art.
+  if (A.grid.class !== 'exact' || A.grid.x.period === 1) peelBlends(cells, gone, colors!, field, Math.min(3, Math.ceil(Math.min(w / o.targetW!, h / o.targetH!) / 2) - 1))
+  for (let y = 0; y < H; y++) {
+    const row = Math.floor(((2 * y + 1) * h) / (2 * H)) * w
+    for (let x = 0; x < W; x++) if (gone[row + Math.floor(((2 * x + 1) * w) / (2 * W))]) data.fill(0, (y * W + x) * 4, (y * W + x) * 4 + 4)
+  }
+  return { image: { width: W, height: H, data }, found }
+}
+
 const LIMIT_SHAPE = 1 << 18
 
 /** D76/D77: identity and nearest both own their output buffer. Apply Binary(128) in place.
@@ -878,7 +916,7 @@ function directResult(img: Image, o: NormalizedOptions, image: Image, geo?: Retu
       ...(grid ? { grid: gridReport(grid, grid, [0, 0]), route: 'grid' as const } : { grid: null, route: null }),
       path, trim: { enabled: false, tau: 0, comparison: '>', box: null } as ReturnType<typeof run>['report']['trim'],
       fit: { mode: o.fit, anchor: 'center', basis: grid ? [fw, fh] : [img.width, img.height], basisUnit: grid ? 'cells' : 'px', crop: geo?.crop ?? null, resized: [fw, fh], offset: [(image.width - fw) >> 1, (image.height - fh) >> 1] },
-      background: { mode: false, estimate: null, applied: false, reason: 'off', removed: 0, specks: 0, connectivity: null, metric: null, tolerance: null, comparison: null, halo: { enabled: false, changed: 0 } },
+      background: { mode: false, estimate: null, applied: false, reason: 'off', removed: 0, specks: 0, connectivity: null, metric: null, tolerance: null, comparison: null, halo: { enabled: false, changed: 0 } } as ReturnType<typeof run>['report']['background'],
       cleanup: { profile: null, changed: {} as Record<string, number> }, alphaPolicy: limited ? ALPHA_POLICY : null,
       output: { width: image.width, height: image.height, colors: limited?.colors ?? null, colorsAllowed: limited ? o.colors as number : null, transparent },
       recipe: { ...recipeOf({ ...o, cleanup: false }), alphaPolicy: limited ? ALPHA_POLICY : 'Preserve' },
@@ -1268,12 +1306,19 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
     const faithful = styles.find(c => c.id === 'grid') ?? smooth
     const trim = o.trim ? faithful?.report.trim : undefined
     const box = trim?.box
-    const source = box ? cropImage(A.img, ...box) : A.img
+    // D114: the direct resizes follow Remove background whenever Faithful accepted it.
+    const cutout = o.background && faithful?.report.background.applied ? cutBackground(A, o) : null
+    const whole = cutout?.image ?? A.img
+    const source = box ? cropImage(whole, ...box) : whole
     const lattice = box ? undefined : A.fitGrid
     const directOptions = { ...o, trim: false, background: false, palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' } as const
     const addDirect = (id: string, direct: ReturnType<typeof directResult>) => {
       const dup = candidates.find(c => sameImage(c.image, direct.image))
       const report = trim ? { ...direct.report, trim, input: inputReport(img.width, img.height, o) } : direct.report
+      if (o.background && faithful) {
+        report.background = { ...faithful.report.background, ...cutout?.found, halo: { enabled: false, changed: 0 } }
+        report.recipe = { ...report.recipe, options: { ...report.recipe.options, background: o.background } }
+      }
       styles.push({ id, ...direct, report, image: dup?.image ?? direct.image })
     }
     if (!alias.nearest) {
@@ -1281,10 +1326,21 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
     }
     // D78: Original follows the size, fit and colour limit (D76/D77) unless the identity spec above already holds it.
     if (!alias.original) {
-      addDirect('original', resized(box ? source : img, directOptions, lattice))
+      addDirect('original', resized(box || cutout ? source : img, directOptions, lattice))
     }
     // With no detected grid, Faithful uses the engine's uncleaned raster fallback.
     if (cls === 'none' && smooth) styles.push({ ...smooth, id: 'grid' })
+    // Adaptive (editor only, D113): content-adaptive labeling on the raster route. It never votes on the recommendation.
+    try {
+      const r = run(A, { ...o, route: 'adaptive', cleanup: false })
+      const dup = styles.find(c => sameImage(c.image, r.image))
+      const style: Candidate = { id: 'adaptive', ...r }
+      if (dup) style.image = dup.image as typeof style.image
+      styles.push(style)
+    } catch (e) {
+      if (!(e instanceof PixilateError)) throw e
+      failed.push({ id: 'adaptive', code: e.code, message: e.message })
+    }
     // Editor only, plain reductions. A single ink on transparency can still be a complete silhouette.
     if (resize && o.targetW! < img.width && o.targetH! < img.height && (rule.id === 'grid' || rule.id === 'clean')) {
       const chosen = styles.find(c => c.id === rule.id)
