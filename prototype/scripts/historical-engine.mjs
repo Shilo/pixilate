@@ -5,9 +5,9 @@ export async function loadEngine(revision) {
   const tag = `?reference=${revision}`
   const hook = registerHooks({
     resolve(name, context, next) {
-      const result = next(name, context)
-      if (context.parentURL?.endsWith(tag) && result.url.includes('/core/')) result.url += tag
-      return result
+      // resolved without touching the disk: that revision's modules may no longer exist here
+      const url = context.parentURL?.endsWith(tag) && name.startsWith('.') ? new URL(name, context.parentURL) : null
+      return url?.pathname.includes('/core/') ? { url: url.href + tag, shortCircuit: true } : next(name, context)
     },
     load(url, context, next) {
       if (!url.endsWith(tag)) return next(url, context)

@@ -4,7 +4,7 @@ December 13, 2026 · Author baseline 0.14.10 · Challenge on 0.14.12 (D93–D94)
 
 ## Status
 
-**Shipped in engine 0.16.0 as an optional editor style, by owner decision ([D113](../planning/prototype-algorithm-design.md#deviations)).** The measurements below still hold: it stays close to Smooth. This page was written when D95 rejected it. The current code is [adaptive.ts](../../prototype/src/lib/core/adaptive.ts), described in the [algorithm reference](../algorithm-reference.md#6-adaptive). The one-off scripts named below (`adaptive-eval`, `adaptive-final`, `adaptive-parity`) were not kept; use the [style judge](style-judge.md).
+**Replaced by [Outline](outline-style.md) (D119).** The code is at commit `c9cb4d1`. Adaptive had shipped in engine 0.16.0 as an optional editor style, by owner decision ([D113](../planning/prototype-algorithm-design.md#deviations)). The measurements below still hold: it stays close to Smooth. This page was written when D95 rejected it. The one-off scripts named below (`adaptive-eval`, `adaptive-final`, `adaptive-parity`) were not kept; use the [style judge](style-judge.md).
 
 **D95, December 13:** Adaptive was rebuilt on the final Smooth and Clean and measured again. The [final re-measurement](#final-re-measurement-after-d80d90) shows the new Smooth already delivers what Adaptive was for. On the real AI-image sets Adaptive changed 1.4–4.1 % of Smooth's pixels and looked the same on contact sheets. Every variant that looked different lost small features. The rest of this page records the experiment for reference. The engine code is at commit `46c27ff`.
 

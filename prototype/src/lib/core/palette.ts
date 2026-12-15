@@ -15,7 +15,7 @@ const TAU_MERGE = 0.045, TAU_PROTECT = 0.12, MAX_LLOYD = 20, K_MAX = 64
 const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10, MID_BAND = 1 / 3, MID_SHARE = 0.1
 // D116 area split (see splitAreas)
 // D125 shades: the same cuts without the border step, on pictures that already earned more than SHADE_FROM colours
-const SHADE_FROM = 48, SHADE_MIN = 60, SHADE_TAU = 0.025, SHADE_KAPPA = 0.6
+const SHADE_FROM = 48, SHADE_MIN = 60, SHADE_TAU = 0.025, SHADE_KAPPA = 0.6, DARK_TAU = 0.03
 const WHITE_MIN = 246, WHITE_TINT = 0.015, WHITE_CELLS = 3 // D127
 const AREA_MAX = 256, AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_DARK = 0.25, AREA_KAPPA = 0.5, AREA_STEP = 0.5, AREA_NEAR = 2, AREA_SETTLE = 8
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
@@ -334,21 +334,24 @@ function splitGate(cells: Cells, cellU: Int32Array, assign: Int32Array, U: Float
  * Auto may end above K_MAX, up to AREA_MAX, on large pictures with many drawn colours (D122, D125).
  * Such a picture is no limited-palette art, so when no drawn border is left its smooth skies, beams and glows are cut
  * into finer shades too (SHADE_*): the border step no longer counts, coherence must be higher (D125).
+ * At or below SHADE_FROM colours only clusters darker than AREA_DARK get such shades, because the merge above squeezed
+ * exactly those together: a warm cliff against a night sky (D130).
  * With fewer than AREA_CELLS cells per colour, `max` <= K and nothing changes: small sprites keep their palette.
  */
 function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain: number[], wt: Float64Array, K: number, max: number) {
   if (K >= max) return null
   const nu = wt.length, U = Float64Array.from(plain, (v, i) => (i % 3 ? v * AREA_HUE : v < AREA_DARK ? v : toeL(v) - toeL(AREA_DARK) + AREA_DARK)), before = K
   /** Best cut of cluster q: { gain, side } with side 0 | 1 per unique colour (-1 outside q), or null. */
-  let smooth = false
+  let smooth = false, darkOnly = false
   const cut = (q: number) => {
-    const least = smooth ? SHADE_MIN : AREA_MIN, tau = smooth ? SHADE_TAU : AREA_TAU
+    const least = smooth ? SHADE_MIN : AREA_MIN, tau = smooth ? (darkOnly ? DARK_TAU : SHADE_TAU) : AREA_TAU
     const ids: number[] = [], at: number[] = [], pos = new Int32Array(w * h).fill(-1)
     for (let i = 0; i < nu; i++) if (label[i] === q) ids.push(i)
     for (let p = 0; p < w * h; p++) if (cellU[p] >= 0 && label[cellU[p]] === q) { pos[p] = at.length; at.push(p) }
     const N = at.length, own = new Float64Array(N * 3), local = new Float64Array(N * 3)
     let best: { gain: number; side: Int8Array } | null = null
     if (N < 2 * least) return null
+    if (smooth && darkOnly) { let L = 0; for (const p of at) L += U[cellU[p] * 3] / N; if (L >= AREA_DARK) return null }
     at.forEach((p, i) => { for (let a = 0; a < 3; a++) own[i * 3 + a] = U[cellU[p] * 3 + a] })
     at.forEach((p, i) => {
       const x = p % w, y = (p - x) / w
@@ -403,7 +406,7 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
   while (K < max) {
     let b = -1
     for (let q = 0; q < K; q++) if (cuts[q] && (b < 0 || cuts[q]!.gain > cuts[b]!.gain)) b = q
-    if (b < 0) { if (smooth || K <= SHADE_FROM) break; smooth = true; cuts = Array.from({ length: K }, (_, q) => cut(q)); continue }
+    if (b < 0) { if (smooth && !(darkOnly && K > SHADE_FROM)) break; smooth = true; darkOnly = K <= SHADE_FROM; cuts = Array.from({ length: K }, (_, q) => cut(q)); continue }
     const { side } = cuts[b]!
     for (let i = 0; i < nu; i++) if (side[i] === 1) label[i] = K
     cuts[b] = cut(b); cuts[K] = cut(K); K++

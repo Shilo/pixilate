@@ -75,7 +75,7 @@ describe('worker output equals the engine', () => {
     const best = previous.candidates.find(c => c.id === previous.recommended)
     expect(r.candidates.find(c => c.id === r.recommended).hash).toBe(await canonicalHash(best.image))
     expect(a.original.rgba).toEqual(img.data)
-    expect(r.candidates.map(c => c.id)).toEqual(expect.arrayContaining(['original', 'nearest', 'grid', 'clean', 'smooth']))
+    expect(r.candidates.map(c => c.id)).toEqual(expect.arrayContaining(['original', 'nearest', 'grid', 'clean', 'smooth', 'outline']))
     for (const [i, x] of r.candidates.entries()) {
       expect(x.hash).toBe(await canonicalHash(direct.candidates[i].image))
       expect(Buffer.from(x.png).equals(Buffer.from(encodePng(direct.candidates[i].image)))).toBe(true)

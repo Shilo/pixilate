@@ -1665,6 +1665,8 @@ function interiorLoss(img: Image, grid: InteriorCuts, budget: number, salt: numb
   return far / (16 * count)
 }
 
+const MIXED = 0.12 // D129: more than this share of off-color samples means the cells are not single pixels (real grids: up to 0.09)
+
 /** D124: verify count changes using cell interiors. An existing grid must vouch for the picture. */
 export function verifyInterior(img: Image, prior: Grid, opts: GridOptions): Grid {
   if (opts.mask || opts.preset?.jpegStrict || prior.profile !== 'd1' ||
@@ -1672,6 +1674,10 @@ export function verifyInterior(img: Image, prior: Grid, opts: GridOptions): Grid
   const { width: W, height: H } = img
   const nx = prior.x.count, ny = prior.y.count, px = W / nx, py = H / ny
   if (Math.min(nx, ny) < 24 || Math.min(px, py) < 4 || Math.max(px / py, py / px) > 1.15) return prior
+  if (prior.class === 'grid' && Math.min(px, py) >= 8) {
+    const split = splitMixed(img, prior, opts)
+    if (split !== prior) return split
+  }
   const hypotheses: Pair[] = []
   const square = (x: number) => hypotheses.push([x, Math.round(x * H / W)])
   // Test half cells only when the current reading is weak. Include exact doubling
@@ -1741,5 +1747,30 @@ export function verifyInterior(img: Image, prior: Grid, opts: GridOptions): Grid
   return { ...prior, ...best, warp: best.warp ?? null, base: null, interiorVerified: true,
     suggestedSize: [best.x.count, best.y.count],
     evidence: [...prior.evidence, `interior loss: ${nx}x${ny} -> ${best.x.count}x${best.y.count}, normalized loss down ${Math.round(100 * (1 - bestScore / baseline))}%`],
+  }
+}
+
+/**
+ * D129: a clear grid whose cells hold several colors each is drawn at half that pitch: large shapes
+ * sit on every second line, lettering and rain do not. Halve the cells when that removes nearly half
+ * of the mixing.
+ */
+function splitMixed(img: Image, prior: Grid, opts: GridOptions): Grid {
+  const nx = prior.x.count, ny = prior.y.count
+  const before = interiorLoss(img, prior, 2000, 113)
+  if (before < MIXED) return prior
+  const { pr, axes } = edgeSetup(img, opts.mask, 'd1', opts.edges)
+  const [b7, b8, b9] = pr.blockiness
+  if (b8 >= 1.2 * Math.max(b7, b9)) return prior
+  const xs = [2 * nx - 1, 2 * nx, 2 * nx + 1].map((n) => lockedAxis(axes[0], n))
+  const ys = [2 * ny - 1, 2 * ny, 2 * ny + 1].map((n) => lockedAxis(axes[1], n))
+  let best: InteriorCuts | null = null, after = 0.55 * before
+  for (const x of xs) for (const y of ys) {
+    const loss = interiorLoss(img, { x, y, warp: null }, 2000, 113)
+    if (loss < after) { after = loss; best = { x, y, warp: null } }
+  }
+  if (!best) return prior
+  return { ...prior, ...best, base: null, interiorVerified: true, suggestedSize: [best.x.count, best.y.count],
+    evidence: [...prior.evidence, `mixed cells: ${nx}x${ny} -> ${best.x.count}x${best.y.count}, off-color samples ${Math.round(100 * before)}% -> ${Math.round(100 * after)}%`],
   }
 }

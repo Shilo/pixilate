@@ -6,7 +6,7 @@ The [algorithm reference](algorithm-reference.md) explains how the six current s
 
 ## Before writing code
 
-1. **Name the job.** Say which pictures the style is for and what the six current ones get wrong on them. Adaptive was rejected at first because it had no visible job (D95).
+1. **Name the job.** Say which pictures the style is for and what the six current ones get wrong on them. Adaptive was rejected at first because it had no visible job (D95), and later replaced by Outline (D119).
 2. **Check [what was already tried](#what-was-already-tried).**
 3. **Check the scope.** Pixilate has no recolouring feature: a style may reduce the colors of the picture but not replace them with a theme. Fixed palettes, such as a four-green handheld look, and dithering are both excluded by an [owner rule](reviews/mvp-app-test-results.md) (2026-10-20, row “No recolouring”). Either one needs a new owner decision first. If dithering is ever allowed, `DITH-001` to `DITH-005` in the [requirements](planning/product-requirements.md) apply.
 4. **Prototype in a script.** Compare contact sheets before wiring anything into the app. Most ideas below failed there.
@@ -26,7 +26,7 @@ The [algorithm reference](algorithm-reference.md) explains how the six current s
 
 ## The pipeline a style plugs into
 
-`run()` in [pipeline.ts](../prototype/src/lib/core/pipeline.ts) drives Faithful, Clean, Smooth and Adaptive:
+`run()` in [pipeline.ts](../prototype/src/lib/core/pipeline.ts) drives Faithful, Clean, Smooth and Outline:
 
 1. **Analysis**, once per picture and shared by all styles: grid, background estimate, generator signals.
 2. **Cells.** One OKLab color and alpha per output pixel or per grid cell. This is where styles differ most.
@@ -45,6 +45,8 @@ Bilinear and Nearest skip all of this. They work on RGBA and return through `dir
 | `workingImage` | `resample.ts` | Linear-light area average at 4 × the target size. Transparent-safe. |
 | `smoothCells` | `resample.ts` | Smooth's pick per pixel from that image. |
 | `ridges` | `resample.ts` | Finds thin dark or light lines and dots. 1 is dark, −1 is light. |
+| `kuwahara`, `morph` | `resample.ts` | Edge-preserving smoothing that ignores samples with no weight, and minimum or maximum filters. |
+| `network` | `outline.ts` | Connected one-pixel lines, dark or light. Not exported yet. |
 | `sampleHeavyOpaque` | `resample.ts` | Picks a real source color per pixel from 25 points. Opaque pictures only. |
 | `areaCells` | `resample.ts` | Plain area average at any size, for masks. |
 | `sampleCells` | `sample.ts` | One color per detected grid cell, with how dominant and how pure it is. |
@@ -56,17 +58,17 @@ Bilinear and Nearest skip all of this. They work on RGBA and return through `dir
 | `removeBackground`, `peelBlends` | `cleanup.ts` | Background removal on cells and its soft rim. |
 | `repair` | `stroke.ts` | Reconnects broken thin lines, checked against the source. |
 | `indexImage`, `q4` | `orphans.ts` | Counts stray pixels and separates noise from detail. |
-| `toe`, `dist2` | `color.ts` | Color distance. `dist2` is the plain squared distance, so apply `toe` first. Palette, cleanup and Adaptive compare with corrected lightness. Smooth's pick, the 25-point pick and the recommendation's agreement test use plain OKLab. Stored colors are always plain OKLab. |
+| `toe`, `dist2` | `color.ts` | Color distance. `dist2` is the plain squared distance, so apply `toe` first. Palette, cleanup and Outline compare with corrected lightness. Smooth's pick, the 25-point pick and the recommendation's agreement test use plain OKLab. Stored colors are always plain OKLab. |
 
 ### Three ways in
 
-- **A new color choice per pixel** (like Adaptive). Write a function that returns `Cells` (`w`, `h`, `lab`, `alpha`, `dominance`) and give it a route. Background, palette, limits, placement and reports then work unchanged. This is the usual choice.
+- **A new color choice per pixel** (like Outline). Write a function that returns `Cells` (`w`, `h`, `lab`, `alpha`, `dominance`) and give it a route. Background, palette, limits, placement and reports then work unchanged. This is the usual choice.
 - **A new finish on an existing style** (like Clean on Faithful). Work on `Indexed` pixels after the palette.
 - **A direct resize** (like Nearest). Return RGBA through `directResult`. Color limits and reports work, but nothing cleans the result.
 
 ## Where to change things
 
-Adaptive is the model: search the repository for `adaptive`. It skips two steps that a new style should not: it has no early return in `renderStyle`, and it is called without `keepSubject`, because it keeps Smooth's transparency.
+Outline is the model: search the repository for `outline`. It is called without `keepSubject`, because it returns Smooth's pixels when nothing would be visible.
 
 ### Engine
 
@@ -97,10 +99,10 @@ Preview tiles, Loop, Split, per-style cropping, Copy, Save and Details need no c
 
 ### Tests and tools that list styles
 
-- Engine: `pipeline.test.js` and `resize.test.js` expect six candidates. Add a `<style>.test.js` like [adaptive.test.js](../prototype/test/adaptive.test.js), which checks repeat runs, all fits, color limits, background removal, the fallback and that the recommendation is untouched.
+- Engine: `pipeline.test.js` and `resize.test.js` expect six candidates. Add a `<style>.test.js` like [outline.test.js](../prototype/test/outline.test.js), which checks repeat runs, all fits, color limits, background removal, the fallback and that the recommendation is untouched, plus what the style promises.
 - App unit tests: `keys.test.js`, and `parity.test.js`, which expects six different pictures on each of four samples. A seventh style must differ from the other six on all of them.
-- Browser tests in `app/e2e`: `editing.spec.ts` expects six tiles in exactly two rows and checks keys 1 to 6. `workspace.spec.ts` expects six different descriptions. `views.spec.ts` lists the six styles for background removal. `colours.spec.ts` lists only five, without Adaptive, so add the new style or its color limit goes untested there.
-- `style-lineup.mjs` has a fixed list of five styles, **without Adaptive**. Extend it before a blind comparison.
+- Browser tests in `app/e2e`: `editing.spec.ts` expects six tiles in exactly two rows and checks keys 1 to 6. `workspace.spec.ts` expects six different descriptions. `views.spec.ts` lists the six styles for background removal. `colours.spec.ts` lists all six.
+- `style-lineup.mjs` has a fixed list of five styles, **without Outline**. Extend it before a blind comparison.
 - `style-judge.mjs` picks up new IDs by itself.
 - `style-matrix.mjs` requires every listed style in the old engine too, so it cannot judge a new one unless `PIXILATE_REFERENCE` names a revision that has it.
 
@@ -122,7 +124,7 @@ Run from `prototype/`, with at most 8 processes.
 
    Then in `app/`: `npm test`, `npm run check` (which also checks the translations) and `npm run e2e:smoke`.
 
-2. **Is it different enough?** Measure the share of pixels that differ from each current style by more than 0.05 OKLab. For scale (**OBSERVED, mixed procedural and local-only, not rights-cleared**, [round 2](reviews/style-lineup.md#pairwise-distinctness-1)): Clean and Smooth differ on about 15% and Faithful and Clean on about 3%. Adaptive and Smooth differ on a [median of 5%](planning/prototype-algorithm-design.md#deviations) (D113), and on contact sheets they looked the same to the reviewer.
+2. **Is it different enough?** Measure the share of pixels that differ from each current style by more than 0.05 OKLab. For scale (**OBSERVED, mixed procedural and local-only, not rights-cleared**, [round 2](reviews/style-lineup.md#pairwise-distinctness-1)): Clean and Smooth differ on about 15% and Faithful and Clean on about 3%. The former Adaptive and Smooth differed on a [median of 5%](planning/prototype-algorithm-design.md#deviations) (D113), and on contact sheets they looked the same to the reviewer. Outline and Smooth differ on a median of 13%.
 3. **What does it lose?** Count small features, outlines, stray pixels and colors ([metrics](research-spikes/evaluation/pixel-art-quality-metrics.md)). Do not use the error against an area average as a goal: it rewards blur.
 4. **Full judge** on the tuning seeds, then `--holdout`, then a fresh `--seed-base`. A case is worse when its snapped match falls by more than 0.03 and color error, the within-12 share or small-feature recall also gets worse.
 5. **Blind picks** by two independent raters on real AI images, with the key in a separate file ([method](reviews/style-lineup.md#method-and-rerun)). Keep the third real-image batch for validation only.
@@ -134,6 +136,8 @@ Numbers alone have misled this project twice. Averaging scored better and looked
 | Idea | Result | Why | Source |
 | --- | --- | --- | --- |
 | Blending each picked color with the local average | Shipped, then removed | Faded colors, gray specks in lettering, soft outlines | D80–D89, D109, D110 · [votes](reviews/raster-styles.md) |
+| Adaptive: joint labeling of Smooth's pixels | Shipped in 0.16.0, then replaced | It calmed textures, but looked like Smooth on most pictures | D93–D95, D113, D119 · [review](reviews/adaptive-style.md) |
+| Outline: variants of the line search and the fill | Rejected | Wider lines, other limits for busy areas, unsmoothed fills and no accent rule all lost on the line test or the galleries | [variants](reviews/outline-style.md#rejected-variants) |
 | Very small automatic palettes (6, then 8 to 16 colors) | Replaced | Materials changed color and small accents merged into the scene | D83, D85, D87, D89 |
 | Adaptive with a cap of 12 or 16 colors | Rejected | Looked more distinct but lost accents: a yellow sun merged into the sky | [sharpening](reviews/adaptive-style.md#sharpening-attempts) |
 | Adaptive with stronger flattening | Rejected | Reached Clean's noise level only by losing features: 76.5% kept against 99.6% | same |
@@ -155,7 +159,8 @@ These are gaps the measurements point to, not decisions. The directions are **IN
 
 | Gap | Evidence | Possible direction |
 | --- | --- | --- |
-| Dark outlines break up on cutouts | At engine 0.14.19 about 40–46% of outline pixels survived on a mixed gallery and 55–58% on AI images, in all four measured styles ([table](reviews/adaptive-style.md#distinctness-and-quality-without-ground-truth)). Local-only. Clean's dark accents improved later (D96). | Decide the outline first as a closed line, then fill the inside |
+| Dark outlines break up on cutouts (**addressed by Outline**, D119) | At engine 0.14.19 about 40–46% of outline pixels survived on a mixed gallery and 55–58% on AI images, in all four measured styles ([table](reviews/adaptive-style.md#distinctness-and-quality-without-ground-truth)). Local-only. Clean's dark accents improved later (D96). | Decide the outline first as a closed line, then fill the inside |
+| Busy textures look speckled in Smooth and Outline | Adaptive had fewer stray pixels on opaque pictures, but was replaced for looking the same as Smooth ([table](reviews/outline-style.md#galleries)) | Merge texture only where no line or accent is near, inside Smooth itself |
 | Small faces and lettering at 64 px and below | Letters merge and eyes turn into dashes ([open issues](planning/session-findings-2026-12-15.md#open-issues)) | Spend pixels on eyes and strokes, and simplify the rest |
 | Flat poster-like pictures without a grid | Both raters preferred Smooth there, though Clean is recommended. This rests on two pictures ([D110](reviews/raster-styles.md#clean-without-averaging-december-15-2026-d110)) | A flat-shape style with few colors and protected accents |
 | Transparent cutouts at large reductions | They cannot use Clean's source colors, which need an opaque picture, and have no recommendation rule | Extend the 25-point pick to partly covered pixels |
