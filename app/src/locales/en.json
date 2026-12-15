@@ -227,7 +227,7 @@
   },
   "warnStretch": "Stretched to fit, so shapes are distorted.",
   "warnCrop": "Filled the size by cropping the edges.",
-  "warnDetail": "Some details are smaller than a square. Double shows them.",
+  "warnDetail": "Some details are smaller than a square. “Double” under Size shows them.",
   "warnBigger": "Larger than the pixel grid, so each square becomes several pixels.",
   "warnSmaller": "Smaller than the pixel grid, so some details are merged.",
   "warnRatio": "Not a whole multiple of the pixel grid, so some pixels are approximate.",

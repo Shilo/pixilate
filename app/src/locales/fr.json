@@ -227,7 +227,7 @@
   },
   "warnStretch": "L’image a été étirée pour remplir l’espace, ce qui modifie ses proportions.",
   "warnCrop": "Les bords de l’image ont été coupés pour remplir tout l’espace.",
-  "warnDetail": "Certains détails sont plus petits qu’un carré. « Double » les montre.",
+  "warnDetail": "Certains détails sont plus petits qu’un carré. « Double », sous Taille, les affiche.",
   "warnBigger": "Plus grand que la grille de pixels : chaque carré devient plusieurs pixels.",
   "warnSmaller": "Plus petit que la grille de pixels : certains détails fusionnent.",
   "warnRatio": "Pas un multiple entier de la grille : certains pixels sont approximatifs.",

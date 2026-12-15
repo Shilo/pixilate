@@ -171,7 +171,7 @@ test('short landscape can reach Size, Tools, enlargement and download by touch o
   await crop.scrollIntoViewIfNeeded()
   await expect(crop).toBeInViewport()
   await button(page, 'Reset edits').click()
-  await expect(page.locator('#panel-colours .swatches span')).toHaveCount(12)
+  await expect(page.locator('#panel-colours .swatches span')).toHaveCount(13)
   await expect(page.getByRole('group', { name: 'Preview', exact: true })).toBeInViewport({ ratio: 1 })
 
   const options = button(page, /^Save options,/)

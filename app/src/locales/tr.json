@@ -227,7 +227,7 @@
   },
   "warnStretch": "Görsel alana sığacak şekilde esnetildiği için şekillerin oranları bozuldu.",
   "warnCrop": "Alanı doldurmak için kenarlar kırpıldı.",
-  "warnDetail": "Bazı ayrıntılar bir kareden küçük. “İki katı” bunları gösterir.",
+  "warnDetail": "Bazı ayrıntılar bir kareden küçük. Boyut altındaki “İki katı” bunları gösterir.",
   "warnBigger": "Piksel ızgarasından büyük olduğu için her kare birkaç piksel olur.",
   "warnSmaller": "Piksel ızgarasından küçük olduğu için bazı ayrıntılar birleşir.",
   "warnRatio": "Piksel ızgarasının tam katı olmadığı için bazı pikseller yaklaşıktır.",
