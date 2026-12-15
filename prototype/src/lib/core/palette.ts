@@ -4,6 +4,7 @@ import type { Cells, Numbers } from './types.ts'
 // Deconvolved smooth-upscale cells with a near-exact kernel keep close colours apart unless the pair
 // looks like one colour (D48).
 // All distances use toe-corrected L (toeL); palette entries keep the true OKLab of their medoid.
+import { COVERAGE_BUDGET } from './resample.ts'
 import { dist2, oklabToSrgb, srgbToOklab, toe, toeL } from './color.ts'
 
 const TAU_MERGE = 0.045, TAU_PROTECT = 0.12, MAX_LLOYD = 20, K_MAX = 64
@@ -222,7 +223,7 @@ export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = f
   for (let q = 0; q < k; q++) if (alive[q]) slot[q] = K++
   for (let i = 0; i < nu; i++) uCluster[i] = slot[root(assign[i])]
   // D116: give back separately drawn areas that merging joined, where the picture has room for more colours
-  let splitK = splitAreas(cells, cellU, uCluster, Ulist, wt, K, Math.min(colors === 'auto' ? AREA_MAX : K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
+  let splitK = splitAreas(cells, cellU, uCluster, Ulist, wt, K, Math.min(colors === 'auto' ? Math.min(AREA_MAX, Math.floor(COVERAGE_BUDGET / n)) : K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
   K = splitK ?? K
   // D127: white highlights joined to a tinted light (cream fur, pink icing) get an entry of their own
   if (colors === 'auto' && K < AREA_MAX) {
