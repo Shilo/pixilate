@@ -165,9 +165,15 @@ it('bypasses a weak partial grid only for heavy automatic Clean reductions', () 
   expect(clean.report.route).toBe('raster')
   expect(convert(image, { ...settings, route: 'grid' }).report.route).toBe('grid')
   expect(convert(image, { ...settings, targetW: 20, targetH: 20 }).report.route).toBe('grid')
-  const { candidates } = editorCandidates(image, settings)
+  const { candidates, recommended, recommendation } = editorCandidates(image, settings)
   expect(candidates.find(c => c.id === 'clean').image).toEqual(clean.image)
   expect(candidates.find(c => c.id === 'grid').report.route).toBe('grid')
+  // D104: Clean is recommended exactly where that path applies
+  expect([recommended, recommendation.rule]).toEqual(['clean', 'heavy-clean'])
+  for (const other of [{ targetW: 20, targetH: 20 }, { trim: true }, { background: 'auto' }])
+    expect(editorCandidates(image, { ...settings, ...other }).recommendation.rule).toBe('no-grid')
+  for (let y = 0; y < 320; y++) for (let x = 0; x < 80; x++) image.data[4 * (320 * y + x) + 3] = 0 // a cutout
+  expect(editorCandidates(image, settings).recommendation.rule).toBe('no-grid')
 })
 
 it('D106: samples the picture for heavy Clean reductions of a clear grid, but not near its own size', () => {
@@ -183,6 +189,7 @@ it('D106: samples the picture for heavy Clean reductions of a clear grid, but no
   const clean = (image, size, more) => convert(image, { targetW: size, targetH: size, cleanup: true, ...more }).report
   const small = blocks(64, 8.37), large = blocks(24, 17.6)
   expect([clean(small, 30).grid.class, clean(small, 30).route]).toEqual(['grid', 'raster'])
+  expect(editorCandidates(small, { targetW: 30, targetH: 30 }).recommended).not.toBe('clean') // D104 covers no or a weak grid only
   expect(clean(small, 32).path).toBe('grid-reduce-k') // half the count: every pixel covers 2 x 2 whole cells
   expect(clean(small, 30, { route: 'grid' }).route).toBe('grid')
   expect(clean(small, 30, { cleanup: false }).route).toBe('grid')

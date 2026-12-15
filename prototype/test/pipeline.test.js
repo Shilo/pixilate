@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { analyze, canonicalHash, convert, convertCandidates, editorCandidates, indexedToImage, PixilateError, CLEAN_PROFILE, rampShare, rampShareNoisy } from '../src/lib/core/pipeline.ts'
 import { degrade, PRESETS, noGrid } from './synth.js'
-import { CANVAS_OPTS, proceduralSprites, readPng, repoPath } from './fixtures.js'
+import { CANVAS_OPTS, matrixCases, proceduralSprites, readPng, repoPath } from './fixtures.js'
 import { indexImage, q4, scoreCase } from './metrics.js'
 import { oklabToSrgb, srgbToOklab } from '../src/lib/core/color.ts'
 import { cases as letterCases, render } from '../scripts/letter-probe.mjs'
@@ -870,6 +870,27 @@ describe('convertCandidates', () => {
       expect(em(r, 'grid', truth.sprite, truth)).toBeGreaterThan(em(r, 'smooth', truth.sprite, truth) + 0.5)
     })
 
+    it('a weak lattice at its own size keeps Smooth with cells under 5 px or Trim (D107 guards)', () => {
+      // bench case proc-1bit/jpeg-heavy/s0: 4.63 px cells under heavy JPEG, where Faithful scored below Smooth
+      const c = matrixCases(proceduralSprites(1), { seedBase: 1000, extra: true }).find((q) => q.id === 'proc-1bit/jpeg-heavy')
+      const { img, truth } = degrade(c.sprite, c.params, c.seed), T = truth.sprite, o = { ...c.opts, targetW: T.width, targetH: T.height }
+      const r = convertCandidates(img, o)
+      expect(r.analysis.grid.class).toBe('weak')
+      expect(r.recommendation.evidence).toBe('recommended smooth: grid class weak and cells of 4.63 px < 5')
+      expect(em(r, 'smooth', T, truth)).toBeGreaterThan(em(r, 'grid', T, truth))
+      expect(convertCandidates(img, { ...o, trim: true }).recommendation.evidence).toBe('recommended smooth: grid class weak and Trim is on')
+    })
+
+    it('a weak lattice with exactly half a cell left over at both borders keeps Smooth (D107 tie guard)', () => {
+      // the grid's position is a coin toss here; Faithful is right on this one, and a cell off on the case that set the guard
+      const { img, truth } = degrade(sprite('proc-ui'), PRESETS['nonint-nn'], 61)
+      const r = run(img, truth.sprite)
+      expect(r.analysis.grid.class).toBe('weak')
+      expect(r.recommendation.evidence).toBe('recommended smooth: grid class weak and half a cell is left over at both borders, so its position is a tie')
+      const next = degrade(sprite('proc-ui'), PRESETS['nonint-nn'], 1) // same sprite and preset, another phase
+      expect(run(next.img, next.truth.sprite).recommendation.evidence).not.toContain('tie')
+    })
+
     it('a smooth upscale whose d1 lattice is far off the target recommends smooth', () => {
       for (const [id, p, extra, margin] of [['proc-tile', 'bilinear-x8', { cellSize: 3 }, 0.3], ['proc-tile', 'bilinear-x8', { cellSize: 5 }, 0.1]]) {
         const { img, truth } = degrade(sprite(id), { ...PRESETS[p], ...extra }, 1)
@@ -910,6 +931,16 @@ describe('convertCandidates', () => {
       expect(rec(r)).toEqual(['grid', 'grid'])
       expect(r.recommendation.evidence).toMatch(/; noise orphans 64\.7 % but 11 px < 12\)$/)
       expect(em(r, 'grid', truth.sprite, truth)).toBeGreaterThan(em(r, 'clean', truth.sprite, truth))
+    })
+
+    it('a confident lattice at its own size recommends Clean from 90 % agreement, with 12 noise orphans to tidy (D108)', () => {
+      const { img, truth } = degrade(sprite('proc-icon'), PRESETS['bicubic-x8'], 4)
+      const r = run(img, truth.sprite)
+      expect(rec(r)).toEqual(['clean', 'own-size-clean'])
+      expect(r.recommendation.evidence).toBe('recommended clean: the 22x22 lattice at its own size (noise orphans 13 px >= 12, agreement 96.9 % >= 90 %, outline n/a)')
+      expect(em(r, 'clean', truth.sprite, truth)).toBeGreaterThanOrEqual(em(r, 'grid', truth.sprite, truth) - 0.03)
+      const trimmed = convertCandidates(img, { targetW: 22, targetH: 22, trim: true, background: 'auto' })
+      expect(trimmed.recommendation.rule).not.toBe('own-size-clean')
     })
 
     it('a noisy AI-like grid output recommends Clean below 97 % agreement (D55)', () => {

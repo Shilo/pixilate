@@ -153,7 +153,7 @@ it('D101: art in 3 x 3 blocks with single-cell details divides the 3-cell lattic
   expect(g.evidence.some((e) => /drift: accepted .*inner edges 0(\.0\d)? < 0\.2/.test(e))).toBe(true)
 })
 
-it('D98: a weak spectral lattice drift only confirms keeps its class, cuts and Smooth recommendation', () => {
+it('D98: a weak spectral lattice drift only confirms keeps its class and cuts (D107: Faithful at its own size)', () => {
   // slip 0.39: the spectral gates read the 40 x 40 lattice as weak; drift agrees on the count
   const { img } = drifting(1, { slip: 0.39, blur: 'jitter' })
   const g = detectGrid(img)
@@ -162,7 +162,15 @@ it('D98: a weak spectral lattice drift only confirms keeps its class, cuts and S
   expect(g.evidence.some((e) => e.startsWith('drift: agrees with the weak 40x40 lattice'))).toBe(true)
   expect(g.warp ?? null).toBe(null)
   expect(detectGrid(img, { noDrift: true }).x.cuts).toEqual(g.x.cuts)
-  expect(convertCandidates(img, { targetW: 40, targetH: 40 }).recommended).toBe('smooth')
+  // D107: a weak lattice at exactly its own size recommends Faithful; Trim, or any other size (even in the lock window),
+  // keeps Smooth
+  const own = convertCandidates(img, { targetW: 40, targetH: 40 })
+  expect([own.recommended, own.recommendation.rule]).toEqual(['grid', 'weak-grid'])
+  expect(own.recommendation.evidence).toMatch(/^recommended grid: the weak 40x40 lattice at its own size \(cells \d/)
+  expect(convertCandidates(img, { targetW: 41, targetH: 41 }).recommendation.rule).toBe('no-grid')
+  expect(convertCandidates(img, { targetW: 80, targetH: 80 }).recommendation.evidence).toBe('recommended smooth: grid class weak and the 80x80 target is not the 40x40 lattice')
+  // D104: more than 16x below an opaque picture that also shrinks the weak lattice, Clean picks source colours
+  expect(convertCandidates(img, { targetW: 20, targetH: 20 }).recommendation.rule).toBe('heavy-clean')
 })
 
 it('D98: cells textured along every line (more than two edge steps per cell) are no drift lattice', () => {

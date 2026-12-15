@@ -17,7 +17,7 @@ const WARNINGS = [...new Set([pipeline, palette, decode].flatMap((t) => [
 ]))]
 
 test('the engine source yields the expected sets', () => {
-  expect(RULES).toEqual(expect.arrayContaining(['identity', 'no-grid', 'exact', 'grid-failed', 'smooth-upscale-off-target', 'light-touch-clean', 'noisy-grid-clean', 'grid']))
+  expect(RULES).toEqual(expect.arrayContaining(['identity', 'no-grid', 'exact', 'grid-failed', 'smooth-upscale-off-target', 'light-touch-clean', 'noisy-grid-clean', 'own-size-clean', 'weak-grid', 'heavy-clean', 'grid']))
   expect(REFUSALS.length).toBeGreaterThanOrEqual(6)
   expect(WARNINGS).toEqual(expect.arrayContaining(['aspect distortion: stretched ', 'cover crop: kept ', 'approximate', 'detail reduced']))
 })

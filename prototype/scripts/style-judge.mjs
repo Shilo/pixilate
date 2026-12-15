@@ -43,7 +43,7 @@ import { createHash } from 'node:crypto'
 
 import { degrade, PRESETS, mulberry32 } from '../test/synth.js'
 import { CANVAS_OPTS, normalizeGT, proceduralSprites, readPng, showcaseSprites, localSprites, writePng } from '../test/fixtures.js'
-import { scoreCase, q3, indexImage, q4 } from '../test/metrics.js'
+import { scoreCase, q3, indexImage, q4, shiftImg } from '../test/metrics.js'
 import { components, TAU_DUP } from '../src/lib/core/orphans.ts'
 import { srgbToOklab, toeL } from '../src/lib/core/color.ts'
 
@@ -536,7 +536,11 @@ function opaqueComponents(img, ix = indexImage(img)) {
 
 function gtStyle(out, truth, truthImg, feat) {
   if (!out || out.width !== truthImg.width || out.height !== truthImg.height) return { sizeMismatch: 1 }
-  const rec = scoreCase(out, truthImg, { targetW: truthImg.width, targetH: truthImg.height })
+  // The bench's phase tolerance (metrics.js scoreCase): where synth.js put an axis's lattice phase within 0.05 of half a
+  // cell, a whole-axis one-cell shift is an equally valid reading, so every metric uses the better-aligned truth.
+  const rec = scoreCase(out, truthImg, { targetW: truthImg.width, targetH: truthImg.height, truth })
+  const shift = rec.phaseShift && (rec.phaseShift[0] || rec.phaseShift[1]) ? rec.phaseShift : null
+  if (shift) { truthImg = shiftImg(truthImg, shift[0], shift[1]); feat = (feat.shifted ??= {})[shift] ??= truthFeatures(truthImg) }
   const ixO = indexImage(out)
   let union = 0, wrong = 0
   for (let p = 0; p < truthImg.width * truthImg.height; p++) {
@@ -553,7 +557,7 @@ function gtStyle(out, truth, truthImg, feat) {
     cc: opaqueComponents(out, ixO) - truth.cc, wrong, union,
     blank: ixO.opaque === 0 || (q.kOut <= 1 && truth.kGT > 1) ? 1 : 0,
     orph: r5(rec.noiseDelta), ep: r5(surv.ep), gap: r5(surv.gap), dot: r5(surv.dot),
-    epN: surv.epN, gapN: surv.gapN, dotN: surv.dotN, nonBinary: rec.nonBinary ?? null,
+    epN: surv.epN, gapN: surv.gapN, dotN: surv.dotN, nonBinary: rec.nonBinary ?? null, ...(shift && { shift }),
   }
 }
 

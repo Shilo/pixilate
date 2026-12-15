@@ -117,6 +117,21 @@ Ground truth (per case and style):
 | `k` | output palette size |
 | `vd` | percent of pixels whose OKLab distance from the reference engine's output exceeds 0.05 |
 
+**Phase tolerance (added 2026-12-14).** Sometimes `test/synth.js` puts an axis's lattice phase within 0.05 of half a cell (`truth.phaseAmbiguous`). The two edge slivers are then equal, and a one-cell shift of the whole axis reads the source equally well. The bench has always accepted that shift (`scoreCase` with `truth`, `test/metrics.js`), and the judge now does the same.
+
+- **How it scores.** Each ground-truth style is scored against the truth shifted by −1, 0 or +1 cell on each ambiguous axis. The alignment with the best snapped exact match wins, and every metric uses it, including `wrong`, endpoints, gaps and dots. The case row records it as `shift`.
+- **Scope.** Unshifted alignment is always a candidate, so the tolerance never lowers a score. It changes nothing on an axis that isn't ambiguous.
+- **Measured effect.** OBSERVED, procedural plus local-only fixtures, not rights-cleared. Main `ec16761` and `887e3e3` were each scored with and without the tolerance.
+  - On tuning, 143 of 3,361 cases have at least one shifted style row. For main: Nearest 113, Original 46, Faithful 45, Clean 45, Smooth 38.
+  - On held-out data, 163 of 2,244 cases have a shifted row.
+- **Verdict changes between the two engines** (the tolerance reclassifies these and nothing else):
+  - Tuning, `skill32/mixel-detail/s111`: Clean and the recommended style go from a tie to a win for main.
+  - Held-out, `vxace-side/jpeg-heavy/s9002`: Clean goes from a tie to a win.
+  - Held-out, `gen-letters/soft-erode/s9006`: Clean goes from a win to a loss on exact match. It stays a D40 gain for main (snapped exact match 0.500 against 0.466).
+  - No D40 verdict changes.
+
+Results recorded before that date were scored without the tolerance.
+
 Raster (per case and style):
 
 | Metric | Definition |
