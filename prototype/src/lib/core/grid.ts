@@ -848,6 +848,14 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
     ev.push(`${names[a]}: smallest-qualified period ${f2(sq.q)} -> refined ${f2(p)}`)
     periods.push(octaveGuard(sampleLines(pr, a), A, p, sq.qualified, ev, names[a]))
   }
+  // D102: one axis at about twice the other's period is either double-wide art or an octave error on that axis alone.
+  // Edge mass at its half cuts (the drift lattice's anti-octave measure) tells them apart.
+  const c = periods[0] > periods[1] ? 0 : 1, aspect = periods[c] / periods[1 - c]
+  if (aspect > 1.8 && aspect < 2.2) {
+    const A = axes[c], mass = midRatio(c ? pr.fy : pr.fx, axes[1 - c].len, cutsFor(A, periods[c]).cuts, null, periods[c]).mass, q = refinePeriod(A.x, periods[c] / 2).q
+    ev.push(`${names[c]}: period ${f2(periods[c])} is ${f2(aspect)}x the other axis's, edge mass at half cells ${f2(mass)}${mass >= DRIFT_OCTAVE ? ` >= ${DRIFT_OCTAVE}: halved to ${f2(q)}` : ': kept'}`)
+    if (mass >= DRIFT_OCTAVE) periods[c] = q
+  }
   // Unify to the geometric mean only if neither axis's count moves by >= 0.25 cell.
   const gm = Math.sqrt(periods[0] * periods[1])
   if (axes.every((A: { len: number }, a: number) => Math.abs(A.len / gm - A.len / periods[a]) < 0.25)) {
