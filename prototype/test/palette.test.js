@@ -165,6 +165,14 @@ describe('buildPalette', () => {
     expect(count(buildPalette(c))).toBe(2)
   })
 
+  it('D133: a near-black tint does not get its own area split', () => {
+    const w = 48, h = 48, lab = new Float32Array(w * h * 3)
+    const alpha = new Uint8Array(w * h).fill(255), dominance = new Float32Array(w * h).fill(1)
+    const region = halves(w, h), rgb = [[0, 0, 0], [0, 0, 5], [250, 250, 250]]
+    for (let i = 0; i < w * h; i++) srgbToOklab(...rgb[region(i)], lab, 3 * i)
+    expect(count(buildPalette({ w, h, lab, alpha, dominance }))).toBe(2)
+  })
+
   it('D122: Auto may pass 64 colors where the picture draws more, a chosen number may not', () => {
     const tones = Array.from({ length: 80 }, (_, i) => [0.3 + 0.1 * (i % 5), 0.05 * ((i / 5 | 0) % 4) - 0.075, 0.06 * (i / 20 | 0) - 0.09])
     const c = cells(160, 160, tones, (i) => Math.floor((i % 160) / 16) + 10 * Math.floor(i / 160 / 20), 0.003, 6)

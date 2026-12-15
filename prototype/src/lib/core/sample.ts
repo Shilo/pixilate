@@ -187,7 +187,8 @@ export function quarterDetail(cells: Indexed, img: Image, grid: Grid, k: number,
       if (best !== own) { fine[at] = best; changes++ }
     }
   }
-  if (changes < QUARTER_SHARE * visible) return null
+  const minimum = Math.max(1, QUARTER_SHARE * visible)
+  if (changes < minimum) return null
   if (calm) { // Clean: a quarter with no neighbour of its colour is a stray
     const src = Int16Array.from(fine), fw = 2 * w
     for (let p = 0; p < src.length; p++) {
@@ -195,8 +196,11 @@ export function quarterDetail(cells: Indexed, img: Image, grid: Grid, k: number,
       if (v < 0 || v === index[(p / fw >> 1) * w + (x >> 1)]) continue
       let company = false
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i || j) && x + i >= 0 && x + i < fw && src[p + j * fw + i] === v) company = true
-      if (!company) fine[p] = index[(p / fw >> 1) * w + (x >> 1)]
+      if (!company) {
+        fine[p] = index[(p / fw >> 1) * w + (x >> 1)]
+        changes--
+      }
     }
   }
-  return { w: 2 * w, h: 2 * h, index: fine, palette, rgb: cells.rgb }
+  return changes >= minimum ? { w: 2 * w, h: 2 * h, index: fine, palette, rgb: cells.rgb } : null
 }

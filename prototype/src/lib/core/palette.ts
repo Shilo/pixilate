@@ -344,8 +344,9 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
   const nu = wt.length, before = K
   const U = Float64Array.from(plain, (v, i) => {
     const L = plain[i - (i % 3)]
-    if (i % 3) return v * AREA_HUE * Math.min(1, L / AREA_BLACK)
-    return L >= AREA_DARK ? toeL(L) - toeL(AREA_DARK) + AREA_DARK : Math.max(L, AREA_BLACK)
+    if (L < AREA_BLACK) return i % 3 ? 0 : AREA_BLACK
+    if (i % 3) return v * AREA_HUE
+    return L >= AREA_DARK ? toeL(L) - toeL(AREA_DARK) + AREA_DARK : L
   })
   const colors = Array.from({ length: K }, (): number[] => [])
   const cells = Array.from({ length: K }, (): number[] => [])
