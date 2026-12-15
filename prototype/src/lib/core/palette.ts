@@ -231,7 +231,7 @@ export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = f
     const L = new Float64Array(K), N = new Float64Array(K), Q = new Float64Array(K * 3)
     let lost = 0
     for (let i = 0; i < nu; i++) { const q = uCluster[i]; N[q] += wt[i]; L[q] += white(klist[i]) ? wt[i] : 0; for (let a = 0; a < 3; a++) Q[q * 3 + a] += wt[i] * Ulist[i * 3 + a] }
-    const tinted = (q: number) => Math.hypot(Q[q * 3 + 1], Q[q * 3 + 2]) >= WHITE_TINT * N[q]
+    const tinted = (q: number) => Math.sqrt(Q[q * 3 + 1] ** 2 + Q[q * 3 + 2] ** 2) >= WHITE_TINT * N[q]
     for (let q = 0; q < K; q++) if (tinted(q)) lost += L[q]
     if (lost >= WHITE_CELLS) {
       // the whites, and every colour nearer to plain white than to its tinted entry
@@ -344,8 +344,9 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
   const nu = wt.length, before = K
   const U = Float64Array.from(plain, (v, i) => {
     const L = plain[i - (i % 3)]
-    if (i % 3) return v * AREA_HUE * Math.min(1, L / AREA_BLACK)
-    return L >= AREA_DARK ? toeL(L) - toeL(AREA_DARK) + AREA_DARK : Math.max(L, AREA_BLACK)
+    if (L < AREA_BLACK) return i % 3 ? 0 : AREA_BLACK
+    if (i % 3) return v * AREA_HUE
+    return L >= AREA_DARK ? toeL(L) - toeL(AREA_DARK) + AREA_DARK : L
   })
   const colors = Array.from({ length: K }, (): number[] => [])
   const cells = Array.from({ length: K }, (): number[] => [])

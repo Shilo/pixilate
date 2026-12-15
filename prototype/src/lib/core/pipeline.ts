@@ -29,7 +29,7 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.18.0', constants: 80 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.18.1', constants: 81 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/17' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage

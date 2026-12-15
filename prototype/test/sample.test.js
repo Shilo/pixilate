@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sampleCells } from '../src/lib/core/sample.ts'
+import { quarterDetail, sampleCells } from '../src/lib/core/sample.ts'
 import { convert } from '../src/lib/core/pipeline.ts'
 import { srgbToOklab } from '../src/lib/core/color.ts'
 
@@ -130,5 +130,31 @@ describe('half-size detail (D131)', () => {
     const img = blocks(false), one = convert(img, opts(1)), two = convert(img, opts(2))
     expect(one.report.warnings).not.toContain('finer detail at twice the size')
     for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) expect(at(two.image, x, y)).toEqual(at(one.image, x >> 1, y >> 1))
+  })
+
+  it('does not offer twice-size detail on a fully transparent picture', () => {
+    const img = { width: 17, height: 19, data: new Uint8ClampedArray(17 * 19 * 4) }
+    const result = convert(img, { targetW: 2, targetH: 2, manualPeriod: [8, 9], route: 'grid' })
+    expect(result.report.path).toBe('grid-locked')
+    expect(result.report.warnings).not.toContain('finer detail at twice the size')
+  })
+
+  it('requires 2% of the quarters to keep their new colors after Clean removes strays', () => {
+    const w = 12, h = 12, width = w * 12, height = h * 12
+    const data = new Uint8ClampedArray(width * height * 4), index = new Int16Array(w * h)
+    const dark = [60, 60, 65], yellow = [250, 240, 80]
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const cx = Math.floor(x / 12), cy = Math.floor(y / 12)
+      const mark = cx % 3 === 1 && cy % 2 === 1 && x % 12 < 6 && y % 12 < 6
+      data.set([...(mark || (!cx && !cy) ? yellow : dark), 255], 4 * (y * width + x))
+    }
+    index[0] = 1
+    const palette = new Float64Array(6), rgb = Uint8Array.from([...dark, ...yellow])
+    srgbToOklab(...dark, palette, 0)
+    srgbToOklab(...yellow, palette, 3)
+    const axis = (count) => ({ count, cuts: Float64Array.from({ length: count + 1 }, (_, i) => i * 12) })
+    const cells = { w, h, index, palette, rgb }, img = { width, height, data }, grid = { x: axis(w), y: axis(h) }
+    expect(quarterDetail(cells, img, grid, 2, false).index.filter((i) => i === 1)).toHaveLength(28)
+    expect(quarterDetail(cells, img, grid, 2, true)).toBeNull()
   })
 })

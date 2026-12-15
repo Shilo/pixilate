@@ -89,6 +89,6 @@ The SVG sprite in `src/lib/icons.svg` holds Lucide icon paths (ISC). The worker 
 
 - The engine caps input area at 16,777,216 pixels. PNG and JPEG use the pinned JavaScript decoders. Browser-decoded formats can vary across browsers. Animated inputs use a single still.
 - Recipe export is available. Recipe import, offline installation, pre-conversion visible bounds, side-by-side view and difference overlays remain open.
-- The engine uses binary transparency. Very small targets can lose details. Uncertain source grids may require manual sizing.
+- Pixels are fully solid or fully transparent, except in Bilinear and Nearest on Auto colors. Very small targets can lose details. Uncertain source grids may require manual sizing.
 - Small portrait screens give the preview less space while a section is open. At short landscape sizes the inspector scrolls independently of the canvas.
 - Physical-device keyboard, safe-area, clipboard, sharing, screen-reader and performance checks remain open. Browser emulation covers a subset of those interactions.
