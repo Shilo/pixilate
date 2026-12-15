@@ -168,7 +168,7 @@ Each item is linked to the open questions in the [design](prototype-algorithm-de
   - Revisit weak-grid routing with a per-image confidence test. [Switching every weak grid to raster lost detail](../reviews/style-validation.md) in both the committed and held-out sets.
 - [ ] [Agent] **Recommendation on large reductions.** On real samples, Smooth beat the recommended Clean for scenes at strong reductions (`unk-dungeon` 64×48 flattened the floor texture; `gpt-forest` 96×54 broke the title text), while Clean was best for `gemini-mage` at 32×32. Decide the recommendation from evidence (ratio, texture, subject) instead of grid class alone.
   - 2026-12-14 ([review](../reviews/recommend-from-picks.md)): in the round-two blind picks both raters preferred Nearest at reductions below the lattice, largely because Faithful and Clean left empty rows or columns there. D100 fills the frame. Open: re-rate the reductions on the fresh blind line-up before changing any recommendation. A "Nearest at reductions" rule was rejected because of Nearest's palette (median 1,484 colours).
-  - Done (D103): Smooth, Nearest and Original fill the frame at the detected (suggested) size.
+  - Done (D103): Smooth, Nearest and Bilinear fill the frame at the detected (suggested) size.
 - [x] [Agent] **Weak lattice at its own size** (2026-12-14; D107). Faithful is recommended there. The style judge now applies the bench's half-cell phase tolerance ([review](../reviews/recommend-round3.md)).
 - [ ] [Agent] **Half-cell border tie.** When `lockGrid` puts the phase at half a cell, the merge order decides which border sliver disappears, which can shift the output by one cell (`gen-letters/mixel-detail/s9007`). The recommendation now stays on Smooth there (D107), which also gives up cases where Faithful was right. Two edge-based tie-breaks broke the drift-heavy ratchet ([review](../reviews/recommend-round3.md#tried-and-not-shipped)).
 - [ ] [Agent] **Clean at a weak grid's own size on cutouts.** On four unseen transparent pictures raters preferred Clean (4 of 8 votes) over Faithful and Smooth (2 each). Needs new data; live3 is validation only.
@@ -201,7 +201,7 @@ The app is live at <https://shilo.github.io/pixilate/>. Its measured state and k
 - [ ] [Human] **Your own AI images** from GPT Image, Gemini, Grok and PixelLab. Note when Best is not the style you would pick.
 - [ ] [Human] **The casual flow.** Drop an image, then Save, with no other step. Check whether the detected size is right.
 - [ ] [Human] **Crop to subject** on transparent sprites. Check that the crop is tight and nothing is cut.
-- [ ] [Human] **Pixel grid override.** On an image where the detected size is wrong, use "Grid looks wrong? Set the pixel grid" under Size, then "Reset to detected".
+- [ ] [Human] **Pixel grid override.** On an image where the detected size is wrong, open **Pixel grid** under Size and count the blocks across. Check that the size follows, then go back with **Go back to …**.
 - [ ] [Human] **Small targets** (16–32 px). These are a known engine limit; record the failure modes.
 - [ ] [Human] **Dark and light** system themes.
 - [ ] [Human] **Screen-reader spot checks** (VoiceOver on iPhone, TalkBack or NVDA). Open an image, change the style and Save.

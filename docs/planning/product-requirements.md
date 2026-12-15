@@ -1071,3 +1071,9 @@ These entries are the documented product decisions that §21 requires before a d
 - **Scope:** architecture, dependency management, versioning and tests. The owner explicitly excluded design and visual changes. Keep Pixilate's GlassKit 1.22.2, CSS, markup, client-only architecture, defaults, decoder paths, engine identifier/version, PNG bytes and recipe behavior. PixelDoll retains its own CSS.
 - **Supersedes:** the source-language choice in `OWN-001` and the JavaScript-or-TypeScript choice in `OWN-007`; runtime JavaScript, deterministic math, privacy and all quality gates remain required. Necessary root runtime configuration, CI, current instructions and documentation updates are authorized as part of this migration.
 - **Verification:** [stack-standardization review](../reviews/stack-standardization-2026-10-22.md). This is a type/tooling migration, with no intended engine behavior change and no baseline rewrite; it creates no new algorithm Deviations entry. Real-device, accessibility and `DET-*` obligations remain open.
+
+### OWN-011 — Size, pixel grid and style order (2026-12-15)
+
+- **Decision:** every picture opens at a size. A detected grid is always used, a faint one with a warning. Without a grid the app starts at a common size and says so. Output size and pixel grid are two separate controls: the size is the PNG, the grid is the blocks in the source. Shape is kept by default in both.
+- **Decision:** the plain resize always uses the chosen size and is named after its algorithm, **Bilinear**. Styles are ordered by usefulness: Clean, Faithful, Smooth, then a divider, then Nearest and Bilinear for comparison.
+- **Limit kept:** the app does not invent a grid when none is found, because the leftover guess was right on 1 of 14 such local images (**OBSERVED, local-only, not rights-cleared**). This keeps `AUTO-006`: the exact size is produced and the user is told that no grid was found.
