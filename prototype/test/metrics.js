@@ -222,7 +222,7 @@ function snapToGT(O, ixO, ixG, tol = 0.05) {
 }
 
 /** Image shifted by (sx, sy) whole pixels, edges replicated. */
-function shiftImg(img, sx, sy) {
+export function shiftImg(img, sx, sy) {
   const { width: w, height: h } = img, d = new Uint8ClampedArray(img.data.length)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const q = (Math.min(h - 1, Math.max(0, y - sy)) * w + Math.min(w - 1, Math.max(0, x - sx))) * 4
