@@ -284,7 +284,11 @@ describe('convert: Step 4 path table on a degraded GPT-like input', () => {
   it('analysis finds a grid and suggests its native size', () => {
     const a = analyze(img)
     expect(a.grid.class).not.toBe('none')
-    expect(a.grid.cuts).toBeUndefined()
+    // the app draws these lines over the original
+    for (const [i, k, size] of [[0, 'x', img.width], [1, 'y', img.height]]) {
+      expect(a.grid.cuts[k]).toHaveLength(a.grid.native[i] + 1)
+      expect([a.grid.cuts[k][0], a.grid.cuts[k].at(-1)]).toEqual([0, size])
+    }
     expect(a.suggestedSize).toEqual(a.grid.native)
   })
 

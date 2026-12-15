@@ -251,8 +251,7 @@ const generatorReport = (gen: ReturnType<typeof detectGenerator>) => ({ family: 
  */
 export function analyze(img: Image, opts: Options = {}, bytes: Uint8Array | null = null) {
   const A = analysis(img, normalize(opts, false), bytes)
-  const { cuts, ...grid } = gridReport(A.grid, A.grid, [0, 0])
-  return { grid, generator: generatorReport(A.gen), suggestedSize: suggestedSizeOf(A.grid) }
+  return { grid: gridReport(A.grid, A.grid, [0, 0]), generator: generatorReport(A.gen), suggestedSize: suggestedSizeOf(A.grid) }
 }
 
 /** Per-pixel cell index (cell holding the pixel centre) along one axis. */
