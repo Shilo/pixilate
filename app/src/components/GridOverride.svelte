@@ -49,7 +49,10 @@
   const draft = () => ({ cols: dc.trim() === '' ? NaN : Number(dc), rows: dr.trim() === '' ? NaN : Number(dr) })
   const errors = $derived(editing ? validateGrid(draft(), W, H) : {})
   const range = $derived(squareRange(W, H))
-  const pxOf = (raw: string) => (/^\s*\d*[.,]?\d+\s*$|^\s*\d+[.,]\s*$/.test(raw) ? Number(raw.replace(',', '.')) : NaN)
+  const pxOf = (raw: string) => {
+    const text = raw.normalize('NFKC') // Asian keyboards also type full-width digits
+    return /^\s*\d*[.,]?\d+\s*$|^\s*\d+[.,]\s*$/.test(text) ? Number(text.replace(',', '.')) : NaN
+  }
   const pxError = $derived.by(() => {
     if (typedPx === null) return ''
     const px = pxOf(typedPx)
@@ -163,7 +166,12 @@
       {/each}
     </div>
     {#if grid || editing}
-      <button class="pill-btn reset" onclick={() => { resetDraft(); typedPx = null; if (grid) onchange(null) }}>{detected ? t('gridReset', { size: dims(detected.cols, detected.rows) }) : t('gridClear')}</button>
+      <button class="pill-btn reset" onclick={() => {
+        resetDraft()
+        typedPx = null
+        if (grid) onchange(null)
+        document.getElementById('grid-toggle')?.focus() // this button goes away
+      }}>{detected ? t('gridReset', { size: dims(detected.cols, detected.rows) }) : t('gridClear')}</button>
     {/if}
   </div>
 {/if}
