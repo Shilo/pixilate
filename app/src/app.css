@@ -169,10 +169,7 @@ h1, h2, h3, p { margin: 0; }
 .stack > * { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
 .stack > .on { visibility: visible; }
 .notes { display: grid; gap: 4px; font-size: .8125rem; line-height: 1.5; color: var(--gl-color-text-muted); }
-.inspector-foot {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: auto; border-top: 1px solid var(--gl-border-subtle);
-  padding: 12px 24px max(12px, env(safe-area-inset-bottom));
-}
+.side .dock-scroll { padding-bottom: env(safe-area-inset-bottom); }
 .menu {
   position: fixed; inset: calc(var(--head-h) - 3px) auto auto auto; margin: 0;
   padding: 10px; width: min(320px, 100vw - 24px); max-height: calc(100dvh - var(--head-h) - 14px);
@@ -184,16 +181,13 @@ h1, h2, h3, p { margin: 0; }
 
 @media (max-height: 830px) {
   .side .block { gap: 11px; padding: 16px 20px; }
-  .inspector-foot { padding-block: 8px; }
 }
 @media (max-height: 760px) {
   .side .block { padding-block: 12px; gap: 9px; }
-  .inspector-foot { padding-block: 6px; }
 }
 @media (max-height: 700px), (max-height: 800px) and (any-pointer: coarse) {
   .dock.side { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--gl-border-medium) transparent; }
   .side .dock-scroll { overflow: visible; flex: none; }
-  .side .inspector-foot { flex: none; }
 }
 @media (max-width: 859px), (max-height: 624px) {
   :root, [data-theme] { --head-h: calc(56px + env(safe-area-inset-top)); }
@@ -201,7 +195,6 @@ h1, h2, h3, p { margin: 0; }
 @media (max-height: 559px) {
   :root, [data-theme] { --panel-w: clamp(270px, 40vw, 326px); }
   .side .block { padding: 12px 14px; gap: 8px; }
-  .inspector-foot { padding: 4px 12px max(4px, env(safe-area-inset-bottom)); }
   .dock:not(.side) { max-height: calc(var(--app-h, 100dvh) * .56); }
 }
 @media (max-height: 360px) {

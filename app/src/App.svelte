@@ -256,14 +256,19 @@
   function onResult(m: ResultReply) {
     stopBusy()
     const previous = cand, cropped = !!result && result.settings.tools.trim !== pending!.tools.trim
+    const regridded = result?.settings.grid !== pending!.grid
     result = { ...m, settings: { ...pending!, size } }
     error = null
     status = 'result'
     showCutSize()
-    if (gridOpen) { if (!cropped) void frameGrid() } else {
+    const resized = previous?.width !== cand?.width || previous?.height !== cand?.height
+    if (gridOpen) {
+      if (resized && !cropped) { zoom = null; if (viewBefore) viewBefore.zoom = null }
+      if (resized || regridded) void frameGrid()
+    } else {
       if (mode === 'before') mode = 'after'
       loopBefore = false
-      if (previous?.width !== cand?.width || previous?.height !== cand?.height) zoom = cropped ? zoom : null
+      if (resized && !cropped) zoom = null
     }
     // A refused Remove background switches itself back off (the result would be the same) and says so.
     if (pending!.tools.background && report && !report.background.applied) {
@@ -381,12 +386,14 @@
   function matchGrid() {
     if (partGrid) setSize({ ...size, w: partGrid.cols, h: partGrid.rows, source: grid ? 'grid' : 'detected', chip: 'grid', derived: null }, true)
   }
-  // The grid editor shows the original under its grid lines, close enough to see the squares, and then puts the view back.
-  let viewBefore: { mode: typeof mode; zoom: number | null; sourceGrid: boolean } | null = null
+  // The grid editor shows the original under its grid lines and then puts the view back. `framed` is the zoom it chose, if any.
+  let viewBefore: { mode: typeof mode; zoom: number | null; sourceGrid: boolean; framed?: number } | null = null
+  /** Leave the zoom alone, unless the squares are too small to tell apart. */
   async function frameGrid() {
-    zoom = null
-    await tick()
-    if (gridOpen && cand && partGrid) zoom = Math.max(fitz, Math.ceil(9 * dpr * partGrid.cols / cand.width)) > fitz ? Math.ceil(9 * dpr * partGrid.cols / cand.width) : null
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))) // on phones Fit follows the growing panel
+    if (!gridOpen || !viewBefore || !cand || !partGrid) return
+    const square = Math.min(cand.width / partGrid.cols, cand.height / partGrid.rows), least = 6 * dpr / square
+    if (z < least) zoom = viewBefore.framed = Math.ceil(least)
   }
   function toggleGridEditor() {
     gridOpen = !gridOpen
@@ -402,7 +409,10 @@
     if (gridOpen && (side ? !inspectorOpen : openSection !== 'size')) untrack(toggleGridEditor)
   })
   function closeGridView() {
-    if (viewBefore) ({ mode, zoom, sourceGrid } = viewBefore)
+    if (viewBefore) {
+      ({ mode, sourceGrid } = viewBefore)
+      if (zoom === viewBefore.framed) zoom = viewBefore.zoom // a zoom picked meanwhile stays
+    }
     viewBefore = null
   }
   function setTools(t: ToolsState) {
@@ -431,6 +441,7 @@
     refusedBackground = null
     size = { ...start! }
     setGrid(null)
+    focusStage() // the pressed button is gone
   }
 
   // ---- open ----
@@ -698,7 +709,7 @@
 
 <Header sample={stagingSample ? starter : file?.sample ?? null} name={documentName} {filename} detailsEnabled={!!info}
   inspectorOpen={side ? inspectorOpen : null} oninspector={() => (inspectorOpen = !inspectorOpen)}
-  {keysAnywhere} onkeys={setKeysAnywhere}
+  {keysAnywhere} onkeys={setKeysAnywhere} reset={side ? canReset ? resetEdits : null : undefined}
   onpick={() => picker.click()} onexample={example} ondetails={() => (detailsOpen = true)}>
   <Export w={cand?.width} h={cand?.height} {scale} disabled={saveWhy} primary={ready}
     onscale={(s) => (exportScale = s)} onsave={save} oncopy={copyPng} onshare={share} {canCopy} {canShare} />
@@ -842,19 +853,7 @@
       </fieldset>
     </section>
   </div>
-  {#if side}
-    <div class="inspector-foot">
-      {#if cand}
-        <span class="output-label num small">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#image" /></svg>
-          {dims(cand.width * scale, cand.height * scale)} px
-        </span>
-      {/if}
-      <button class="text-action full-reset" disabled={!canReset} onclick={resetEdits}>
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#rotate-ccw" /></svg>{t('reset')}
-      </button>
-    </div>
-  {:else}
+  {#if !side}
     <div class="mobile-tools" role="group" aria-label={t('settings')}>
       {#each compactSections as item (item.id)}
         <button aria-expanded={openSection === item.id} aria-controls="panel-{item.id}" bind:this={btns[item.id]} aria-label={item.label}
@@ -916,9 +915,6 @@
   @media (pointer: coarse) { .style-choice .recommended { min-height: 44px; } }
   .recommended { display: flex; align-items: center; min-height: 24px; font-size: .8125rem; font-weight: 450; color: var(--gl-color-text-muted); }
   .close-panel { margin-inline-start: 8px; }
-  .full-reset { margin-inline-start: auto; }
-  .output-label { color: var(--gl-color-text-muted); display: inline-flex; gap: 7px; align-items: center; }
-  .output-label .icon { width: 16px; height: 16px; }
   .mobile-tools { display: grid; grid-template-columns: repeat(4, minmax(min-content, 1fr)); gap: 2px; border-top: 1px solid var(--gl-border-subtle); padding: 4px 6px max(6px, env(safe-area-inset-bottom)); }
   .mobile-tools button {
     background: transparent; border: 0; min-width: 0; padding: 2px 4px; border-radius: 9px; cursor: pointer; min-height: 62px; display: flex;

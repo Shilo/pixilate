@@ -54,17 +54,27 @@
   input { font-size: 1rem; text-align: center; padding-inline: 4px; appearance: textfield; }
   input::-webkit-inner-spin-button { appearance: none; }
   .glass-input-wrap--suffix { --gl-input-suffix-size: 22px; }
-  .glass-input-wrap--suffix input { padding-inline: 26px; }
-  @container (max-width: 340px) { .glass-input-wrap--suffix input { padding-inline: 4px 24px; } }
+  .glass-input-wrap--suffix input.glass-input.num { padding-inline: 26px; } /* GlassKit pads only the right side */
+  /* The number always fits: labels differ in length, so the field itself decides when px has to go. */
+  .glass-input-wrap { container-type: inline-size; }
+  @container (max-width: 100px) { .glass-input-wrap--suffix input.glass-input.num { padding-inline: 4px 24px; } }
+  @container (max-width: 76px) {
+    .glass-input-wrap--suffix input.glass-input.num { padding-inline: 2px; }
+    .glass-input-wrap__suffix { display: none; }
+  }
   .glass-input-wrap__suffix { font-size: .8125rem; }
   .keep { grid-column: 3; grid-row: 1 / span 2; }
   .keep[aria-pressed] { background: transparent; }
   .icon { width: 18px; height: 18px; }
   .glass-hint { grid-column: 1 / 3; } /* right under its field, where a phone keyboard cannot hide it */
-  @media (any-pointer: coarse) { .dimensions { --step: 44px; } }
-  @container (max-width: 270px) {
-    .dimensions { column-gap: 6px; }
-    .glass-input-wrap--suffix input { padding-inline: 4px; }
-    .glass-input-wrap__suffix { display: none; }
+  @media (any-pointer: coarse) {
+    .dimensions { --step: 44px; }
+    /* Landscape phones: finger-sized buttons leave no room for a label beside the number. */
+    @container (max-width: 300px) {
+      .dimensions { grid-template-columns: minmax(0, 1fr) var(--step); row-gap: 2px; }
+      .glass-label, .stepper { grid-column: 1; }
+      .glass-hint { grid-column: 1 / -1; }
+      .keep { grid-column: 2; grid-row: 1 / span 5; }
+    }
   }
 </style>

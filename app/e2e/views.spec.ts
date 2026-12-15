@@ -309,3 +309,67 @@ test('Crop empty space fits every style by itself, without moving the drawing or
   await style('smooth')
   await name('64 × 53')
 })
+
+test('opening the pixel grid keeps the zoom when its squares are easy to see', async ({ page }, testInfo) => {
+  test.skip(!!testInfo.project.use.hasTouch, 'the squares are smaller on a phone')
+  await page.setViewportSize({ width: 1920, height: 950 })
+  await ready(page)
+  const level = page.locator('.zoom .level'), grid = page.locator('#grid-toggle'), art = page.locator('.stage .art')
+  const settle = () => page.evaluate(() => new Promise(done => { let n = 5; const next = () => n-- ? requestAnimationFrame(next) : done(0); next() }))
+  const before = await level.textContent(), box = await art.boundingBox()
+  await grid.click()
+  await settle()
+  await expect(button(page, 'Before')).toHaveAttribute('aria-pressed', 'true')
+  await expect(level).toHaveText(before!)
+  expect(await art.boundingBox()).toEqual(box)
+  // a zoom picked while it is open stays
+  await button(page, 'Zoom in').click()
+  const chosen = await level.textContent()
+  await grid.click()
+  await settle()
+  await expect(level).toHaveText(chosen!)
+  // too small to see: closer while it is open, back afterwards
+  await page.setViewportSize({ width: 900, height: 600 })
+  await page.locator('.stage').focus()
+  await page.keyboard.press('0')
+  await settle()
+  const small = await level.textContent()
+  await grid.click()
+  await expect(level).toHaveText('6×')
+  await grid.click()
+  await expect(level).toHaveText(small!)
+})
+
+test('Reset edits is in reach only when there is something to reset, and moves nothing', async ({ page }, testInfo) => {
+  test.skip(!!testInfo.project.use.hasTouch, 'phones have it in Tools')
+  await ready(page)
+  const reset = button(page, 'Reset edits'), save = page.locator('#save'), name = page.locator('.filename')
+  await expect(reset).toHaveCount(0)
+  const places = async () => [await save.boundingBox(), await name.boundingBox()], before = await places()
+  await page.locator('.styles input[value=smooth]').locator('..').click()
+  await expect(reset).toBeVisible()
+  expect(await places()).toEqual(before)
+  await reset.click()
+  await expect(page.locator('.styles input[value=grid]')).toBeChecked()
+  await expect(reset).toHaveCount(0)
+  await expect(page.locator('.stage')).toBeFocused()
+  await page.keyboard.press('b') // the keyboard never draws a ring around the picture
+  await expect(page.locator('.stage')).toHaveCSS('outline-style', 'none')
+})
+
+for (const locale of ['en', 'fr', 'tr', 'ja']) test.describe(locale, () => {
+  test.use({ locale })
+  test('a four-digit size is readable in every panel width', async ({ page }) => {
+    for (const [width, height] of [[1440, 900], [860, 600], [700, 390], [568, 320], [390, 844], [320, 568]]) {
+      await page.setViewportSize({ width, height })
+      await ready(page)
+      await showSize(page)
+      const room = await page.locator('#size-w').evaluate((el: HTMLInputElement) => {
+        const s = getComputedStyle(el), g = document.createElement('canvas').getContext('2d')!
+        g.font = s.font
+        return el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - g.measureText('1024').width
+      })
+      expect(room, width + ' × ' + height).toBeGreaterThanOrEqual(0)
+    }
+  })
+})
