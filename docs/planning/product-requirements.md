@@ -1097,4 +1097,6 @@ These entries are the documented product decisions that §21 requires before a d
 - **Decision:** **Loop** is a fourth view that alternates Before and After every 1.2 seconds. The order is Before, After, Split, Loop, and ← and → step through them, wrapping around. Shift and an arrow key moves the picture. Reduced motion turns the timer off.
 - **Decision:** 1–6 pick a style; B, S, A, L, G and M pick the view, grid lines and magnifier, anywhere except in a text field. A switch limits them to the preview, as WCAG 2.1.4 asks of single-key shortcuts.
 - **Decision:** the magnifier shows three times the preview's zoom, is off by default, ignores the pointer and hides during every gesture. On touch it stays in the middle and the picture moves under it, because every touch gesture is already in use.
+- **Decision:** opening Pixel grid shows Split instead of Before, so the result stays in sight while the lines are matched. With Crop empty space on it shows Before, the only view of the whole picture.
+- **Decision:** grid lines are one setting for every view, with a second button beside the grid counts. Half and Double change both counts. Square is left out, because the squares already follow the picture's shape.
 - **Open:** testing by people, above all the magnifier on real phones.

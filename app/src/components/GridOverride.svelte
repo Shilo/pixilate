@@ -15,8 +15,9 @@
     grid?: GridOverride | null; detected?: GridOverride | null; W: number; H: number
     found?: number[] | null // the picture's own grid, also when it is too large to use
     editing: boolean; open?: boolean; ontoggle: () => void; onmatch: () => void; onchange: (grid: GridOverride | null) => void
+    showGrid: boolean; onlines: () => void // the grid lines setting of the preview, in reach of the numbers
   }
-  let { state: relation, size, match, found = null, editing = $bindable(false), grid = null, detected = null, W, H, open = false, ontoggle, onmatch, onchange }: Props = $props()
+  let { state: relation, size, match, found = null, editing = $bindable(false), grid = null, detected = null, W, H, open = false, ontoggle, onmatch, onchange, showGrid, onlines }: Props = $props()
 
   let dc = $state(''), dr = $state(''), lock = $state(true)
   let timer: ReturnType<typeof setTimeout> | number = 0
@@ -62,6 +63,14 @@
     square('cols')
     commit()
   }
+  // A grid found twice too fine or too coarse is the common mistake. Both counts change together, whatever Keep shape says.
+  const scaled = (k: number): GridOverride => ({ cols: Math.round(draft().cols * k), rows: Math.round(draft().rows * k) })
+  function scale(k: number) {
+    const g = scaled(k)
+    dc = String(g.cols)
+    dr = String(g.rows)
+    commit()
+  }
   function commit() {
     clearTimeout(timer)
     const g = draft()
@@ -97,7 +106,20 @@
     <p class="small muted" id="grid-help">{t('gridHelp')}</p>
     <Dimensions id="grid" of={t('gridLabel')} w={dc} h={dr} max={{ w: Math.min(1024, W), h: Math.min(1024, H) }} start={{ w: size.w ?? 64, h: size.h ?? 64 }}
       errors={{ w: errors.cols, h: errors.rows }} help="grid-help" {lock} onlock={toggleLock}
-      oninput={(k, raw) => input(k === 'w' ? 'cols' : 'rows', raw)} oncommit={commit} />
+      oninput={(k, raw) => input(k === 'w' ? 'cols' : 'rows', raw)} oncommit={commit}>
+      {#snippet beside()}
+        <button class="icon-btn" aria-label={t('grid')} title={t('grid')} aria-pressed={showGrid} onmousedown={(e) => e.preventDefault()} onclick={onlines}>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#grid-3x3" /></svg>
+        </button>
+      {/snippet}
+    </Dimensions>
+    <div class="chips times">
+      {#each [['half', .5], ['double', 2]] as const as [name, k] (name)}
+        {@const g = scaled(k)}{@const bad = !!Object.keys(validateGrid(g, W, H)).length}
+        <button class="glass-badge glass-badge--interactive" title={bad ? undefined : dims(g.cols, g.rows)} disabled={bad}
+          onmousedown={(e) => e.preventDefault() /* a commit on blur could move it away before the click */} onclick={() => scale(k)}>{t(name)}</button>
+      {/each}
+    </div>
     {#if grid || editing}
       <button class="pill-btn reset" onclick={() => { resetDraft(); if (grid) onchange(null) }}>{detected ? t('gridReset', { size: dims(detected.cols, detected.rows) }) : t('gridClear')}</button>
     {/if}
@@ -110,5 +132,6 @@
   .relation .good { color: var(--ring); }
   .relation p { line-height: 1.4; color: var(--gl-color-text-muted); }
   .grid-override { display: flex; flex-direction: column; gap: 10px; }
+  .times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .reset { align-self: flex-start; }
 </style>

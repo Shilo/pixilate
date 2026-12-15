@@ -72,7 +72,8 @@
   let loadingStarter = $state(true)
   let linkRequest = $state.raw<AbortController | null>(null)
   let readId = 0, announceTimer: ReturnType<typeof setTimeout>
-  let sourceGrid = $state(false), measure = $state(false)
+  let measure = $state(false)
+  let cell = $state(0) // result pixels per square of the original's grid, 0 without one
   const btns: Record<string, HTMLButtonElement | undefined> = {}, heads: Record<string, HTMLElement | undefined> = {}
   let pending: Settings | null = null, lastKey: string | null = null, prev: Previous | null = null, timers: ReturnType<typeof setTimeout>[] = [], toastTimer: ReturnType<typeof setTimeout> | number = 0, shareReady: { candidate: typeof cand; scale: number; file: File } | null = null
 
@@ -112,9 +113,10 @@
     const even = (n: number, len: number) => Array.from({ length: n + 1 }, (_, i) => i * len / n)
     return { x: even(grid.cols, info.width), y: even(grid.rows, info.height), warp: null }
   })
-  const gridOk = $derived(viewMode === 'before' ? !!sourceCuts : z / dpr >= 6)
+  // Grid lines are one setting for every view. Squares of less than 6 px stay without them until zoomed in.
+  const gridSeen = $derived((viewMode !== 'before' && z / dpr >= 6) || (viewMode !== 'after' && cell * z / dpr >= 6))
   const hasResult = $derived(!!cand)
-  const gridVisible = $derived(gridOk && (viewMode === 'before' ? sourceGrid : showGrid))
+  const gridWhy = $derived(gridSeen ? '' : viewMode === 'before' && !sourceCuts ? t('noGrid') : t('gridZoom'))
   const dirty = $derived(sizeDraft || gridDraft)
   const ready = $derived((status === 'result' || (status === 'needs' && shown === 'original')) && !!cand && !dirty && !linkRequest)
   const scale = $derived(clampScale(exportScale, cand?.width, cand?.height)) // the one scale every export path uses
@@ -264,6 +266,7 @@
     const resized = previous?.width !== cand?.width || previous?.height !== cand?.height
     if (gridOpen) {
       if (resized && !cropped) { zoom = null; if (viewBefore) viewBefore.zoom = null }
+      if (cropped && part && mode === 'split') setView('before') // as when it opens with the crop on
       if (resized || regridded) void frameGrid()
     } else {
       if (mode === 'before') mode = 'after'
@@ -289,7 +292,7 @@
     clearTimeout(announceTimer)
     if (file) URL.revokeObjectURL(file.url)
     if (!prev) { client.clear(); file = null; info = null; result = null; status = 'empty'; return }
-    ;({ file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, start, size, tools, grid, gridOpen, presetsOpen, result, chosen, status } = prev)
+    ;({ file, zoom, mode, showGrid, openSection, error, refusedBackground, info, start, size, tools, grid, gridOpen, presetsOpen, result, chosen, status } = prev)
     prev = null
     lastKey = result?.settings?.key ?? null
     client.restore(file.bytes, file.mime)
@@ -348,7 +351,6 @@
       size = result.settings.size
       tools = result.settings.tools
       grid = result.settings.grid
-      sourceGrid = !!grid
       lastKey = result.settings.key
       status = 'result'
       showCutSize()
@@ -386,21 +388,23 @@
   function matchGrid() {
     if (partGrid) setSize({ ...size, w: partGrid.cols, h: partGrid.rows, source: grid ? 'grid' : 'detected', chip: 'grid', derived: null }, true)
   }
-  // The grid editor shows the original under its grid lines and then puts the view back. `framed` is the zoom it chose, if any.
-  let viewBefore: { mode: typeof mode; zoom: number | null; sourceGrid: boolean; framed?: number } | null = null
+  // The grid editor shows the original under its grid lines next to the result, then puts the view back. `framed` is the
+  // zoom it chose, if any.
+  let viewBefore: { mode: typeof mode; zoom: number | null; showGrid: boolean; framed?: number } | null = null
   /** Leave the zoom alone, unless the squares are too small to tell apart. */
   async function frameGrid() {
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))) // on phones Fit follows the growing panel
-    if (!gridOpen || !viewBefore || !cand || !partGrid) return
-    const square = Math.min(cand.width / partGrid.cols, cand.height / partGrid.rows), least = 6 * dpr / square
-    if (z < least) zoom = viewBefore.framed = Math.ceil(least)
+    if (!gridOpen || !viewBefore || !cell || cell * z / dpr >= 6) return
+    if (zoom !== viewBefore.framed) viewBefore.zoom = zoom // also one picked while the editor is open
+    zoom = viewBefore.framed = Math.ceil(6 * dpr / cell)
   }
   function toggleGridEditor() {
     gridOpen = !gridOpen
     if (gridOpen) {
-      viewBefore = { mode, zoom, sourceGrid }
-      mode = 'before'
-      sourceGrid = true
+      viewBefore = { mode, zoom, showGrid }
+      // Split shows only the cropped part, but the counts cover the whole original: Before shows all of it.
+      if (mode !== 'before') setView(tools.trim ? 'before' : 'split')
+      showGrid = true
       void frameGrid()
     } else closeGridView()
   }
@@ -410,7 +414,7 @@
   })
   function closeGridView() {
     if (viewBefore) {
-      ({ mode, sourceGrid } = viewBefore)
+      ({ mode, showGrid } = viewBefore)
       if (zoom === viewBefore.framed) zoom = viewBefore.zoom // a zoom picked meanwhile stays
     }
     viewBefore = null
@@ -459,12 +463,12 @@
     if (id !== readId) return
     loadingStarter = false
     document.querySelector<HTMLElement>(':popover-open')?.hidePopover()
-    if (file && !prev) prev = { file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, start, size, tools, grid, gridOpen, presetsOpen, result, chosen, status }
+    if (file && !prev) prev = { file, zoom, mode, showGrid, openSection, error, refusedBackground, info, start, size, tools, grid, gridOpen, presetsOpen, result, chosen, status }
     else if (file) URL.revokeObjectURL(file.url)
     file = { sample, name, base: baseName(name), bytes, mime: f.type || '', url: URL.createObjectURL(f) }
     info = null; result = null; chosen = null; error = null; fileErr = null; refusedBackground = null; size = blankSize(); tools = { ...DEFAULT_TOOLS }
     grid = null; gridOpen = presetsOpen = false
-    sizeDraft = gridDraft = sourceGrid = peek = false
+    sizeDraft = gridDraft = peek = false
     toast = ''; stoppedFlash = false
     lastKey = null; zoom = null; mode = 'after'; showGrid = false; shareReady = null
     stopBusy()
@@ -597,10 +601,14 @@
     const timer = setInterval(() => { loopBefore = !loopBefore }, 1200)
     return () => clearInterval(timer)
   })
-  function setMode(next: View) {
+  function setView(next: View) {
     loopBefore = next === 'loop' && mode === 'loop' && (stillness.current ? !loopBefore : loopBefore)
     mode = next
-    if (viewBefore) viewBefore.mode = next // a view picked while the grid editor is open stays
+  }
+  // A view or grid lines picked while the grid editor is open stay.
+  function setMode(next: View) {
+    setView(next)
+    if (viewBefore) viewBefore.mode = next
   }
   function savedKeys() {
     try { return localStorage.getItem('pixilate-keys') !== 'preview' } catch { return true }
@@ -610,14 +618,16 @@
     try { localStorage.setItem('pixilate-keys', on ? 'anywhere' : 'preview') } catch { /* Session only. */ }
   }
   function toggleGrid() {
-    if (!gridOk) return say(viewMode === 'before' ? t('noGrid') : t('gridZoom'))
-    if (viewMode === 'before') sourceGrid = !sourceGrid
-    else showGrid = !showGrid
+    showGrid = !showGrid
+    if (viewBefore) viewBefore.showGrid = showGrid
+    if (showGrid && gridWhy) say(gridWhy)
   }
   function choose(id: string | null) {
     if (id && !display?.candidates.some(c => c.id === id)) return
     const previous = cand
-    if (mode === 'before') mode = 'after'
+    // a picked style is always in sight, also once the grid editor closes
+    if (mode === 'before') setView(gridOpen ? 'split' : 'after')
+    if (viewBefore?.mode === 'before') viewBefore.mode = 'after'
     loopBefore = false
     loopTurn++
     chosen = id
@@ -716,14 +726,14 @@
 </Header>
 
 <main class={['stage-area', { working: busy.pill }]}>
-  <ViewBar enabled={hasResult} mode={viewMode} onmode={setMode} showGrid={gridVisible} ongrid={toggleGrid} {magnify} onmagnify={() => (magnify = !magnify)}
-    {gridOk} gridWhy={viewMode === 'before' ? t('noGrid') : t('gridZoom')} {caption} loopSide={viewMode === 'loop' && cand && !busy.pill ? loopBefore ? 'before' : 'after' : null}
+  <ViewBar enabled={hasResult} mode={viewMode} onmode={setMode} {showGrid} ongrid={toggleGrid} {magnify} onmagnify={() => (magnify = !magnify)}
+    {gridWhy} {caption} loopSide={viewMode === 'loop' && cand && !busy.pill ? loopBefore ? 'before' : 'after' : null}
     {zoomText} zoomTitle={zoomTip(z)} onzoom={zoomBy}>
     <Stage
       candidate={cand} keep={part ? result?.frame : null}
       source={{ url: file && info ? file.url : '', width: info?.width ?? 0, height: info?.height ?? 0 }}
       thumbnail={stagingSample ? import.meta.env.BASE_URL + 'samples/lighthouse-thumb.png' : ''}
-      {report} cuts={sourceCuts} {measure} mode={viewMode} {loopBefore} whole={gridOpen} {magnify} showGrid={gridVisible} {zoom} bind:fitz bind:dpr
+      {report} cuts={sourceCuts} {measure} mode={viewMode} {loopBefore} whole={gridOpen && mode === 'before'} editing={gridOpen} {magnify} {showGrid} {zoom} bind:fitz bind:dpr bind:cell
       dim={status === 'failed'} faded={status === 'analysing'}
       label={cand ? artLabel(cand.width, cand.height, colours, shownStyle, z) : ''}
       onpeek={(v) => (peek = v)} onzoom={zoomBy} onfit={() => (zoom = null)}
@@ -804,7 +814,7 @@
           {fitShown} onchange={setSize} bind:editing={sizeDraft} />
         <GridOverride {grid} detected={detectedGrid(info)} W={info.width} H={info.height} open={gridOpen}
           state={relation} {size} found={info.grid.suggestedSize} match={partGrid} onmatch={matchGrid}
-          bind:editing={gridDraft} ontoggle={toggleGridEditor} onchange={setGrid} />
+          bind:editing={gridDraft} ontoggle={toggleGridEditor} onchange={setGrid} {showGrid} onlines={toggleGrid} />
       {:else}
         <p class="small muted">{!file && !loadingStarter ? t('openPrompt') : t('analysing')}</p>
       {/if}

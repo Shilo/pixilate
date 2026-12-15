@@ -71,7 +71,7 @@
         const [x, y, iw, ih] = rect(sourceRect)
         ctx.imageSmoothingEnabled = iw < source.naturalWidth || ih < source.naturalHeight
         ctx.drawImage(source, x, y, iw, ih)
-        if (before && grid && lines) {
+        if (lines) {
           const path = new Path2D(), kx = iw / source.naturalWidth, ky = ih / source.naturalHeight
           path.addPath(new Path2D(lines), new DOMMatrix([kx, 0, 0, ky, x, y]))
           for (const [stroke, wide] of [['rgb(0 0 0 / 40%)', 3], ['rgb(255 255 255 / 75%)', 1]] as const) {
