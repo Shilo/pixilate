@@ -27,8 +27,8 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.4', constants: 76 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/13' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.5', constants: 76 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/14' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -418,10 +418,10 @@ function run(A: Analysis, o: NormalizedOptions) {
   const lap = (k: string) => { const t = performance.now(); timingsMs[k] = (timingsMs[k] || 0) + t - t0; t0 = t }
   const grid = A.grid // detectGrid already prefers the exact factorization matching the target (instructed lattice)
   const exact = grid.class === 'exact', hasGrid = grid.class !== 'none'
-  // D105: a weak lattice that itself needs reduction can discard detail twice.
-  // Respect a requested grid and keep native-size recovery and cutouts unchanged.
+  // D105, D106: a lattice that itself needs reduction discards detail twice, however clear it is.
+  // Respect a requested grid and keep exact art, native-size recovery and cutouts unchanged.
   const heavy = o.cleanup && !o.background && !o.trim && !o.manualPeriod && o.route !== 'grid' &&
-    (!hasGrid || grid.class === 'weak') && heavyOpaque(img, grid, o)
+    !exact && heavyOpaque(img, grid, o)
   let route = o.route === 'auto' ? (hasGrid && !heavy ? 'grid' : 'raster') : o.route
   if (!hasGrid) warnings.push('no reliable source grid detected')
   if (route === 'grid' && !hasGrid) { warnings.push('grid route refused: used raster'); route = 'raster' }
@@ -1014,7 +1014,7 @@ function heavyOpaque(img: Image, grid: Grid, o: NormalizedOptions) {
   const { fw, fh, crop } = fitBox(img.width, img.height, o.targetW!, o.targetH!, o.fit)
   const w = crop ? crop[2] - crop[0] : img.width, h = crop ? crop[3] - crop[1] : img.height
   return w > 16 * fw && h > 16 * fh &&
-    (grid.class === 'none' || (grid.x.count > fw && grid.y.count > fh)) &&
+    (grid.class === 'none' || (grid.x.count > fw && grid.y.count > fh && (rowOf(grid.x.count, fw).kind !== 'lock' || rowOf(grid.y.count, fh).kind !== 'lock'))) &&
     !limitedPalette(img) && rasterKind(img) === 'opaque'
 }
 
@@ -1096,7 +1096,7 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
   const specs: [string, Pick<NormalizedOptions, "route" | "cleanup"> | null][] = []
   if (isNoop(img, o, true)) specs.push(['original', null])
   if (cls !== 'none') specs.push(['grid', { route: 'grid', cleanup: false }])
-  specs.push(['clean', { route: cls === 'none' ? 'raster' : cls === 'weak' ? 'auto' : 'grid', cleanup: true }])
+  specs.push(['clean', { route: cls === 'none' ? 'raster' : cls === 'exact' ? 'grid' : 'auto', cleanup: true }])
   specs.push(['smooth', { route: 'raster', cleanup: false }])
   const resize = (o.targetW !== img.width || o.targetH !== img.height) &&
     !o.trim && !o.background && !o.manualPeriod && !o.palette && o.colors === 'auto'

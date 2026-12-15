@@ -170,6 +170,24 @@ it('bypasses a weak partial grid only for heavy automatic Clean reductions', () 
   expect(candidates.find(c => c.id === 'grid').report.route).toBe('grid')
 })
 
+it('D106: samples the picture for heavy Clean reductions of a clear grid, but not near its own size', () => {
+  // random colour per cell, one level of noise so the blocks are not exact
+  const blocks = (cells, px) => {
+    const image = createImage(Math.round(cells * px), Math.round(cells * px))
+    for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+      const i = Math.floor(y / px) * cells + Math.floor(x / px), n = (x * 7 + y * 13) % 3
+      image.data.set([i * 73 % 250 + n, i * 151 % 250 + n, i * 199 % 250 + n, 255], 4 * (image.width * y + x))
+    }
+    return image
+  }
+  const clean = (image, size, more) => convert(image, { targetW: size, targetH: size, cleanup: true, ...more }).report
+  const small = blocks(64, 8.37), large = blocks(24, 17.6)
+  expect([clean(small, 30).grid.class, clean(small, 30).route]).toEqual(['grid', 'raster'])
+  expect(clean(small, 30, { route: 'grid' }).route).toBe('grid')
+  expect(clean(small, 30, { cleanup: false }).route).toBe('grid')
+  expect([clean(large, 23).path, clean(large, 24).path]).toEqual(['grid-locked', 'grid-locked'])
+})
+
 it('keeps dark ink, relative shadows and bright glints in mixed cutout cells', () => {
   // One or two columns of a 4x4 footprint. The first stroke is dark but
   // close to its mean, the second is above the ink cutoff on a bright fill.

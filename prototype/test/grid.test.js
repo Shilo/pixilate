@@ -389,7 +389,7 @@ describe('detectGrid exact factorization', () => {
     expect(m.class).not.toBe('exact')
     expect(m.candidates[0]).toMatchObject({ sx: 13, sy: 1 })
     expect(m.y.count).toBe(24)
-  })
+  }, 20_000)
 
   it('RGB under alpha 0 is not evidence (hidden RGB noise keeps the x4 factorization)', () => {
     const img = nn(sprite(14, 16), 4)

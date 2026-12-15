@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.15.2 · Clean profile `ai-sprite-crisp/13` · December 14, 2026
+Engine 0.15.5 · Clean profile `ai-sprite-crisp/14` · December 14, 2026
 
 ## Which style should I use?
 
