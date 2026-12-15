@@ -849,12 +849,13 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
     periods.push(octaveGuard(sampleLines(pr, a), A, p, sq.qualified, ev, names[a]))
   }
   // D102: one axis at about twice the other's period is either double-wide art or an octave error on that axis alone.
-  // Edge mass at its half cuts (the drift lattice's anti-octave measure) tells them apart.
+  // Edge mass at its half cuts (the drift lattice's anti-octave measure) tells them apart. With about as much edge there
+  // as at the cuts, neither period is a lattice (a sheet of repeating sprites 1.07; octave errors 0.18-0.43).
   const c = periods[0] > periods[1] ? 0 : 1, aspect = periods[c] / periods[1 - c]
   if (aspect > 1.8 && aspect < 2.2) {
-    const A = axes[c], mass = midRatio(c ? pr.fy : pr.fx, axes[1 - c].len, cutsFor(A, periods[c]).cuts, null, periods[c]).mass, q = refinePeriod(A.x, periods[c] / 2).q
-    ev.push(`${names[c]}: period ${f2(periods[c])} is ${f2(aspect)}x the other axis's, edge mass at half cells ${f2(mass)}${mass >= DRIFT_OCTAVE ? ` >= ${DRIFT_OCTAVE}: halved to ${f2(q)}` : ': kept'}`)
-    if (mass >= DRIFT_OCTAVE) periods[c] = q
+    const A = axes[c], mass = midRatio(c ? pr.fy : pr.fx, axes[1 - c].len, cutsFor(A, periods[c]).cuts, null, periods[c]).mass, half = mass >= DRIFT_OCTAVE && mass < OCTAVE_MAX, q = refinePeriod(A.x, periods[c] / 2).q
+    ev.push(`${names[c]}: period ${f2(periods[c])} is ${f2(aspect)}x the other axis's, edge mass at half cells ${f2(mass)}${half ? ` in ${DRIFT_OCTAVE}-${OCTAVE_MAX}: halved to ${f2(q)}` : ': kept'}`)
+    if (half) periods[c] = q
   }
   // Unify to the geometric mean only if neither axis's count moves by >= 0.25 cell.
   const gm = Math.sqrt(periods[0] * periods[1])
@@ -983,6 +984,8 @@ const soft = (a: number) => a >= 32 && a < 224
 // rights-cleared: correct tuning cells 0.01-0.11 (one at 0.11, the rest <= 0.05), a two-cell synthetic lattice with
 // one-cell details 0.19
 const DRIFT_OCTAVE = 0.15
+/** D102: at this share of the cuts' edge mass or more at the half cuts, the period is a repeat of the picture, not a cell. */
+const OCTAVE_MAX = 0.75
 // DRIFT_DIVIDE (D101): the largest sub-cell count the anti-octave check tests (1/2 and 1/3). OBSERVED (bench seeds 0-1,
 // 161 drift lattices): at 1/4, soft-alpha UI sprites reach a joint excess of 0.21-0.36 from soft matte ramps
 const DRIFT_DIVIDE = 3
