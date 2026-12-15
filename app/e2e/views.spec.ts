@@ -46,10 +46,10 @@ test('only the Size header closes the presets, and both headers open on their wh
   await expect(grid).toHaveAttribute('aria-expanded', 'true')
   await expect(page.locator('#grid-w')).toHaveValue('144')
   // a view picked while the editor is open stays after closing it
-  await button(page, 'Split').click()
+  await button(page, 'Loop').click()
   await grid.click()
   await expect(page.locator('#grid-w')).toBeHidden()
-  await expect(button(page, 'Split')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Loop')).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('Loop shows After and Before in turn, and a picked style starts on After', async ({ page }) => {
@@ -319,7 +319,7 @@ test('opening the pixel grid keeps the zoom when its squares are easy to see', a
   const before = await level.textContent(), box = await art.boundingBox()
   await grid.click()
   await settle()
-  await expect(button(page, 'Before')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Split')).toHaveAttribute('aria-pressed', 'true')
   await expect(level).toHaveText(before!)
   expect(await art.boundingBox()).toEqual(box)
   // a zoom picked while it is open stays
@@ -338,6 +338,97 @@ test('opening the pixel grid keeps the zoom when its squares are easy to see', a
   await expect(level).toHaveText('6×')
   await grid.click()
   await expect(level).toHaveText(small!)
+})
+
+test('grid lines are one setting for every view, also from the pixel grid panel', async ({ page }, testInfo) => {
+  test.skip(!!testInfo.project.use.hasTouch, 'the squares are smaller on a phone')
+  await page.setViewportSize({ width: 1920, height: 950 })
+  await ready(page)
+  const lines = page.locator('.zoom').getByRole('button', { name: 'Grid lines' }), grid = page.locator('#grid-toggle')
+  const on = page.locator('.cuts'), out = page.locator('.pixgrid')
+  const view = async (name: string, cuts: number, pixels: number) => {
+    await button(page, name).click()
+    await expect(lines).toHaveAttribute('aria-pressed', 'true')
+    await expect(on).toHaveCount(cuts)
+    await expect(out).toHaveCount(pixels)
+  }
+  await lines.click()
+  await view('After', 0, 1)
+  await view('Split', 1, 1)
+  await view('Before', 1, 0)
+  await page.locator('.stage').focus()
+  await button(page, 'After').click()
+  await page.locator('.stage').focus()
+  await page.keyboard.down('Space')
+  await expect(on).toBeVisible()
+  await page.keyboard.up('Space')
+  // zoomed out the lines go, the setting stays
+  await page.locator('.zoom .level').click()
+  await expect(out).toHaveCount(0)
+  await expect(lines).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Fit image to preview').click()
+  await lines.click()
+  await expect(out).toHaveCount(0)
+
+  // opening the pixel grid turns them on and closing puts them back
+  await grid.click()
+  await expect(lines).toHaveAttribute('aria-pressed', 'true')
+  await grid.click()
+  await expect(lines).toHaveAttribute('aria-pressed', 'false')
+  // unless they were switched meanwhile, here with the button next to the numbers
+  await grid.click()
+  const near = page.locator('#grid-override').getByRole('button', { name: 'Grid lines' })
+  await near.click()
+  await expect(on).toHaveCount(0)
+  await expect(lines).toHaveAttribute('aria-pressed', 'false')
+  await near.click()
+  await grid.click()
+  await expect(lines).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('Half and Double change both grid counts at once', async ({ page }) => {
+  await ready(page)
+  const grid = page.locator('#grid-toggle'), save = page.locator('#save'), panel = page.locator('#grid-override')
+  if (!await grid.isVisible()) await page.locator('.mobile-tools button').first().click()
+  await grid.click()
+  await panel.getByRole('button', { name: 'Keep shape' }).click()
+  await panel.getByRole('button', { name: 'Half' }).click()
+  await expect(save).toHaveAccessibleName('Save PNG · 72 × 48')
+  await expect(page.locator('#grid-w')).toHaveValue('72')
+  await expect(page.locator('#grid-h')).toHaveValue('48')
+  await panel.getByRole('button', { name: 'Double' }).click()
+  await expect(save).toHaveAccessibleName('Save PNG · 144 × 96')
+  await expect(panel.getByRole('button', { name: 'Go back to' })).toHaveCount(0) // the detected grid again
+  // a number typed a moment ago counts
+  await page.locator('#grid-w').fill('100')
+  await panel.getByRole('button', { name: 'Half' }).click()
+  await expect(page.locator('#grid-w')).toHaveValue('50')
+  await page.locator('#grid-w').fill('1000')
+  await expect(panel.getByRole('button', { name: 'Double' })).toBeDisabled()
+})
+
+test('the pixel grid shows the whole picture while empty space is cropped', async ({ page }, testInfo) => {
+  test.skip(!!testInfo.project.use.hasTouch, 'phones close the editor when Tools opens')
+  await ready(page)
+  await page.locator('[popovertarget=image-options]').click()
+  await button(page, 'Calico cat').click()
+  const save = page.locator('#save'), grid = page.locator('#grid-toggle')
+  await expect(save).toHaveAccessibleName('Save PNG · 36 × 30')
+  const pressed = (name: string) => expect(button(page, name)).toHaveAttribute('aria-pressed', 'true')
+  await grid.click()
+  await pressed('Split')
+  await page.getByRole('switch', { name: 'Crop empty space' }).locator('..').click()
+  await expect(save).not.toHaveAccessibleName('Save PNG · 36 × 30')
+  await pressed('Before')
+  // a picked style is shown at once
+  await page.locator('.styles input[value=smooth]').locator('..').click()
+  await pressed('Split')
+  await grid.click()
+  await pressed('After')
+  await grid.click()
+  await pressed('Before')
+  await grid.click()
+  await pressed('After')
 })
 
 test('Reset edits is in reach only when there is something to reset, and moves nothing', async ({ page }, testInfo) => {

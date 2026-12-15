@@ -1,6 +1,7 @@
 <script lang="ts">
   // Width and Height as two rows with − and +, shared by Size and Pixel grid so both work the same way.
   import icons from '../lib/icons.svg?no-inline'
+  import type { Snippet } from 'svelte'
   import { t } from '../lib/i18n.ts'
   type Field = 'w' | 'h'
   interface Props {
@@ -8,8 +9,9 @@
     w: string; h: string; max: Record<Field, number>; start: Record<Field, number> // where − and + begin while a field is empty
     errors: Partial<Record<Field, string>>; invalid?: Field | null; help?: string; suffix?: string
     lock: boolean; onlock: () => void; oninput: (field: Field, raw: string) => void; oncommit: () => void
+    beside?: Snippet // a button at the end of the Height row, like Keep shape at the end of the Width row
   }
-  let { id, of = '', w, h, max, start, errors, invalid = null, help = '', suffix = '', lock, onlock, oninput, oncommit }: Props = $props()
+  let { id, of = '', w, h, max, start, errors, invalid = null, help = '', suffix = '', lock, onlock, oninput, oncommit, beside }: Props = $props()
 
   function step(field: Field, raw: string, by: number) {
     const v = raw.trim() === '' ? NaN : Number(raw)
@@ -37,19 +39,21 @@
       </div>
       <button class="icon-btn" tabindex="-1" aria-label={t('gridMore', { name })} onclick={() => step(k, val, 1)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#plus" /></svg></button>
     </div>
+    {#if k === 'w'}
+      <button class="side keep icon-btn" aria-label={t('keepShape')} title={t('keepShape')} aria-pressed={lock}
+        onmousedown={(e) => e.preventDefault() /* keep the field focused: a commit on blur could move this button away */} onclick={onlock}>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{lock ? 'link' : 'unlink'}" /></svg>
+      </button>
+    {:else if beside}<div class="side">{@render beside()}</div>{/if}
     <span class="glass-hint glass-hint--error" id="{id}-{k}-err" aria-live="polite">{errors[k] ?? ''}</span>
   {/each}
-  <button class="keep icon-btn" aria-label={t('keepShape')} title={t('keepShape')} aria-pressed={lock}
-    onmousedown={(e) => e.preventDefault() /* keep the field focused: a commit on blur could move this button away */} onclick={onlock}>
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{lock ? 'link' : 'unlink'}" /></svg>
-  </button>
 </div>
 
 <style>
   .dimensions { --step: 36px; display: grid; grid-template-columns: auto minmax(0, 1fr) var(--step); gap: 6px 10px; align-items: center; }
   .glass-label { grid-column: 1; font-size: .875rem; }
   .stepper { grid-column: 2; display: grid; grid-template-columns: var(--step) minmax(0, 1fr) var(--step); gap: 4px; align-items: center; }
-  .stepper .icon-btn, .keep { width: var(--step); height: var(--step); }
+  .stepper .icon-btn, .side, .side > :global(.icon-btn) { width: var(--step); height: var(--step); }
   .stepper .icon-btn { background: var(--button-bg); color: var(--gl-color-text); }
   input { font-size: 1rem; text-align: center; padding-inline: 4px; appearance: textfield; }
   input::-webkit-inner-spin-button { appearance: none; }
@@ -63,9 +67,9 @@
     .glass-input-wrap__suffix { display: none; }
   }
   .glass-input-wrap__suffix { font-size: .8125rem; }
-  .keep { grid-column: 3; grid-row: 1 / span 2; }
-  .keep[aria-pressed] { background: transparent; }
-  .icon { width: 18px; height: 18px; }
+  .side { grid-column: 3; }
+  .keep[aria-pressed], .side > :global(.icon-btn[aria-pressed]) { background: transparent; }
+  .dimensions :global(.icon) { width: 18px; height: 18px; }
   .glass-hint { grid-column: 1 / 3; } /* right under its field, where a phone keyboard cannot hide it */
   @media (any-pointer: coarse) {
     .dimensions { --step: 44px; }
@@ -74,7 +78,7 @@
       .dimensions { grid-template-columns: minmax(0, 1fr) var(--step); row-gap: 2px; }
       .glass-label, .stepper { grid-column: 1; }
       .glass-hint { grid-column: 1 / -1; }
-      .keep { grid-column: 2; grid-row: 1 / span 5; }
+      .side { grid-column: 2; }
     }
   }
 </style>

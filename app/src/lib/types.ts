@@ -58,7 +58,7 @@ export type Job =
   | { type: 'export'; jobId: number; rgba: Uint8ClampedArray; width: number; height: number; scale: number }
 export type Status = 'empty' | 'analysing' | 'needs' | 'converting' | 'result' | 'failed'
 export interface Previous {
-  sourceGrid: boolean; zoom: number | null; mode: View; showGrid: boolean; openSection: string | null
+  zoom: number | null; mode: View; showGrid: boolean; openSection: string | null
   error: { code: string | null; message: string } | null; refusedBackground: Report['background'] | null
   file: OpenFile; info: Info | null; start: Size | null
   size: Size; tools: Tools; grid: GridOverride | null; gridOpen: boolean; presetsOpen: boolean; result: Result | null; chosen: string | null; status: Status

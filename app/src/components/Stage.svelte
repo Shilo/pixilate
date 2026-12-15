@@ -8,11 +8,11 @@
 
   interface Point { x: number; y: number }
   type Lines = { x: number[]; y: number[]; warp: NonNullable<Report['grid']>['warp'] }
-  interface Props { candidate?: Candidate | null; keep?: number[] | null; source: { url: string; width: number; height: number }; thumbnail?: string; report?: Report | null; cuts?: Lines | null; measure?: boolean; mode?: View; loopBefore?: boolean; whole?: boolean; magnify?: boolean; showGrid?: boolean; zoom?: number | null; fitz?: number; dpr?: number; dim?: boolean; faded?: boolean; label?: string; onpeek: (peek: boolean) => void; onzoom: Zoom; onfit: () => void }
+  interface Props { candidate?: Candidate | null; keep?: number[] | null; source: { url: string; width: number; height: number }; thumbnail?: string; report?: Report | null; cuts?: Lines | null; measure?: boolean; mode?: View; loopBefore?: boolean; whole?: boolean; editing?: boolean; magnify?: boolean; showGrid?: boolean; zoom?: number | null; fitz?: number; dpr?: number; cell?: number; dim?: boolean; faded?: boolean; label?: string; onpeek: (peek: boolean) => void; onzoom: Zoom; onfit: () => void }
 
   let {
-    candidate = null, keep = null, source, thumbnail = '', report = null, cuts = null, measure = false, mode = 'after', loopBefore = false, whole = false, magnify = false, showGrid = false,
-    zoom = null, fitz = $bindable(1), dpr = $bindable(1), dim = false, faded = false, label = '',
+    candidate = null, keep = null, source, thumbnail = '', report = null, cuts = null, measure = false, mode = 'after', loopBefore = false, whole = false, editing = false, magnify = false, showGrid = false,
+    zoom = null, fitz = $bindable(1), dpr = $bindable(1), cell = $bindable(0), dim = false, faded = false, label = '',
     onpeek, onzoom, onfit,
   }: Props = $props()
 
@@ -62,6 +62,10 @@
     const img = [dst[0] - src[0] * kx, dst[1] - src[1] * ky, source.width * kx, source.height * ky]
     return { dst, img }
   })
+  // One square of the original's grid. Its lines share the limit of the result's: under 6 px they would hide the picture.
+  // The last bit of a division must not decide about a square of exactly 6 px, hence the tiny extra.
+  $effect(() => { cell = cuts && geo ? Math.min(geo.img[2] / (cuts.x.length - 1), geo.img[3] / (cuts.y.length - 1)) + 1e-6 : 0 })
+  const sourceLines = $derived(showGrid && cell * p >= 6)
   // The frame: the art box (After) or its union with the source extent (Before), in output pixels.
   const frame = $derived.by(() => {
     if (!uncut || !geo) return held
@@ -223,6 +227,8 @@
     position = 50
     return cancel
   })
+  // The grid editor starts with both halves in sight.
+  $effect(() => { if (editing) position = 50 })
   function placeDivider(x: number) {
     if (!visibleX.length) return
     const offset = x - art.getBoundingClientRect().left - visibleX.start
@@ -385,7 +391,7 @@
                   <img class="src" class:shared={original} class:sharp={geo.img[2] * z >= source.width && geo.img[3] * z >= source.height}
                     bind:this={image} onload={() => loaded++}
                     src={source.url} alt={sourceAlt(source.width, source.height)} draggable="false" />
-                  {#if before && showGrid && lines}
+                  {#if sourceLines}
                     <svg class="cuts" aria-hidden="true" viewBox="0 0 {source.width} {source.height}" preserveAspectRatio="none">
                       <path class="edge" d={lines} /><path d={lines} />
                     </svg>
@@ -427,7 +433,7 @@
   <!-- Outside the scroll region, and never in the way of the pointer. -->
   <div class="lens-layer" aria-hidden="true">
     <Magnifier at={look} centred={aim === 'centre'} {width} {height} {art} result={canvas} {w} {h} {z} {dpr}
-      source={image} sourceRect={geo.img} crop={geo.dst} reveal={before ? w : p ? seam / p : 0} {before} whole={uncut} {lines} grid={showGrid && (before || p >= 6)}
+      source={image} sourceRect={geo.img} crop={geo.dst} reveal={before ? w : p ? seam / p : 0} {before} whole={uncut} lines={sourceLines ? lines : ''} grid={showGrid && p >= 6}
       tick={[scrollX, scrollY, loaded, frame, candidate, report]} />
   </div>
 {/if}

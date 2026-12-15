@@ -12,8 +12,7 @@
     ongrid: () => void
     magnify: boolean
     onmagnify: () => void
-    gridOk: boolean
-    gridWhy: string
+    gridWhy: string // why grid lines cannot be seen now, if so
     zoomText: string
     zoomTitle: string
     onzoom: Zoom
@@ -22,7 +21,7 @@
     enabled: boolean
     children: Snippet
   }
-  let { mode, onmode, showGrid, ongrid, magnify, onmagnify, gridOk, gridWhy, zoomText, zoomTitle, onzoom, caption, loopSide, enabled, children }: Props = $props()
+  let { mode, onmode, showGrid, ongrid, magnify, onmagnify, gridWhy, zoomText, zoomTitle, onzoom, caption, loopSide, enabled, children }: Props = $props()
   const ICONS = { before: 'image', split: 'square-split-horizontal', after: 'blocks', loop: 'repeat' }
 </script>
 
@@ -55,14 +54,14 @@
     <button class="icon-btn" title={t('fitView')} aria-label={t('fitView')} onclick={() => onzoom(0, null)} disabled={!enabled}>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#maximize" /></svg>
     </button>
-    <button class="icon-btn" aria-label={t('grid')} aria-pressed={showGrid} aria-disabled={!gridOk} disabled={!enabled}
-      aria-keyshortcuts={KEYS.grid} title={gridOk ? `${t('grid')} (${KEYS.grid})` : gridWhy} aria-describedby={gridOk ? undefined : 'grid-why'} onclick={ongrid}>
+    <button class="icon-btn" aria-label={t('grid')} aria-pressed={showGrid} disabled={!enabled}
+      aria-keyshortcuts={KEYS.grid} title="{t('grid')} ({KEYS.grid}){gridWhy && `. ${gridWhy}`}" aria-describedby={gridWhy ? 'grid-why' : undefined} onclick={ongrid}>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#grid-3x3" /></svg>
     </button>
     <button class="icon-btn" aria-label={t('magnifier')} aria-pressed={magnify} disabled={!enabled} aria-keyshortcuts={KEYS.magnifier} title="{t('magnifier')} ({KEYS.magnifier})" onclick={onmagnify}>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#search" /></svg>
     </button>
-    {#if !gridOk}<span class="sr-only" id="grid-why">{gridWhy}</span>{/if}
+    {#if gridWhy}<span class="sr-only" id="grid-why">{gridWhy}</span>{/if}
   </div>
 </div>
 <div class="viewport">

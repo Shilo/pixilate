@@ -413,13 +413,13 @@ test('leaving the Size panel closes the grid editor', async ({ page }) => {
   await expect(page.locator('.cuts')).toBeHidden()
 })
 
-test('adjusting the pixel grid shows its lines on the original and then returns to the result', async ({ page }) => {
+test('adjusting the pixel grid shows its lines on the original beside the result and then puts the view back', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('#save')).toBeEnabled()
   const toggle = page.locator('#grid-toggle'), view = (name: string) => page.getByRole('button', { name, exact: true })
   if (!await toggle.isVisible()) await page.locator('.mobile-tools button').first().click()
   await toggle.click()
-  await expect(view('Before')).toHaveAttribute('aria-pressed', 'true')
+  await expect(view('Split')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.cuts')).toBeVisible()
   await page.getByRole('button', { name: 'Width, Pixel grid: one less' }).click()
   await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 143 × 95')
