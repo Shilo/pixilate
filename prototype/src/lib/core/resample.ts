@@ -417,7 +417,7 @@ export const COVERAGE_BUDGET = 1 << 25 // max output cells x palette entries per
  * cell whose own footprint is >= OL_FOOT source outline takes the outline group) and `gap` (a
  * silhouette cell joining two separate pieces of the output outline takes it); `steps` counts these
  * core changes, never `changed`. tw x th x K above COVERAGE_BUDGET throws 'algorithm-budget-exceeded'.
- * 5. shade: the cell's final entry is the member of the winning group that covers it most (D128).
+ * 5. shade: the cell's final entry is the member that covers over half of the winning group's part (D128).
  * dominance (for cleanup) = 1 for feature/accent/outline picks, else the winner's coverage share.
  */
 export function reduceToTarget(indexed: Indexed, tw: number, th: number, { clean = true } = {}) {
@@ -743,8 +743,15 @@ export function reduceToTarget(indexed: Indexed, tw: number, th: number, { clean
     for (let dy = -1; dy <= 1 && alone; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && X + dx >= 0 && Y + dy >= 0 && X + dx < tw && Y + dy < th && out[(Y + dy) * tw + X + dx] >= 0) { alone = false; break }
     if (alone) dominance[c] = 1
   }
-  // D128: the vote is per tone group, the shade is not: a cell takes the member of its group that covers it most, so
-  // a dark cliff and the night sky behind it stay apart. Outline cells keep the one outline colour.
+  // D128: the vote is per tone group, the shade is not: a cell takes the member that covers over half of its group's part, so
+  // a dark cliff and the night sky behind it stay apart. Outline cells keep the one outline colour, and only
+  // pixels inside their tone group count: the others are blended borders.
+  const inside = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = y * w + x, g = index[p] < 0 ? -1 : rep[index[p]]
+    const same = (q: number) => index[q] >= 0 && rep[index[q]] === g
+    if (g >= 0 && (!x || same(p - 1)) && (x === w - 1 || same(p + 1)) && (!y || same(p - w)) && (y === h - 1 || same(p + w))) inside[p] = 1
+  }
   const share = new Float64Array(K)
   for (let Y = 0; Y < th; Y++) for (let X = 0; X < tw; X++) {
     const c = Y * tw + X, k = out[c]
@@ -752,15 +759,19 @@ export function reduceToTarget(indexed: Indexed, tw: number, th: number, { clean
     let best = k
     share[k] = 0
     const used: number[] = []
+    let covered = 0
     for (let j = 0; j < ty.len[Y]; j++) for (let i = 0; i < tx.len[X]; i++) {
       const v = index[(ty.start[Y] + j) * w + tx.start[X] + i]
       if (v < 0 || rep[v] !== k) continue
+      const part = ty.w[ty.off[Y] + j] * tx.w[tx.off[X] + i]
+      covered += part
+      if (!inside[(ty.start[Y] + j) * w + tx.start[X] + i]) continue
       if (!share[v]) used.push(v)
-      share[v] += ty.w[ty.off[Y] + j] * tx.w[tx.off[X] + i]
+      share[v] += part
     }
     for (const v of used) if (share[v] > share[best] || (share[v] === share[best] && v < best)) best = v
+    if (2 * share[best] > covered) out[c] = best
     for (const v of used) share[v] = 0
-    out[c] = best
   }
   // a shade no neighbour shares follows the most common shade of its group around it: no low-contrast specks
   const shades = Int16Array.from(out)
