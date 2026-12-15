@@ -144,7 +144,7 @@ it('D98: art in 2 x 2 blocks keeps its 2-cell lattice; single-cell details halve
   expect([g.x.count, g.y.count]).toEqual([64, 40])
 })
 
-it('D98: a weak spectral lattice drift only confirms keeps its class and cuts (D100: Faithful at its own size)', () => {
+it('D98: a weak spectral lattice drift only confirms keeps its class, cuts and Smooth recommendation', () => {
   // slip 0.39: the spectral gates read the 40 x 40 lattice as weak; drift agrees on the count
   const { img } = drifting(1, { slip: 0.39, blur: 'jitter' })
   const g = detectGrid(img)
@@ -153,17 +153,7 @@ it('D98: a weak spectral lattice drift only confirms keeps its class and cuts (D
   expect(g.evidence.some((e) => e.startsWith('drift: agrees with the weak 40x40 lattice'))).toBe(true)
   expect(g.warp ?? null).toBe(null)
   expect(detectGrid(img, { noDrift: true }).x.cuts).toEqual(g.x.cuts)
-  // D100: a weak lattice at exactly its own size recommends Faithful; Trim, or any other size above it, keeps Smooth
-  const own = convertCandidates(img, { targetW: 40, targetH: 40 })
-  expect([own.recommended, own.recommendation.rule]).toEqual(['grid', 'weak-grid'])
-  expect(own.recommendation.evidence).toMatch(/^recommended grid: the weak 40x40 lattice at its own size \(cells \d/)
-  expect(convertCandidates(img, { targetW: 80, targetH: 80 }).recommendation.evidence).toBe('recommended smooth: grid class weak and the 80x80 target is not the 40x40 lattice')
-  expect(convertCandidates(img, { targetW: 41, targetH: 41 }).recommendation.rule).toBe('no-grid')
-  // D100: well below the lattice Nearest; a user-set grid keeps the grid/Clean choice
-  const small = convertCandidates(img, { targetW: 20, targetH: 20 })
-  expect([small.recommended, small.recommendation.rule]).toEqual(['nearest', 'reduction-nearest'])
-  expect(small.recommendation.evidence).toBe('recommended nearest: reduction 2x >= 1.25 below the 40x40 lattice')
-  expect(['grid', 'clean']).toContain(convertCandidates(img, { targetW: 20, targetH: 20, manualPeriod: [g.x.period, g.y.period] }).recommended)
+  expect(convertCandidates(img, { targetW: 40, targetH: 40 }).recommended).toBe('smooth')
 })
 
 it('D98: cells textured along every line (more than two edge steps per cell) are no drift lattice', () => {

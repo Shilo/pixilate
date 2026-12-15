@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { analyze, canonicalHash, convert, convertCandidates, editorCandidates, indexedToImage, PixilateError, CLEAN_PROFILE, rampShare, rampShareNoisy } from '../src/lib/core/pipeline.ts'
 import { degrade, PRESETS, noGrid } from './synth.js'
-import { CANVAS_OPTS, matrixCases, proceduralSprites, readPng, repoPath } from './fixtures.js'
+import { CANVAS_OPTS, proceduralSprites, readPng, repoPath } from './fixtures.js'
 import { indexImage, q4, scoreCase } from './metrics.js'
 import { oklabToSrgb, srgbToOklab } from '../src/lib/core/color.ts'
 import { cases as letterCases, render } from '../scripts/letter-probe.mjs'
@@ -777,16 +777,41 @@ describe('convertCandidates', () => {
     }
   })
 
-  it('grid input: grid / clean / smooth from one analysis, a reduction recommends nearest (D100)', () => {
+  it('grid input: grid / clean / smooth from one analysis, a reduction recommends grid (smooth when weak)', () => {
     const { img } = degrade(BLOB, PRESETS['gpt-image-like'], 11), [N, M] = analyze(img).suggestedSize
     const r = convertCandidates(img, { targetW: Math.round(0.7 * N), targetH: Math.round(0.7 * M), fit: 'stretch' })
     expect(ids(r)).toEqual(['grid', 'clean', 'smooth', 'nearest'])
-    expect([r.recommended, r.recommendation.rule]).toEqual(['nearest', 'reduction-nearest'])
-    // D100: Nearest skips the colour count, so with one requested the reduction keeps Faithful
-    const capped = convertCandidates(img, { targetW: Math.round(0.7 * N), targetH: Math.round(0.7 * M), fit: 'stretch', colors: 16 })
-    expect(capped.recommended).toBe(capped.analysis.grid.class === 'weak' ? 'smooth' : 'grid')
+    expect(r.recommended).toBe(r.analysis.grid.class === 'weak' ? 'smooth' : 'grid')
     expect(r.candidates.map((c) => [c.report.route, c.report.cleanup.profile])).toEqual([['grid', null], ['grid', CLEAN_PROFILE], ['raster', null], [null, null]])
     expect(r.analysis.suggestedSize).toEqual([N, M])
+  })
+
+  it('D100: contain fits a resampled lattice to the picture, so an opaque picture gets no empty rows or columns', () => {
+    // cells 8 % taller than wide: a 23 x 24 lattice on a nearly square 192 x 193 picture
+    const sp = proceduralSprites(1).find((s) => s.id === 'proc-1bit').img
+    const { img } = degrade(sp, { ...PRESETS['gpt-image-like'], cellSize: 8, aniso: [0, 0.08] }, 3)
+    const emptyLines = (im) => {
+      const row = (y) => { for (let x = 0; x < im.width; x++) if (im.data[(y * im.width + x) * 4 + 3]) return 0; return 1 }
+      const col = (x) => { for (let y = 0; y < im.height; y++) if (im.data[(y * im.width + x) * 4 + 3]) return 0; return 1 }
+      let n = 0
+      for (let y = 0; y < im.height; y++) n += row(y)
+      for (let x = 0; x < im.width; x++) n += col(x)
+      return n
+    }
+    // a reduction: the count's shape gave 15 x 16 and one empty column
+    for (const route of [{}, { cleanup: true }]) {
+      const r = convert(img, { targetW: 16, targetH: 16, ...route })
+      expect([r.report.path, r.report.fit.basis, r.report.fit.resized]).toEqual(['grid-then-resample', [23, 24], [16, 16]])
+      expect(r.report.grid.evidence).toContain("fit: the picture's shape gives 16x16; the 23x24 cell count's shape gave 15x16")
+      expect(emptyLines(r.image)).toBe(0)
+    }
+    // within the lock window of the count the lattice is re-solved at the target
+    const lock = convert(img, { targetW: 24, targetH: 24 })
+    expect([lock.report.path, lock.report.fit.resized]).toEqual(['grid-locked', [24, 24]])
+    expect(emptyLines(lock.image)).toBe(0)
+    // a real difference between the target and the picture still pads, as Smooth does
+    const wide = convertCandidates(img, { targetW: 16, targetH: 8 })
+    for (const id of ['grid', 'smooth']) expect(wide.candidates.find((c) => c.id === id).report.fit.resized).toEqual([8, 8])
   })
 
   it('no grid: clean (raster + Clean) and smooth, smooth recommended', () => {
@@ -841,17 +866,6 @@ describe('convertCandidates', () => {
       expect(rampShare(img)).toBeGreaterThanOrEqual(0.3)
       expect(rec(r)).toEqual(['grid', 'grid'])
       expect(em(r, 'grid', truth.sprite, truth)).toBeGreaterThan(em(r, 'smooth', truth.sprite, truth) + 0.5)
-    })
-
-    it('a weak lattice at its own size keeps Smooth with cells under 5 px or Trim (D100 guards)', () => {
-      // bench case proc-1bit/jpeg-heavy/s0: 4.63 px cells under heavy JPEG, where Faithful scored below Smooth
-      const c = matrixCases(proceduralSprites(1), { seedBase: 1000, extra: true }).find((q) => q.id === 'proc-1bit/jpeg-heavy')
-      const { img, truth } = degrade(c.sprite, c.params, c.seed), T = truth.sprite, o = { ...c.opts, targetW: T.width, targetH: T.height }
-      const r = convertCandidates(img, o)
-      expect(r.analysis.grid.class).toBe('weak')
-      expect(r.recommendation.evidence).toBe('recommended smooth: grid class weak and cells of 4.63 px < 5')
-      expect(em(r, 'smooth', T, truth)).toBeGreaterThan(em(r, 'grid', T, truth))
-      expect(convertCandidates(img, { ...o, trim: true }).recommendation.evidence).toBe('recommended smooth: grid class weak and Trim is on')
     })
 
     it('a smooth upscale whose d1 lattice is far off the target recommends smooth', () => {
