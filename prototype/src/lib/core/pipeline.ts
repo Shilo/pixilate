@@ -27,7 +27,7 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.6', constants: 77 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.7', constants: 74 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/14' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -482,17 +482,17 @@ function run(A: Analysis, o: NormalizedOptions) {
     const kernelRms = grid.profile === 'd2' && route === 'grid' && A.kernel?.a != null ? A.kernel.rms : null
     // A smaller Auto palette joins nearby shades before Clean removes isolated pixels.
     // Keep it out of the shared cache so Smooth always sees its full palette.
-    let ix: Indexed = continuous && o.cleanup && o.colors === 'auto' && !o.palette
+    let ix: Indexed = continuous && o.colors === 'auto' && !o.palette
       ? continuous === 'opaque' ? posterPalette(cells) : buildPalette(cells, { colors: cutout ? 28 : 48 })
       : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms }))
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
-    if ((continuous || o.cleanup) && !exact) {
+    if (o.cleanup && !exact) {
       // D92: on grid cells the Clean palette first folds scattered near-duplicate shades into their larger neighbours.
       // D97: only when the output keeps these cells (`kept`). Before a reduction the fold hides small highlights
       // from the reducer, which keeps a distinct colour and drops one merged into its surroundings.
-      if (kept && o.cleanup && route === 'grid' && !o.palette) { const t = tidyPalette(ix, cells); ix = t; add({ tidy: t.recoloured }) }
-      const mode = !o.cleanup || continuous === 'heavy' ? 'shading' : cutout ? 'sprite' : 'poster'
+      if (kept && route === 'grid' && !o.palette) { const t = tidyPalette(ix, cells); ix = t; add({ tidy: t.recoloured }) }
+      const mode = continuous === 'heavy' ? 'shading' : cutout ? 'sprite' : 'poster'
       ix = cleanup(ix, cells, { continuous: continuous ? mode : undefined, lattice: route === 'grid' })
       add(ix.changed!)
       lap('cleanup')
@@ -687,13 +687,14 @@ function run(A: Analysis, o: NormalizedOptions) {
     // Keying and trim need unmixed colors. Require a larger footprint for cutouts
     // so near-native sprite reductions retain their original selector.
     const large = src.width >= 12 * fw && src.height >= 12 * fh
-    const kind = !heavy && !hasGrid && !B && !o.trim && src.width >= 6 * fw && src.height >= 6 * fh &&
+    // D109: Clean only. Averaging left Smooth pale, with gray fringes on outlines and letters.
+    const kind = o.cleanup && !heavy && !hasGrid && !B && !o.trim && src.width >= 6 * fw && src.height >= 6 * fh &&
       memo('continuous', () => !limitedPalette(src) && rasterKind(src))
     // Beyond 4x4 source pixels per working sample the area pass already
     // suppresses detail. A second average can erase small opaque features.
     const opaque = kind === 'opaque' && !(src.width > 16 * fw && src.height > 16 * fh)
     const continuous = opaque || (large && kind === 'cutout') ? kind : undefined
-    const blend = continuous === 'cutout' ? (o.cleanup ? 'flat' : 'sprite') : continuous ? (o.cleanup ? 0.9 : 0.5) : 0
+    const blend = continuous === 'cutout' ? 'flat' : continuous ? 0.9 : 0
     const cells = heavy ? sampleHeavyOpaque(src, fw, fh)
       : noteBg(memo(`raster ${box} ${fw}x${fh} ${blend}`, () => dropBg(resampleToTarget(src, fw, fh, blend), boxUV(box, fw, fh))))
     lap('sample')

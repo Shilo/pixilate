@@ -325,14 +325,14 @@ export function areaCells(img: Image, sw: number, sh: number) {
  * SAT Kuwahara (r = 2), then the Step 5b selection (with thin-feature ridges).
  * When the source resolves the working grid on both axes, recover paired interior dots.
  */
-export function resampleToTarget(img: Image, targetW: number, targetH: number, blend: number | 'sprite' | 'flat' = 0) {
+export function resampleToTarget(img: Image, targetW: number, targetH: number, blend: number | 'flat' = 0) {
   const { lab, A } = areaResample(linearPremul(img), img.width, img.height, targetW * 4, targetH * 4)
   const cells = select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab)
 
   // select guarantees at least eight covered samples in every visible cell.
-  // Keep supported outlines dark. Smooth lifts extreme shadows. Clean flattens
+  // On cutouts Clean keeps supported outlines dark and flattens
   // midtones while favoring samples close to the selected color's chroma.
-  if (blend === 'sprite' || blend === 'flat') {
+  if (blend === 'flat') {
     const sw = targetW * 4
     for (let p = 0; p < cells.alpha.length; p++) {
       if (!cells.alpha[p]) continue
@@ -354,16 +354,14 @@ export function resampleToTarget(img: Image, targetW: number, targetH: number, b
         const lift = sum / n - L
         // Keep ink and glints. A colored stroke can sit well below the
         // footprint mean even when it is lighter than the outline cutoff.
-        if (blend === 'flat' ? L <= 0.35 || L > 0.65 || lift >= 0.15 : lift < 0.15) continue
-        const aim = blend === 'flat' ? L + lift * 0.8 : L * 0.55 + sum / n * 0.45
+        if (L <= 0.35 || L > 0.65 || lift >= 0.15) continue
+        const aim = L + lift * 0.8
         let best = Infinity
         for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
           const q = start + j * sw + i
           if (A[q] < 0.5) continue
-          const k = q * 3, dL = lab[k] - aim
-          const d = blend === 'flat'
-            ? dL * dL + (lab[k + 1] - cells.lab[c + 1]) ** 2 + (lab[k + 2] - cells.lab[c + 2]) ** 2
-            : Math.abs(dL)
+          const k = q * 3
+          const d = (lab[k] - aim) ** 2 + (lab[k + 1] - cells.lab[c + 1]) ** 2 + (lab[k + 2] - cells.lab[c + 2]) ** 2
           if (d < best) { best = d; pick = q }
         }
       }
