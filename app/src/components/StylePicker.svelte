@@ -4,12 +4,14 @@
   import { t } from '../lib/i18n.ts'
   import type { Candidate, ResultReply } from '../lib/types.ts'
   interface Props { onsize: () => void; result: ResultReply; source: Candidate; shown: string | null; onchoose: (id: string) => void }
-  import { STYLE_ORDER, styleLabel, styleName } from '../lib/copy.ts'
+  import { STYLE_ORDER, styleDesc, styleLabel, styleName } from '../lib/copy.ts'
 
   let { onsize, result, source, shown, onchoose }: Props = $props()
 
   const waiting = $derived(result.candidates.length === 1 && result.candidates[0].id === 'original')
   const area = $derived(detail(result.candidates, source))
+  const description = $derived(styleDesc(shown, result.candidates.find(c => c.id === shown)?.report.route))
+  const descriptions = $derived([...STYLE_ORDER.map(id => styleDesc(id)), styleDesc('grid', 'raster')])
   function thumb(c: Candidate) {
     return (node: HTMLCanvasElement) => {
       const { data, edge } = preview(c, source, area)
@@ -49,6 +51,10 @@
     {/if}
   </div>
 </fieldset>
+<!-- Every description shares one grid cell, so the longest sets the height and switching styles never moves the page. -->
+<div class="descriptions stack">
+  {#each descriptions as text (text)}<p class:on={text === description}>{text}</p>{/each}
+</div>
 
 <style>
   fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -80,6 +86,8 @@
   }
   label:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 5px; border-radius: 7px; }
   @media (hover: hover) { label:not(.on):hover .swatch { outline: 2px solid var(--gl-border-medium); outline-offset: 2px; } }
+  .descriptions { font-size: .8125rem; line-height: 1.5; color: var(--gl-color-text-muted); }
+  .descriptions p { margin: 0; }
   @media (max-height: 800px) { .swatch { height: 50px; } }
   @media (forced-colors: active) { .on .swatch { outline: 3px solid Highlight; } }
 </style>

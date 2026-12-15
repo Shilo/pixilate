@@ -1,5 +1,7 @@
 # Session Findings — 2026-10-21
 
+> Superseded as the resume point by the [2026-12-15 findings](session-findings-2026-12-15.md).
+
 > Update 2026-10-22: source and tooling migrated to strict TypeScript under `OWN-010`, preserving UI and engine output. Start with the [stack-standardization review](../reviews/stack-standardization-2026-10-22.md) for current versions, commands and verification. The dated findings below remain historical evidence.
 
 ## Purpose
