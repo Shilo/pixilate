@@ -1112,7 +1112,7 @@ const REC_RAMP = 0.15 // smooth-upscale evidence: rampShare threshold (same as t
 const REC_OFF = 2 // lattice vs fitted target cells >= 2x off on an axis: the lattice disagrees with the target
 const REC_REDUCE = 1.25 // min(basis / resized) >= this is a reduction; Clean is never recommended there
 const REC_WEAK_CELL = 5 // D107: a weak lattice's cells must be at least this many px for Faithful
-const REC_WEAK_EDGE = 0.2, REC_WEAK_COUNT = 32 // D132: ...and, below this many cells on an axis, an accepted drift reading or at least this edge support on both axes
+const REC_WEAK_EDGE = 0.2, REC_WEAK_COUNT = 96 // D132: ...and, below this many cells on an axis, an accepted drift reading or at least this edge support on both axes
 const REC_TIE = 0.01 // D107: ...and not exactly half a cell (rounding aside) left over at both borders of an axis
 const REC_AGREE = 97 // percent of union-opaque output pixels on which grid and clean agree (light touch)
 const REC_SAME2 = 0.05 * 0.05 // squared raw OKLab distance for "same colour" in the agreement count
@@ -1277,7 +1277,7 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
  * clean (D104); class none -> smooth, unless the user set the grid (manualPeriod: rule manual-grid,
  * the grid/Clean choice below without the off-target rule; D66); exact at confidence 1 -> grid; grid failed -> clean
  * else smooth (smooth when weak); a weak lattice -> grid at exactly its own size, untrimmed, cells >= 5 px, at least
- * 32 cells on both axes (D132) or drift accepted or edge support >= 0.2, and no exact border tie, else smooth (D107); smooth-upscale evidence
+ * 96 cells on both axes (D132) or drift accepted or edge support >= 0.2, and no exact border tie, else smooth (D107); smooth-upscale evidence
  * with a d1 lattice >= 2x off the target -> smooth; Clean when it is a light touch (>= 97 % pixel agreement with grid, outline kept;
  * d1, no reduction), or when the grid output is noisy (noise orphans >= 4 % of opaque pixels) and agreement >= 90 %
  * (D55), or at a grid-class lattice's own size (grid-locked), untrimmed, with outline coverage kept, agreement >= 90 %

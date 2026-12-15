@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This is the resume point. It sums up the December 12–15 algorithm rounds (engine 0.14.10 to 0.18.0, decisions D69–D133), what shipped, what was rejected and what is open. Earlier history is in the [2026-10-21 findings](session-findings-2026-10-21.md). Where a number here differs from its source, the source governs: the [Deviations log](prototype-algorithm-design.md#deviations) and the linked reviews.
+This is the resume point. It sums up the December 12–15 algorithm rounds (engine 0.14.10 to 0.18.0, decisions D69–D134), what shipped, what was rejected and what is open. Earlier history is in the [2026-10-21 findings](session-findings-2026-10-21.md). Where a number here differs from its source, the source governs: the [Deviations log](prototype-algorithm-design.md#deviations) and the linked reviews.
 
 Results on real AI images are **OBSERVED, local-only, not rights-cleared**. The raters are two AI models, not people.
 
@@ -17,16 +17,17 @@ Results on real AI images are **OBSERVED, local-only, not rights-cleared**. The 
 
 ## Second round: comparison with Retro Diffusion (0.17.0 and 0.18.0)
 
-The branch was compared with the two public Retro Diffusion tools and changed where their pictures looked better. Three AI raters voted blind. Two of them went from 4–16 and 7–13 against the reference tool to 15–16 and 15–15. See the [blind panels](../reviews/blind-panels-2026-12-15.md) and the [head-to-head on grids](../reviews/reference-head-to-head.md).
+The branch was compared with the two public Retro Diffusion tools and changed where their pictures looked better. Three AI raters voted blind. Two of them started at 4–16 and 7–13 against the reference tool. On unseen pictures the three now vote 10–6, 8–8 and 9–7. See the [blind panels](../reviews/blind-panels-2026-12-15.md) and the [head-to-head on grids](../reviews/reference-head-to-head.md).
 
 | Area | Change | Source |
 | --- | --- | --- |
-| Grid size | Slightly rotated, noisy or uneven grids are found more often, and grids read at twice their block size are corrected. | D115, D118, D120, D121, D124, D129 |
+| Grid size | Slightly rotated, noisy or uneven grids are found more often, and grids read at twice their block size are corrected. | D115, D118, D120, D121, D124, D129, D134 |
 | Colors | Areas drawn apart keep separate colors, dark scenes and wide skies get finer shades, white highlights stay white, and Auto may use up to 256 colors on large colorful pictures. | D116, D122, D123, D125, D127, D130, D133 |
 | Clean | Only stray pixels change. Outlines and corners stay closed. | D117, D126 |
 | Reductions | Clear shades are kept instead of averaged. | D128 |
 | Half-block details | Doubling a grid shows faces and lettering drawn with smaller blocks, and the app says when that helps. | D131 |
 | Recommendation | Faithful is chosen for more faint grids at their own size. | D132 |
+| Start size | Without a grid the app starts at a quarter of the long side, between 128 and 256, instead of 128. Faces and lettering stay readable. | [Panel 6](../reviews/blind-panels-2026-12-15.md#starting-size-without-a-grid-panel-6) |
 | App | Paste button, Copy colors, Square, and a list of other grids that fit the picture. | [App guide](../../app/README.md) |
 | Rejected | Outline, a style that draws lines first, lost the blind comparison with Adaptive. | D119 |
 

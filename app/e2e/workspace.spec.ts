@@ -41,7 +41,7 @@ test('samples follow the real import path and help and theme controls work', asy
   await sample(page, 'Floating island')
   await expect(page.getByRole('img', { name: /^Pixel art, 36 by 34 pixels/ })).toBeVisible()
   await sample(page, 'Mountain lake')
-  await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 128 × 80', { timeout: 15000 })
+  await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 256 × 160', { timeout: 15000 })
   await expect(page.locator('#grid-state')).toBeVisible() // phones open Size when the size is only a start
   await button(page, '64 × 40').click()
   await expect(page.getByRole('img', { name: /^Pixel art, 64 by 40 pixels/ })).toBeVisible({ timeout: 15000 })

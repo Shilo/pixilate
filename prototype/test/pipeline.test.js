@@ -1006,13 +1006,13 @@ describe('convertCandidates', () => {
       expect(convertCandidates(img, { ...o, trim: true }).recommendation.evidence).toBe('recommended smooth: grid class weak and Trim is on')
     })
 
-    it('a weak lattice with faint edges needs 32 cells on both axes for Faithful (D132)', () => {
+    it('a weak lattice with faint edges needs 96 cells on both axes for Faithful (D132)', () => {
       const why = (kind, seed) => {
         const img = noGrid(kind, seed), [targetW, targetH] = analyze(img).suggestedSize
         return convertCandidates(img, { targetW, targetH }).recommendation.evidence
       }
       // chance lattices on drawings without a grid: 12 x 16 and 16 x 14 cells
-      for (const seed of [9309, 9318]) expect(why('shapes', seed)).toMatch(/^recommended smooth: .* on fewer than 32 cells/)
+      for (const seed of [9309, 9318]) expect(why('shapes', seed)).toMatch(/^recommended smooth: .* on fewer than 96 cells/)
     })
 
     it('a weak lattice with exactly half a cell left over at both borders keeps Smooth (D107 tie guard)', () => {

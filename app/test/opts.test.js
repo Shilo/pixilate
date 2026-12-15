@@ -66,10 +66,12 @@ describe('the size a picture opens with', () => {
   test('several exact grids: the first one with square blocks', () => {
     expect(startSize(several)).toMatchObject({ w: 32, h: 32, source: 'detected' })
   })
-  test('no grid: 128 on the long side, in shape and never above the picture', () => {
-    expect(startSize({ ...info('none', null), width: 1200, height: 800 })).toMatchObject({ w: 128, h: 85, source: 'start', chip: 'preset-128' })
+  test('no grid: a quarter of the long side between 128 and 256, in shape and never above the picture', () => {
+    expect(startSize({ ...info('none', null), width: 1200, height: 800 })).toMatchObject({ w: 256, h: 171, source: 'start', chip: 'preset-256' })
+    expect(startSize({ ...info('none', null), width: 800, height: 400 })).toMatchObject({ w: 200, h: 100 })
+    expect(startSize({ ...info('none', null), width: 300, height: 300 })).toMatchObject({ w: 128, h: 128, chip: 'preset-128' })
     expect(startSize({ ...info('none', null), width: 40, height: 20 })).toMatchObject({ w: 40, h: 20, source: 'start' })
-    expect(startSize({ ...info('none', null), width: 1, height: 4000 })).toMatchObject({ w: 1, h: 128 })
+    expect(startSize({ ...info('none', null), width: 1, height: 4000 })).toMatchObject({ w: 1, h: 256 })
   })
   test('a grid over 1024: the largest whole fraction that fits', () => {
     expect(startSize(info('exact', [2048, 1024]))).toMatchObject({ w: 1024, h: 512, source: 'start', chip: null })

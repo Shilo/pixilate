@@ -20,12 +20,24 @@ Wins as Pixilate – reference – tie:
 | 1 | Start of this round | 20 | 4–16 | 7–13 | not asked |
 | 2 | After D116–D128 | 31 | 12–19 | 17–14 | biased, not counted |
 | 4 | After D129–D131 | 31 | 15–16 | 15–15–1 | 10–18–3 |
+| 5 | After D133, unseen pictures | 16 | 10–6 | 8–8 | 9–7 |
 
-At its own chosen size the reference was clearly ahead at the start and is now about even for the two reliable raters. Pixilate is not better on every picture. The remaining losses raters 1 and 2 agree on are small faces and tools drawn with uneven blocks, slight bands in wide skies, and pictures where the recommended style was Smooth although Faithful looked better (D132 addresses part of these).
+At its own chosen size the reference was clearly ahead at the start. Now the raters are even or prefer Pixilate. Panel 5 uses every second picture of the validation batch, which was never used for tuning. Pixilate is not better on every picture. The remaining losses raters 1 and 2 agree on are small faces and tools drawn with uneven blocks, slight bands in wide skies, and pictures where no grid was found and the result opened too small. The last point led to panel 6.
 
 ## Outline against Adaptive (panel 3)
 
 Fifteen pairs, each in both orders. Adaptive won 28–2 for rater 1, 22–8 for rater 2 and 15–13 with 2 ties for rater 3. Outline had better line measurements (D119), but its fills looked flat and its lines heavy. It was removed.
+
+## Starting size without a grid (panel 6)
+
+Seven pictures had no grid and opened at 128 px on the long side. Each was shown at 128 and at the new size, in both orders. The task said that the result must look like finished pixel art, not like a small photo.
+
+| Pictures | New size | Rater 1 | Rater 2 | Rater 3 |
+| --- | --- | ---: | ---: | ---: |
+| 5 without any reading | 256 | 10–0 | 10–0 | 10–0 |
+| 2 with a faint reading (D134) | 281 × 268 and 98 × 66 | 4–0 | 4–0 | 4–0 |
+
+At 128 px, faces, lettering and thread dissolved. The app now starts at a quarter of the long side, at least 128 and at most 256. Smaller pictures keep their size. All seven are AI pictures drawn with fine blocks, so the result says nothing about photographs.
 
 ## Feature comparison with Image to Pixel Art
 

@@ -8,7 +8,7 @@ import { exportScales } from './geometry.ts'
 import { gridTimes } from './crop.ts'
 import { version } from '../../package.json'
 
-export const PRESETS = [16, 32, 48, 64, 96, 128]
+export const PRESETS = [16, 32, 48, 64, 128, 256]
 export const COLOURS: Tools["colors"][] = ['auto', 4, 8, 16, 32, 64]
 export const DEFAULT_TOOLS: Readonly<Tools> = Object.freeze({ background: false, trim: false, colors: 'auto' })
 
@@ -18,7 +18,9 @@ export const deriveW = (h: number, W: number, H: number) => Math.max(1, roundHal
 
 const fits = (s: number[] | null | undefined) => s && s[0] <= MAX && s[1] <= MAX
 
-const START = 128 // long side without a grid; real AI pixel art has a median of about 123 blocks (OBSERVED, local-only)
+// Long side without a grid: a quarter of the picture between these two. AI art whose grid is not found mostly has fine
+// blocks, so 128 loses faces and lettering and 256 keeps them (docs/reviews/blind-panels-2026-12-15.md)
+const START = [128, 256]
 
 /** Square-block grids that also fit a picture with several exact ones, A 16 x 32 "fit" of a square
  * picture would distort it (beyond the spec's wording). */
@@ -46,7 +48,7 @@ export function startSize(info: Info): Size & { w: number; h: number } {
   // a grid over the limit starts at the largest whole fraction of it that fits
   const s = info.grid.suggestedSize, k = s ? Math.ceil(Math.max(...s) / MAX) : 0
   if (s) return { ...base, w: Math.max(1, roundHalfEven(s[0], k)), h: Math.max(1, roundHalfEven(s[1], k)), source: 'start', chip: null }
-  const n = Math.min(START, Math.max(info.width, info.height)), p = applyPreset(base, n, info.width, info.height)
+  const side = Math.max(info.width, info.height), n = Math.min(side, START[1], Math.max(START[0], roundHalfEven(side, 4))), p = applyPreset(base, n, info.width, info.height)
   return { ...p, w: p.w!, h: p.h!, source: 'start' }
 }
 
@@ -83,7 +85,7 @@ export function gridState(size: Size, info: Info, grid: GridOverride | null, own
   if (!grid) {
     if (info.grid.class !== 'none' && info.grid.suggestedSize && !fits(info.grid.suggestedSize)) return 'gridOver'
     if (follows) return 'gridSame'
-    if (Math.max(w, h) <= 64 && Math.max(info.width, info.height) > START) return 'gridSmall'
+    if (Math.max(w, h) <= 64 && Math.max(info.width, info.height) > START[0]) return 'gridSmall'
     return size.source === 'start' ? 'gridStart' : 'gridNone'
   }
   const k = w / grid.cols

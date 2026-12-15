@@ -931,6 +931,7 @@ function spectralGrid(img: Image, opts: GridOptions = {}, halve = true): Grid {
   if (cls !== 'grid' && profile === 'd1' && !noDrift) { // D98: a drifting AI lattice the spectral gates miss
     const dev: string[] = [], D = driftGrid(img, pr, axes, mask, dev, [X.period, Y.period])
     let ok = D && driftAccepted(pr, D, dev)
+    if (ok?.faint && cls !== 'none') ok = null
     if (D && ok && targetW && targetH) {
       const scale = cellScale(D.X.count, D.Y.count, targetW, targetH)
       if (!scale) {
@@ -955,7 +956,7 @@ function spectralGrid(img: Image, opts: GridOptions = {}, halve = true): Grid {
         return { x: D.X, y: D.Y, class: cls, confidence, evidence: ev, alternatives, profile, warp: D.warp, base }
       }
       // A lattice accepted by the drift gates can agree with periods from an unclassified spectral reading.
-      return { x: D.X, y: D.Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, warp: D.warp, base }
+      return { x: D.X, y: D.Y, class: ok.faint ? 'weak' : 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, warp: D.warp, base }
     }
   }
   return { x: X, y: Y, class: cls, confidence, evidence: ev, alternatives, profile }
@@ -1330,13 +1331,19 @@ function driftGrid(img: Image, pr: EdgeProfile, axes: AxisSetup[], mask: Uint8Ar
  * boundary blurred over two pixels each (accepted real lattices <= 1.36; a sprite sheet's frame tiling 3.4, rejected
  * textured images 4.3-19.8). Confidence = min share x (1 - purity).
  */
+// D134: with no other reading, a lattice just short of DRIFT_SHARE or DRIFT_STRENGTH is still offered as a weak one when
+// its cells are clearly flat and its cuts hold edges on both axes
+const FAINT_SHARE = 0.1, FAINT_STRENGTH = 0.005, FAINT_PURITY = 0.15, FAINT_SUPPORT = 0.3
 const DRIFT_SHARE = 0.15, DRIFT_PURITY = 0.3, DRIFT_STEP = 0.5, DRIFT_EVENTS = 2, DRIFT_STRENGTH = 0.008, DRIFT_PER_CELL = 2
 function driftAccepted(pr: EdgeProfile, D: NonNullable<ReturnType<typeof driftGrid>>, ev: string[]) {
   const { ratio, step } = purity(pr, D.X.cuts, D.Y.cuts), share = Math.min(D.share[0], D.share[1])
   const events = Math.min(D.events[0], D.events[1]), perCell = Math.max(D.events[0] / D.X.count, D.events[1] / D.Y.count)
-  const ok = share >= DRIFT_SHARE && ratio < DRIFT_PURITY && step < DRIFT_STEP && Math.min(D.X.count, D.Y.count) >= 8 && events >= DRIFT_EVENTS && Math.min(D.strength[0], D.strength[1]) >= DRIFT_STRENGTH && perCell <= DRIFT_PER_CELL && D.inner < DRIFT_INNER
-  ev.push(`drift: ${ok ? 'accepted' : 'rejected'} (min contrast share ${f2(share)} >= ${DRIFT_SHARE}, purity ${f2(ratio)} < ${DRIFT_PURITY}, step ${f2(step)} < ${DRIFT_STEP}, ${D.X.count}x${D.Y.count} >= 8 cells, ${f2(events)} >= ${DRIFT_EVENTS} edges per line, strength ${Math.min(D.strength[0], D.strength[1]).toFixed(3)} >= ${DRIFT_STRENGTH}, inner edges ${f2(D.inner)} < ${DRIFT_INNER}, ${f2(perCell)} <= ${DRIFT_PER_CELL} edges per line per cell)`)
-  return ok ? { confidence: Math.round(share * Math.max(0, 1 - ratio) * 1000) / 1000 } : null
+  const strength = Math.min(D.strength[0], D.strength[1]), support = Math.min(D.X.support ?? 0, D.Y.support ?? 0)
+  const cells = step < DRIFT_STEP && Math.min(D.X.count, D.Y.count) >= 8 && events >= DRIFT_EVENTS && perCell <= DRIFT_PER_CELL && D.inner < DRIFT_INNER
+  const ok = cells && share >= DRIFT_SHARE && ratio < DRIFT_PURITY && strength >= DRIFT_STRENGTH
+  const faint = !ok && cells && share >= FAINT_SHARE && ratio < FAINT_PURITY && strength >= FAINT_STRENGTH && support >= FAINT_SUPPORT
+  ev.push(`drift: ${ok ? 'accepted' : faint ? 'faint' : 'rejected'} (min contrast share ${f2(share)} >= ${DRIFT_SHARE}, purity ${f2(ratio)} < ${DRIFT_PURITY}, step ${f2(step)} < ${DRIFT_STEP}, ${D.X.count}x${D.Y.count} >= 8 cells, ${f2(events)} >= ${DRIFT_EVENTS} edges per line, strength ${strength.toFixed(3)} >= ${DRIFT_STRENGTH}, inner edges ${f2(D.inner)} < ${DRIFT_INNER}, ${f2(perCell)} <= ${DRIFT_PER_CELL} edges per line per cell)`)
+  return ok || faint ? { confidence: Math.round(share * Math.max(0, 1 - ratio) * 1000) / 1000, faint } : null
 }
 
 /** Edge magnitudes in alpha and premultiplied OKLab, across evenly sampled scan lines. */
