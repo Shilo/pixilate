@@ -61,7 +61,7 @@ describe.each(IMAGES)('%s', (_, bytes, size) => {
     for (const [colors, r] of results) {
       expect(r.type).toBe('result')
       const set = shownSet(info, r)
-      expect(set.map((c) => c.id)).toEqual(expect.arrayContaining(['original', 'nearest', 'grid', 'clean', 'smooth']))
+      expect(set.map((c) => c.id)).toEqual(expect.arrayContaining(['original', 'nearest', 'grid', 'clean', 'smooth', 'outline']))
       for (const c of set) {
         const png = await decodeImage(c.png, 'image/png')
         expect(Buffer.from(png.img.data).equals(Buffer.from(c.rgba)), `${c.id} png`).toBe(true)

@@ -54,7 +54,7 @@ test('samples follow the real import path and help and theme controls work', asy
   for (const open of [false, true]) {
     if (open) await page.locator('.style-info summary').click()
     const heights = new Set<number>(), texts = new Set<string>()
-    for (const id of ['original', 'nearest', 'adaptive', 'grid', 'smooth', 'clean']) {
+    for (const id of ['original', 'nearest', 'outline', 'grid', 'smooth', 'clean']) {
       await page.locator(`.styles input[value=${id}]`).locator('..').click()
       await expect(page.locator(`.styles input[value=${id}]`)).toBeChecked()
       await expect(description).toHaveCount(1)

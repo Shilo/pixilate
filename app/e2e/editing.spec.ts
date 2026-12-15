@@ -243,7 +243,7 @@ test('animated input uses the same still for comparison and conversion', async (
 
 async function showStyles(page: Page) {
   if (!await page.locator('.styles').isVisible()) await page.getByRole('button', { name: 'Style', exact: true }).click()
-  await expect(page.locator('.styles .name')).toHaveText(['Clean', 'Faithful', 'Smooth', 'Adaptive', 'Nearest', 'Bilinear'])
+  await expect(page.locator('.styles .name')).toHaveText(['Clean', 'Faithful', 'Smooth', 'Outline', 'Nearest', 'Bilinear'])
 }
 
 test('six styles remain selectable for identical outputs and save the selected pixels', async ({ page }) => {
@@ -283,7 +283,7 @@ test('six styles remain selectable for identical outputs and save the selected p
   await expect(page.locator('#save')).toHaveAccessibleName(/16\s*×\s*16/)
   await showStyles(page)
   const stage = page.getByRole('group', { name: 'Preview', exact: true })
-  for (const [i, id] of ['clean', 'grid', 'smooth', 'adaptive', 'nearest', 'original'].entries()) {
+  for (const [i, id] of ['clean', 'grid', 'smooth', 'outline', 'nearest', 'original'].entries()) {
     await stage.press(String(i + 1))
     await expect(page.locator('.styles input').nth(i)).toBeChecked()
     expect(await savePng(page, 16, 16)).toContain('-' + ({ grid: 'faithful', original: 'bilinear' }[id] ?? id) + '-')

@@ -250,7 +250,7 @@ test('every style, Nearest and Bilinear included, loses the background', async (
     const g = el.getContext('2d')!, a = (x: number, y: number) => g.getImageData(x, y, 1, 1).data[3]
     return [a(0, 0), a(el.width - 1, el.height - 1), a(el.width >> 1, el.height >> 1)]
   })
-  for (const id of ['clean', 'grid', 'smooth', 'adaptive', 'nearest', 'original']) {
+  for (const id of ['clean', 'grid', 'smooth', 'outline', 'nearest', 'original']) {
     await page.locator(`.styles input[value=${id}]`).locator('..').click()
     await expect.poll(corners, id).toEqual([0, 0, 255])
   }
