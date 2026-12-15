@@ -1,11 +1,33 @@
 import { describe, it, expect } from 'vitest'
 import { existsSync } from 'node:fs'
 import jpeg from 'jpeg-js'
-import { detectGrid, lockGrid } from '../src/lib/core/grid.ts'
+import { detectGrid, lockGrid, verifyInterior } from '../src/lib/core/grid.ts'
 import { analyzeBackground } from '../src/lib/core/cleanup.ts'
 import { analyze } from '../src/lib/core/pipeline.ts'
 import { PRESETS, degrade, noGrid } from './synth.js'
 import { proceduralSprites, readPng, repoPath } from './fixtures.js'
+
+it('verifies finer cells when a weak coarse reading crosses real color steps', () => {
+  const width = 288, height = 288, data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const cx = Math.floor(x / 12), cy = Math.floor(y / 12)
+    const fine = (cx + 3 * cy) % 5 === 0 && x % 12 >= 6 && y % 12 >= 6
+    const value = Boolean((cx + cy) % 2) === fine ? 28 : 232
+    data.set([value, value, value, 255], (y * width + x) * 4)
+  }
+  const img = { width, height, data }
+  const prior = { ...lockGrid(img, 24, 24), class: 'weak', confidence: 0.4 }
+  const result = verifyInterior(img, prior, {})
+  expect(result.suggestedSize).toEqual([48, 48])
+  expect(result.interiorVerified).toBe(true)
+  expect(result.x.cuts).toEqual(lockGrid(img, 48, 48).x.cuts)
+  expect(verifyInterior(img, prior, { preset: { jpegStrict: true } })).toBe(prior)
+  const strong = { ...prior, confidence: 0.9 }
+  expect(verifyInterior(img, strong, {})).toBe(strong)
+  const exact = detectGrid(img)
+  expect(exact.class).toBe('exact')
+  expect(verifyInterior(img, exact, {})).toBe(exact)
+})
 
 it('reports a grid when the accepted drift lattice corroborates a rejected spectral reading', () => {
   const { img: sprite } = proceduralSprites(1).find(({ id }) => id === 'proc-blob')
