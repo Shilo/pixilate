@@ -29,6 +29,24 @@ it('verifies finer cells when a weak coarse reading crosses real color steps', (
   expect(verifyInterior(img, exact, {})).toBe(exact)
 })
 
+it('D129: halves a clear grid when many of its cells hold several colors, and only then', () => {
+  const picture = (marks) => {
+    const width = 288, height = 288, data = new Uint8ClampedArray(width * height * 4)
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const cx = Math.floor(x / 12), cy = Math.floor(y / 12), value = (cx + cy) % 2 ? 28 : 232
+      const fine = marks && (cx + 3 * cy) % 5 < 3 && x % 12 >= 6 && y % 12 >= 6
+      data.set([fine ? 260 - value : value, value, value, 255], (y * width + x) * 4)
+    }
+    return { width, height, data }
+  }
+  for (const marks of [true, false]) {
+    const img = picture(marks), prior = { ...lockGrid(img, 24, 24), class: 'grid', confidence: 0.5 }
+    const result = verifyInterior(img, prior, {})
+    if (marks) expect(result.suggestedSize).toEqual([48, 48])
+    else expect(result).toBe(prior)
+  }
+})
+
 it('reports a grid when the accepted drift lattice corroborates a rejected spectral reading', () => {
   const { img: sprite } = proceduralSprites(1).find(({ id }) => id === 'proc-blob')
   for (let i = 0; i < sprite.data.length; i += 4) {

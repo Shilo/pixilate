@@ -227,6 +227,7 @@
   },
   "warnStretch": "Das Bild wurde auf die gewählte Größe gestreckt. Dadurch sind die Formen verzerrt.",
   "warnCrop": "Die Ränder wurden abgeschnitten, damit das Bild die Fläche ausfüllt.",
+  "warnDetail": "Einige Details sind kleiner als ein Kästchen. „Doppelt“ zeigt sie.",
   "warnBigger": "Größer als das Pixelraster, daher wird jedes Kästchen zu mehreren Pixeln.",
   "warnSmaller": "Kleiner als das Pixelraster, daher verschmelzen einige Details.",
   "warnRatio": "Kein ganzes Vielfaches des Pixelrasters, daher sind einige Pixel ungenau.",

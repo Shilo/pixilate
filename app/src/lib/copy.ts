@@ -83,6 +83,7 @@ export function cleanLine(report: Report | null) {
 const WARN = [
   ['aspect distortion', 'warnStretch'],
   ['cover crop: kept', 'warnCrop'],
+  ['finer detail at twice the size', 'warnDetail'],
   ['target exceeds native resolution', 'warnBigger'],
   ['detail reduced', 'warnSmaller'],
   ['non-integer ratio', 'warnRatio'],

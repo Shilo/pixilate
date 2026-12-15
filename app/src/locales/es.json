@@ -227,6 +227,7 @@
   },
   "warnStretch": "Al estirar la imagen para ajustarla al tamaño elegido, se distorsionaron las formas.",
   "warnCrop": "Se recortaron los bordes para llenar todo el espacio.",
+  "warnDetail": "Algunos detalles son menores que un cuadrado. «Doble» los muestra.",
   "warnBigger": "Mayor que la cuadrícula de píxeles: cada cuadrado ocupa varios píxeles.",
   "warnSmaller": "Menor que la cuadrícula de píxeles: algunos detalles se fusionan.",
   "warnRatio": "No es un múltiplo entero de la cuadrícula: algunos píxeles son aproximados.",

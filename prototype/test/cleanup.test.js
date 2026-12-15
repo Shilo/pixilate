@@ -19,6 +19,15 @@ const rows = (ix) => Array.from({ length: ix.h }, (_, y) => [...ix.index.subarra
 const recall = (a, b) => a.index.filter((v, i) => v === b.index[i]).length / a.index.length
 
 describe('cleanup', () => {
+  it('D126: a mixed outline cell on a recovered grid takes the outline color, and a drawn corner stays', () => {
+    // row 1, column 0: nearly the outline color. Its neighbors are three body cells and two outline cells.
+    const shape = ['4144444', '0111111', '4111111', '4114441', '4111141', '4111111', '4111111']
+    const [ix, cells] = grid(shape, { 7: 0.4 })
+    const out = rows(cleanup(ix, cells, { lattice: true }))
+    expect(out[1][0]).toBe('4')
+    expect(out[3]).toBe('4114441') // the L-corner of the inner stroke
+  })
+
   it('keeps the square stem beside enclosed spaces in small lettering', () => {
     const glyph = ['00000', '04400', '04040', '04400', '04040', '04400', '00000']
     for (const shape of [glyph, glyph.map(row => [...row].reverse().join(''))]) {

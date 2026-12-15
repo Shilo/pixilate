@@ -697,6 +697,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
         path = 'grid-locked'
         g = locked ?? lock(fw, fh)
         out = clean(resample(fw, fh))
+        if (halfDetail(out, src, g, 2, o)) warnings.push('finer detail at twice the size')
       } else if (kind === 'reduce') {
         path = 'grid-reduce-k'
         warnings.push('detail reduced')
@@ -1016,9 +1017,12 @@ function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run
   return r
 }
 
+const halfDetail = (cells: Indexed, src: Image, grid: Grid, k: number, o: NormalizedOptions) =>
+  o.trim || o.background || grid.profile === 'd2' ? null : quarterDetail(cells, src, grid, k, o.cleanup)
+
 /** Enlarge cells by whole factors, with the half-size detail of the source where it has any (D131). */
 function enlarge(cells: Indexed, src: Image, grid: Grid, kx: number, ky: number, o: NormalizedOptions) {
-  const fine = kx === ky && !o.trim && !o.background && grid.profile !== 'd2' ? quarterDetail(cells, src, grid, kx, o.cleanup) : null
+  const fine = kx === ky ? halfDetail(cells, src, grid, kx, o) : null
   return fine ? upscaleInteger(fine, kx / 2, ky / 2) : upscaleInteger(cells, kx, ky)
 }
 

@@ -328,3 +328,11 @@ describe('upscaleInteger', () => {
     expect(Array.from(out.index)).toEqual([3, 3, -1, -1, 3, 3, -1, -1, 3, 3, -1, -1])
   })
 })
+
+it('D128: below the grid, each area keeps the shade that covers it, not its group\'s most common one', () => {
+  // two near shades of one tone group: the darker one covers the right third and is rarer in the picture
+  const w = 24, h = 24, palette = Float32Array.from([...lab(60, 70, 90), ...lab(52, 61, 80)]), index = new Int16Array(w * h)
+  for (let y = 0; y < h; y++) for (let x = 16; x < w; x++) index[y * w + x] = 1
+  const out = reduceToTarget({ w, h, index, palette, rgb: Uint8Array.from([60, 70, 90, 52, 61, 80]) }, 12, 12, { clean: false })
+  for (let y = 0; y < 12; y++) { expect(out.index[y * 12 + 2]).toBe(0); expect(out.index[y * 12 + 10]).toBe(1) }
+})

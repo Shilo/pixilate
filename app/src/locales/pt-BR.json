@@ -227,6 +227,7 @@
   },
   "warnStretch": "A imagem foi esticada para caber no tamanho escolhido, o que distorceu as formas.",
   "warnCrop": "As bordas foram cortadas para preencher todo o espaço.",
+  "warnDetail": "Alguns detalhes são menores que um quadrado. “Dobro” mostra esses detalhes.",
   "warnBigger": "Maior que a grade de pixels: cada quadrado vira vários pixels.",
   "warnSmaller": "Menor que a grade de pixels: alguns detalhes se fundem.",
   "warnRatio": "Não é múltiplo inteiro da grade: alguns pixels são aproximados.",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sampleCells } from '../src/lib/core/sample.ts'
+import { convert } from '../src/lib/core/pipeline.ts'
 import { srgbToOklab } from '../src/lib/core/color.ts'
 
 const rng = (s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)
@@ -94,5 +95,40 @@ describe('sampleCells', () => {
     const a = sampleCells(img, grid), b = sampleCells(img, grid)
     expect(Buffer.from(a.lab.buffer).equals(Buffer.from(b.lab.buffer))).toBe(true)
     expect(Buffer.from(a.dominance.buffer).equals(Buffer.from(b.dominance.buffer))).toBe(true)
+  })
+})
+
+describe('half-size detail (D131)', () => {
+  // 12 px blocks, some with a 6 px mark in one quarter, as AI pictures mix them
+  const blocks = (marks) => {
+    const n = 24, px = 12, size = n * px, data = new Uint8ClampedArray(size * size * 4)
+    const tone = (x, y) => ((x * 7 + y * 5 + (x >> 2) * 3) % 4) * 50 + 40
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const cx = Math.floor(x / px), cy = Math.floor(y / px), v = tone(cx, cy)
+      const mark = marks && cx % 3 === 1 && cy % 2 === 1 && x % px < 6 && y % px < 6
+      data.set(mark ? [255, 240, 80, 255] : [v, v, Math.min(255, v + 30), 255], 4 * (y * size + x))
+      if (!mark && (x * 31 + y * 17) % 23 === 0) data[4 * (y * size + x)] += 2 // keep the blocks from being exact art
+    }
+    // one whole cell in the mark's colour puts it in the palette
+    for (let y = 0; y < px; y++) for (let x = 0; x < px * 4; x++) data.set([255, 240, 80, 255], 4 * (y * size + x))
+    return { width: size, height: size, data }
+  }
+  const at = (image, x, y) => [...image.data.subarray(4 * (y * image.width + x), 4 * (y * image.width + x) + 3)]
+  const opts = (k) => ({ targetW: 24 * k, targetH: 24 * k, manualPeriod: [12, 12] })
+
+  it('shows marks of half a cell at twice the size and says so at the size of the grid', () => {
+    const img = blocks(true)
+    expect(convert(img, opts(1)).report.warnings).toContain('finer detail at twice the size')
+    const { image } = convert(img, opts(2))
+    const [r, , b] = at(image, 2, 2) // cell 1,1: its first quarter
+    expect(r - b).toBeGreaterThan(120)
+    const [r2, , b2] = at(image, 3, 3)
+    expect(b2).toBeGreaterThanOrEqual(r2)
+  })
+
+  it('copies the cells when the picture has no such marks', () => {
+    const img = blocks(false), one = convert(img, opts(1)), two = convert(img, opts(2))
+    expect(one.report.warnings).not.toContain('finer detail at twice the size')
+    for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) expect(at(two.image, x, y)).toEqual(at(one.image, x >> 1, y >> 1))
   })
 })
