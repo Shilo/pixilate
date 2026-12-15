@@ -9,7 +9,7 @@
   import Dialog from './Dialog.svelte'
   import Menu from './Menu.svelte'
 
-  let { name, filename, sample, detailsEnabled, inspectorOpen, keysAnywhere, onkeys, onpick, onexample, ondetails, oninspector, children }: {
+  let { name, filename, sample, detailsEnabled, inspectorOpen, keysAnywhere, onkeys, reset, onpick, onexample, ondetails, oninspector, children }: {
     name: string
     filename: string
     sample: string | null
@@ -17,6 +17,7 @@
     inspectorOpen: boolean | null
     keysAnywhere: boolean
     onkeys: (on: boolean) => void
+    reset: (() => void) | null | undefined // null: nothing to reset; undefined: the Tools panel has it (phones)
     onpick: () => void
     onexample: (path: string) => void
     ondetails: () => void
@@ -98,6 +99,12 @@
     </button>
   </div>
   <div class="end">
+    {#if reset !== undefined}
+      <!-- Its place is kept, so nothing beside it moves when there is something to reset. -->
+      <button class="icon-btn filled" style:visibility={reset ? null : 'hidden'} aria-label={t('reset')} title={t('reset')} onclick={reset}>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#rotate-ccw" /></svg>
+      </button>
+    {/if}
     {@render children()}
     {#if inspectorOpen !== null}
       {@const label = inspectorOpen ? t('hideSettings') : t('showSettings')}

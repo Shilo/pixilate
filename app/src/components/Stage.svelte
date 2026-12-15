@@ -438,6 +438,8 @@
     outline-offset: -3px; user-select: none; -webkit-user-select: none;
     container-type: size; overflow-anchor: none; scrollbar-width: none;
   }
+  /* The keyboard works here, but a ring around the whole picture only distracts. The split handle keeps its own. */
+  .stage:focus-visible { outline: none; }
   .lens-layer { position: absolute; inset: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); pointer-events: none; overflow: hidden; }
   .interactive { cursor: grab; -webkit-touch-callout: none; }
   .interactive.comparing { cursor: ew-resize; }
