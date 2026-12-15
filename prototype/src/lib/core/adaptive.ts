@@ -1,4 +1,4 @@
-import type { Cells, Image, Numbers } from './types.ts'
+import type { Cells, Image, Indexed } from './types.ts'
 // Adaptive style (raster route, D113): content-adaptive labeling of the output pixels.
 // Smooth picks one working sample per output pixel independently, so noise and texture leave stray pixels, and
 // Clean removes strays afterwards by local rules that can also remove eyes and highlights. Adaptive chooses
@@ -14,9 +14,8 @@ import type { Cells, Image, Numbers } from './types.ts'
 // Optimized by a fixed number of checkerboard ICM sweeps. Arithmetic only, no module-level state. The iterative
 // kernels of Kopf, Shamir & Peers (2013) were evaluated first and rejected (docs/reviews/adaptive-style.md).
 import { toe } from './color.ts'
-import { buildPalette } from './palette.ts'
 import { ditherMask } from './cleanup.ts'
-import { ridges, workingImage } from './resample.ts'
+import type { workingImage } from './resample.ts'
 
 const S = 4 // working samples per output pixel side (as Smooth)
 const CW = [1, 2, 2, 1] // centre weights inside the 4 x 4 block (as Smooth), normalized below
@@ -36,11 +35,11 @@ export const ADAPTIVE_MIN_RATIO = 2 // fewer source px per output px on either a
  */
 export function adaptiveToTarget(
   img: Image, { lab, A }: ReturnType<typeof workingImage>, smooth: Cells, tw: number, th: number,
-  { colors = 'auto', palette = null }: { colors?: 'auto' | number; palette?: Numbers | null },
+  ridge: Int8Array, getPalette: () => Indexed,
 ): Cells & { fallback?: string } {
   const W = img.width, H = img.height, sw = tw * S, n = tw * th
   if (W < ADAPTIVE_MIN_RATIO * tw || H < ADAPTIVE_MIN_RATIO * th) return { ...smooth, fallback: `under ${ADAPTIVE_MIN_RATIO} source px per output px` }
-  const pal = buildPalette(smooth, { colors, palette })
+  const pal = getPalette()
   const K = pal.palette.length / 3, NL = K + 1, CLEAR = K // labels: palette entries, then transparent
   if (!K) return { ...smooth, fallback: 'no opaque colour' }
   if (n * NL > ADAPTIVE_BUDGET) return { ...smooth, fallback: `${n} px x ${NL} labels over ${ADAPTIVE_BUDGET}` }
@@ -48,27 +47,61 @@ export function adaptiveToTarget(
   let cs = 0
   for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) cs += cw[j * 4 + i] = CW[i] * CW[j]
   for (let k = 0; k < 16; k++) cw[k] /= cs
-  // Data term D[c * NL + l]: among opaque labels, compare centre-weighted truncated distances using only
-  // opaque working samples. The later veto restricts each cell to Smooth's opacity.
+  // Smooth's thin features stay fixed where ridges are sparse. Dense ridge fields are texture.
+  const texture = new Uint8Array(n)
+  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+    const left = Math.max(0, tx - 2), right = Math.min(tw - 1, tx + 2), bottom = Math.min(th - 1, ty + 2)
+    let k = 0
+    for (let j = Math.max(0, ty - 2); j <= bottom; j++) for (let i = left; i <= right; i++) k += ridge[j * tw + i] ? 1 : 0
+    texture[ty * tw + tx] = k > TEXTURE ? 1 : 0
+  }
+  const fixed = new Uint8Array(n), label = new Int32Array(n), dither = ditherMask(pal.index, tw, th), optimum = new Int32Array(n)
+  // Data term D[c * NL + l]. Fixed cells only contribute their labels to their neighbours.
   const D = new Float32Array(n * NL), col = new Float64Array(K)
+  const samples = new Int32Array(16), weights = new Float64Array(16)
   for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
     const c = ty * tw + tx, o = c * NL
-    let clear = 0, wo = 0
-    col.fill(0)
+    const original = smooth.alpha[c] ? pal.index[c] : CLEAR
+    label[c] = original
+    fixed[c] = original === CLEAR || dither[c] || (ridge[c] && !texture[c]) ? 1 : 0
+    if (fixed[c]) continue
+    let count = 0, wo = 0, capped = 0, minL = Infinity, maxL = -Infinity
     for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
       const q = (ty * S + j) * sw + tx * S + i, w = cw[j * 4 + i]
-      if (A[q] < 0.5) { clear++; continue }
+      if (A[q] < 0.5) continue
+      samples[count] = q * 3
+      weights[count++] = w
       wo += w
-      const L = T[q * 3], a = T[q * 3 + 1], b = T[q * 3 + 2]
-      for (let l = 0; l < K; l++) {
-        const dL = L - P[l * 3], da = a - P[l * 3 + 1], db = b - P[l * 3 + 2], d2 = dL * dL + da * da + db * db
-        col[l] += w * (d2 >= TAU * TAU ? TAU : Math.sqrt(d2))
-      }
+      capped += w * TAU
+      minL = Math.min(minL, T[q * 3]); maxL = Math.max(maxL, T[q * 3])
     }
     let lo = Infinity
-    for (let l = 0; l < K; l++) if (col[l] < lo) lo = col[l]
-    for (let l = 0; l < K; l++) D[o + l] = (TAU * clear) / 16 + (wo > 0 ? (col[l] - lo) / wo : 0)
-    D[o + CLEAR] = (TAU * (16 - clear)) / 16
+    for (let l = 0; l < K; l++) {
+      const L = P[l * 3], a = P[l * 3 + 1], b = P[l * 3 + 2]
+      const gap = Math.max(minL - L, L - maxL)
+      // If lightness alone caps every distance, use the same sum of capped terms in sample order.
+      let cost = capped
+      if (gap < 0 || gap * gap < TAU * TAU) {
+        cost = 0
+        for (let i = 0; i < count; i++) {
+          const q = samples[i], dL = T[q] - L, da = T[q + 1] - a, db = T[q + 2] - b
+          const d2 = dL * dL + da * da + db * db
+          cost += weights[i] * (d2 >= TAU * TAU ? TAU : Math.sqrt(d2))
+        }
+      }
+      col[l] = cost
+      if (cost < lo) lo = cost
+    }
+    for (let l = 0; l < K; l++) D[o + l] = (TAU * (16 - count)) / 16 + (wo > 0 ? (col[l] - lo) / wo : 0)
+    // The colour veto is anchored to Smooth's initial pick, so updates cannot drift across an edge.
+    let best = original
+    for (let l = 0; l < K; l++) {
+      const dL = P[l * 3] - P[original * 3], da = P[l * 3 + 1] - P[original * 3 + 1], db = P[l * 3 + 2] - P[original * 3 + 2]
+      if (dL * dL + 4 * (da * da + db * db) > MAX_SHIFT * MAX_SHIFT) D[o + l] = Infinity
+      if (D[o + l] < D[o + best]) best = l
+    }
+    D[o + CLEAR] = Infinity
+    optimum[c] = best
   }
   // edge-aware pair weights: contrast between the two working-sample columns (rows) touching each boundary
   const wx = new Float64Array(n), wy = new Float64Array(n) // wx[c]: c and its right neighbour; wy[c]: c and below
@@ -80,14 +113,6 @@ export function adaptiveToTarget(
       out[0] += al * T[q * 3]; out[1] += al * T[q * 3 + 1]; out[2] += al * T[q * 3 + 2]; out[3] += al; m++
     }
     for (let k = 0; k < 4; k++) out[k] /= m
-  }
-  // Smooth's thin-feature cells; a ridge counts as a feature only where ridges are sparse (lines, eyes,
-  // highlights), and dense ridge fields are texture
-  const ridge = ridges(lab, A, tw, th), texture = new Uint8Array(n)
-  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
-    let k = 0
-    for (let j = Math.max(0, ty - 2); j <= Math.min(th - 1, ty + 2); j++) for (let i = Math.max(0, tx - 2); i <= Math.min(tw - 1, tx + 2); i++) k += ridge[j * tw + i] ? 1 : 0
-    texture[ty * tw + tx] = k > TEXTURE ? 1 : 0
   }
   const u = new Float64Array(4), v = new Float64Array(4)
   const weight = (tex: number) => {
@@ -101,23 +126,6 @@ export function adaptiveToTarget(
     const c = ty * tw + tx
     if (tx + 1 < tw) { band(tx * S + S - 1, ty * S, 0, 1, S, u); band(tx * S + S, ty * S, 0, 1, S, v); wx[c] = weight(texture[c] | texture[c + 1]) }
     if (ty + 1 < th) { band(tx * S, ty * S + S - 1, 1, 0, S, u); band(tx * S, ty * S + S, 1, 0, S, v); wy[c] = weight(texture[c] | texture[c + tw]) }
-  }
-  // Start from Smooth. Transparency is a topology veto: no update can add or remove an opaque cell.
-  // The color-distance veto is anchored to Smooth's initial pick so several updates cannot drift across an edge.
-  const fixed = new Uint8Array(n), label = new Int32Array(n), dither = ditherMask(pal.index, tw, th), optimum = new Int32Array(n)
-  for (let c = 0; c < n; c++) {
-    const original = smooth.alpha[c] ? pal.index[c] : CLEAR
-    label[c] = original
-    fixed[c] = original === CLEAR || dither[c] || (ridge[c] && !texture[c]) ? 1 : 0
-    if (fixed[c]) continue
-    let best = original
-    for (let l = 0; l < K; l++) {
-      const dL = P[l * 3] - P[original * 3], da = P[l * 3 + 1] - P[original * 3 + 1], db = P[l * 3 + 2] - P[original * 3 + 2]
-      if (dL * dL + 4 * (da * da + db * db) > MAX_SHIFT * MAX_SHIFT) D[c * NL + l] = Infinity
-      if (D[c * NL + l] < D[c * NL + best]) best = l
-    }
-    D[c * NL + CLEAR] = Infinity
-    optimum[c] = best
   }
   const cand = new Int32Array(6)
   let m = 0

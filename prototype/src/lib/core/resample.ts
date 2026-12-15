@@ -108,19 +108,23 @@ function kuwahara(lab: Float64Array, A: Float64Array, w: number, h: number, r: n
       }
     }
   }
-  const box = (k: number, x0: number, y0: number, x1: number, y1: number) => S[k][(y1 + 1) * W1 + x1 + 1] - S[k][y0 * W1 + x1 + 1] - S[k][(y1 + 1) * W1 + x0] + S[k][y0 * W1 + x0]
+  const box = (table: Float64Array, br: number, tr: number, bl: number, tl: number) => table[br] - table[tr] - table[bl] + table[tl]
   const out = Float64Array.from(lab)
   for (let y = 0; y < h; y++) {
+    const top = Math.max(0, y - r) * W1, bottom = Math.min(h, y + r + 1) * W1
+    const row = y * W1, next = row + W1
     for (let x = 0; x < w; x++) {
+      const xMin = Math.max(0, x - r), xMax = Math.min(w, x + r + 1)
       let best = Infinity, bL = 0, ba = 0, bb = 0, found = false
       for (let quad = 0; quad < 4; quad++) { // quadrants (-1, -1), (1, -1), (-1, 1), (1, 1)
         const left = !(quad & 1), up = quad < 2
-        const x0 = Math.max(0, left ? x - r : x), x1 = Math.min(w - 1, left ? x : x + r)
-        const y0 = Math.max(0, up ? y - r : y), y1 = Math.min(h - 1, up ? y : y + r)
-        const sw = box(0, x0, y0, x1, y1)
+        const x0 = left ? xMin : x, x1 = left ? x + 1 : xMax
+        const y0 = up ? top : row, y1 = up ? next : bottom
+        const br = y1 + x1, tr = y0 + x1, bl = y1 + x0, tl = y0 + x0
+        const sw = box(S[0], br, tr, bl, tl)
         if (sw <= 0) continue
-        const mL = box(1, x0, y0, x1, y1) / sw, ma = box(2, x0, y0, x1, y1) / sw, mb = box(3, x0, y0, x1, y1) / sw
-        const v = box(4, x0, y0, x1, y1) / sw - (mL * mL + ma * ma + mb * mb)
+        const mL = box(S[1], br, tr, bl, tl) / sw, ma = box(S[2], br, tr, bl, tl) / sw, mb = box(S[3], br, tr, bl, tl) / sw
+        const v = box(S[4], br, tr, bl, tl) / sw - (mL * mL + ma * ma + mb * mb)
         if (v < best) { best = v; bL = mL; ba = ma; bb = mb; found = true }
       }
       if (found) { const o = (y * w + x) * 3; out[o] = bL; out[o + 1] = ba; out[o + 2] = bb }
@@ -253,8 +257,8 @@ function restorePairedDots(raw: Float64Array, coverage: Float64Array, cells: Ret
  * thin-feature ridge cells take their darkest (dark ridge) or brightest (light ridge) pixel. Ridges
  * are found and picked on `raw` (pre-Kuwahara), because Kuwahara erases lines thinner than r + 1.
  */
-function select(flat: Float64Array, A: Float64Array, targetW: number, targetH: number, raw: Float64Array) {
-  const sw = targetW * 4, n = targetW * targetH, ridge = ridges(raw, A, targetW, targetH)
+function select(flat: Float64Array, A: Float64Array, targetW: number, targetH: number, raw: Float64Array, ridge: Int8Array) {
+  const sw = targetW * 4, n = targetW * targetH
   const out = new Float32Array(n * 3), alpha = new Uint8Array(n), dominance = new Float32Array(n)
   const ids = new Int32Array(16), Ls = new Float64Array(16), sorted = new Float64Array(16)
   for (let ty = 0; ty < targetH; ty++) {
@@ -332,8 +336,11 @@ export const resampleToTarget = (img: Image, targetW: number, targetH: number, c
  * SAT Kuwahara (r = 2), then the Step 5b selection (with thin-feature ridges).
  * When the source resolves the working grid on both axes, recover paired interior dots.
  */
-export function smoothCells({ lab, A }: ReturnType<typeof workingImage>, img: Image, targetW: number, targetH: number, cutout = false) {
-  const cells = select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab)
+export function smoothCells(
+  { lab, A }: ReturnType<typeof workingImage>, img: Image, targetW: number, targetH: number, cutout = false,
+  ridge = ridges(lab, A, targetW, targetH),
+) {
+  const cells = select(kuwahara(lab, A, targetW * 4, targetH * 4, 2), A, targetW, targetH, lab, ridge)
 
   // select guarantees at least eight covered samples in every visible cell.
   // On cutouts Clean keeps supported outlines dark and flattens
