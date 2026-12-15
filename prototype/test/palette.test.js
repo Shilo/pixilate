@@ -166,6 +166,17 @@ describe('buildPalette', () => {
     for (const colors of [64, 100]) expect(count(buildPalette(c, { colors }))).toBeLessThanOrEqual(64)
   })
 
+  it('D123: a smooth area keeps its color beside a speckled one of similar color', () => {
+    // a tan strip with soft shading beside gold speckle
+    const r = rng(5), n = 6400, strip = (i) => i % 80 < 20, spread = (v) => (r() * 2 - 1) * v
+    const c = { w: 80, h: 80, lab: new Float32Array(n * 3), alpha: new Uint8Array(n).fill(255), dominance: new Float32Array(n).fill(1) }
+    for (let i = 0; i < n; i++) c.lab.set(strip(i) ? [0.6 + spread(0.025), 0.036, 0.06] : [0.6 + spread(0.025), 0.03 + spread(0.012), 0.103 + spread(0.025)], i * 3)
+    const ix = buildPalette(c)
+    let error = 0
+    for (let i = 0; i < n; i++) if (strip(i)) error += Math.abs(ix.palette[ix.index[i] * 3 + 2] - 0.06) / (20 * 80)
+    expect(error).toBeLessThan(0.01) // 0.03 without the local cuts
+  })
+
   it('D116: no split on a small sprite, and never more colours than asked for', () => {
     expect(count(buildPalette(shades(16, 16, false)))).toBe(2)
     for (const colors of [2, 3]) expect(count(buildPalette(shades(48, 48, false), { colors }))).toBeLessThanOrEqual(colors)

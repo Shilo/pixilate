@@ -13,7 +13,7 @@ const TAU_MERGE = 0.045, TAU_PROTECT = 0.12, MAX_LLOYD = 20, K_MAX = 64
 // (MID_BAND .. 1 - MID_BAND) of the centroid axis (overlapping, not separable, clusters).
 const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10, MID_BAND = 1 / 3, MID_SHARE = 0.1
 // D116 area split (see splitAreas)
-const AREA_MAX = 96, AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_DARK = 0.25, AREA_KAPPA = 0.5, AREA_STEP = 0.6, AREA_SETTLE = 8
+const AREA_MAX = 96, AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_DARK = 0.25, AREA_KAPPA = 0.5, AREA_STEP = 0.5, AREA_NEAR = 2, AREA_SETTLE = 8
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
 const BINS = 32, S1 = BINS + 1, LO = [0, -0.25, -0.33], HI = [1, 0.28, 0.21]
 
@@ -303,6 +303,9 @@ function splitGate(cells: Cells, cellU: Int32Array, assign: Int32Array, U: Float
  *    noise. Structured texture can still pass.
  *  - The border must also show a step: across it the colour changes by AREA_STEP of the distance between the
  *    centres on average. A gradient has no such border, and cutting it would only add bands and speckle.
+ *  - Every cluster is also cut by local colour, the mean over its cells within AREA_NEAR (D123). Speckle cancels
+ *    out there, so a smooth tan belly shows beside glittering gold of nearly the same colour. The tests stay the
+ *    same and use the cells' own colours; the two centres then become palette entries.
  *  - The best cut goes first: squared centre distance x the square root of the Ward weight x kappa^2. The root
  *    lets a small, clearly different material win over one more step of a large texture.
  *  - After the last cut every colour settles on its nearest centre (at most AREA_SETTLE k-means rounds).
@@ -314,42 +317,59 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
   const nu = wt.length, U = Float64Array.from(plain, (v, i) => (i % 3 ? v * AREA_HUE : v < AREA_DARK ? v : toeL(v) - toeL(AREA_DARK) + AREA_DARK)), before = K
   /** Best cut of cluster q: { gain, side } with side 0 | 1 per unique colour (-1 outside q), or null. */
   const cut = (q: number) => {
-    const ids: number[] = [], at: number[] = [], m = [0, 0, 0]
-    let N = 0, best: { gain: number; side: Int8Array } | null = null
-    for (let i = 0; i < nu; i++) if (label[i] === q) { ids.push(i); N += wt[i]; for (let a = 0; a < 3; a++) m[a] += wt[i] * U[i * 3 + a] }
+    const ids: number[] = [], at: number[] = [], pos = new Int32Array(w * h).fill(-1)
+    for (let i = 0; i < nu; i++) if (label[i] === q) ids.push(i)
+    for (let p = 0; p < w * h; p++) if (cellU[p] >= 0 && label[cellU[p]] === q) { pos[p] = at.length; at.push(p) }
+    const N = at.length, own = new Float64Array(N * 3), local = new Float64Array(N * 3)
+    let best: { gain: number; side: Int8Array } | null = null
     if (N < 2 * AREA_MIN) return null
-    for (let p = 0; p < w * h; p++) if (cellU[p] >= 0 && label[cellU[p]] === q) at.push(p)
-    for (let axis = 0; axis < 3; axis++) {
-      const side = new Int8Array(nu).fill(-1), C = new Float64Array(6), n = [0, 0]
-      for (const i of ids) side[i] = U[i * 3 + axis] > m[axis] / N ? 1 : 0
-      const centres = () => {
-        C.fill(0); n[0] = n[1] = 0
-        for (const i of ids) { const s = side[i]; n[s] += wt[i]; for (let a = 0; a < 3; a++) C[s * 3 + a] += wt[i] * U[i * 3 + a] }
-        for (let a = 0; a < 6; a++) C[a] /= n[a < 3 ? 0 : 1]
-        return n[0] >= AREA_MIN && n[1] >= AREA_MIN
+    at.forEach((p, i) => { for (let a = 0; a < 3; a++) own[i * 3 + a] = U[cellU[p] * 3 + a] })
+    at.forEach((p, i) => {
+      const x = p % w, y = (p - x) / w
+      let n = 0
+      for (let j = Math.max(0, y - AREA_NEAR); j <= Math.min(h - 1, y + AREA_NEAR); j++) for (let k = Math.max(0, x - AREA_NEAR); k <= Math.min(w - 1, x + AREA_NEAR); k++) {
+        const v = pos[j * w + k]
+        if (v >= 0) { n++; for (let a = 0; a < 3; a++) local[i * 3 + a] += own[v * 3 + a] }
       }
-      if (!centres()) continue
-      for (const i of ids) side[i] = nearest(C, 2, U[i * 3], U[i * 3 + 1], U[i * 3 + 2])
-      if (!centres()) continue
+      for (let a = 0; a < 3; a++) local[i * 3 + a] /= n
+    })
+    const s = new Int8Array(N), C = new Float64Array(6), n = [0, 0]
+    const centres = (V: Float64Array) => {
+      C.fill(0); n[0] = n[1] = 0
+      for (let i = 0; i < N; i++) { n[s[i]]++; for (let a = 0; a < 3; a++) C[s[i] * 3 + a] += V[i * 3 + a] }
+      for (let a = 0; a < 6; a++) C[a] /= n[a < 3 ? 0 : 1]
+      return n[0] >= AREA_MIN && n[1] >= AREA_MIN
+    }
+    for (const V of [own, local]) for (let axis = 0; axis < 3; axis++) {
+      let mean = 0
+      for (let i = 0; i < N; i++) mean += V[i * 3 + axis] / N
+      for (let i = 0; i < N; i++) s[i] = V[i * 3 + axis] > mean ? 1 : 0
+      if (!centres(V)) continue
+      for (let i = 0; i < N; i++) s[i] = nearest(C, 2, V[i * 3], V[i * 3 + 1], V[i * 3 + 2])
+      if (!centres(own)) continue
       const dd = dist2(C, 0, C, 3)
       if (dd < AREA_TAU * AREA_TAU) continue
       let same = 0, pairs = 0, ones = 0, step = 0
-      const pair = (u: number, v: number) => {
-        if (v < 0 || side[v] < 0) return
-        pairs++; ones += side[u] + side[v]
-        if (side[u] === side[v]) { same++; return }
-        const sign = side[v] - side[u] // the colour step across the border, along the line between the centres
-        for (let a = 0; a < 3; a++) step += sign * (U[v * 3 + a] - U[u * 3 + a]) * (C[3 + a] - C[a])
+      const pair = (i: number, j: number) => {
+        if (j < 0) return
+        pairs++; ones += s[i] + s[j]
+        if (s[i] === s[j]) { same++; return }
+        const sign = s[j] - s[i] // the colour step across the border, along the line between the centres
+        for (let a = 0; a < 3; a++) step += sign * (own[j * 3 + a] - own[i * 3 + a]) * (C[3 + a] - C[a])
       }
-      for (const p of at) {
-        if (p % w + 1 < w) pair(cellU[p], cellU[p + 1])
-        if (p + w < w * h) pair(cellU[p], cellU[p + w])
+      for (let i = 0; i < N; i++) {
+        const p = at[i]
+        if (p % w + 1 < w) pair(i, pos[p + 1])
+        if (p + w < w * h) pair(i, pos[p + w])
       }
       const share = ones / (2 * pairs), chance = share * share + (1 - share) * (1 - share)
       const kappa = pairs && chance < 1 ? (same / pairs - chance) / (1 - chance) : 0
       if (kappa < AREA_KAPPA || step < AREA_STEP * dd * (pairs - same)) continue
       const gain = Math.sqrt((n[0] * n[1]) / N) * dd * kappa * kappa
-      if (!best || gain > best.gain) best = { gain, side }
+      if (best && gain <= best.gain) continue
+      const side = new Int8Array(nu).fill(-1), k = [0, 0] // colours go to the nearer centre, wherever they lie
+      for (const i of ids) k[side[i] = nearest(C, 2, U[i * 3], U[i * 3 + 1], U[i * 3 + 2])] += wt[i]
+      if (k[0] >= AREA_MIN && k[1] >= AREA_MIN) best = { gain, side }
     }
     return best
   }
