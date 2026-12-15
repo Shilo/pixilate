@@ -975,6 +975,13 @@ const soft = (a: number) => a >= 32 && a < 224
 // rights-cleared: correct tuning cells 0.01-0.11 (one at 0.11, the rest <= 0.05), a two-cell synthetic lattice with
 // one-cell details 0.19
 const DRIFT_OCTAVE = 0.15
+// DRIFT_DIVIDE (D101): the largest sub-cell count the anti-octave check tests (1/2 and 1/3). OBSERVED (bench seeds 0-1,
+// 161 drift lattices): at 1/4, soft-alpha UI sprites reach a joint excess of 0.21-0.36 from soft matte ramps
+const DRIFT_DIVIDE = 3
+// DRIFT_INNER (D101): the per-cell sub-cell excess (midRatio .cell, max over k <= DRIFT_DIVIDE) below which a drift
+// lattice is accepted. OBSERVED, local-only, not rights-cleared: accepted real lattices 0.01-0.16, a 3x UI card (V20) 0.24
+// (a 3x lattice: the coarse font carries the edge mass, hill and cloud stair-steps sit inside its cells)
+const DRIFT_INNER = 0.2
 const DRIFT_T = 24, DRIFT_CLAMP = 200, DRIFT_QMIN = 3, DRIFT_K = 6, DRIFT_LINES = 256, DRIFT_AGREE = 0.03
 
 /**
@@ -1172,14 +1179,18 @@ function bandCuts(fine: Float64Array[], len: number, otherLen: number, cuts: Num
 }
 
 /**
- * Anti-octave evidence (D98): edge mass at the midpoints of interior cells over the mass at their cuts,
- * on the fine band profiles at each band's own (warped) cuts; peaks within +-max(1, 0.1 p), noise-corrected by the
- * mean peak at the quarter points: max(0, M - Q) / (C - Q). Near 0 when the cells are real (flat inside),
- * comparable to 1 when the lattice is twice the cell.
+ * Sub-cell evidence (D98, D101) for k equal sub-cells of each interior cell, on the fine band profiles at each band's
+ * own (warped) cuts; peaks within +-max(1, 0.2 p / k). The floor is the mean peak at the sub-cells' centres (j + 1/2)/k.
+ * mass: edge mass at the sub-cuts j/k over the mass at the cuts, both above the floor: max(0, M - Q) / (C - Q); near 0
+ * when the cells are real (flat inside), comparable to 1 when the lattice is k cells (k = 2 is D98's midpoint excess).
+ * cell (D101): per active cell (its strongest cut or sub-cut peak at least a tenth of the profiles' maximum), the
+ * strongest sub-cut peak above the floor over that strongest peak, averaged: the share of cells that hold an edge as
+ * crisp as their own boundaries, whatever its contrast. mass is dominated by the highest-contrast edges, cell is not.
  */
-function midRatio(fine: Float64Array[], otherLen: number, cuts: Numbers, warp: WarpAxis | null, p: number) {
-  const r = Math.max(1, 0.1 * p), n = cuts.length - 1
-  let C = 0, M = 0, Q = 0
+function midRatio(fine: Float64Array[], otherLen: number, cuts: Numbers, warp: WarpAxis | null, p: number, k = 2) {
+  const r = Math.max(1, (0.2 * p) / k), n = cuts.length - 1
+  let C = 0, M = 0, Q = 0, S = 0, N = 0, gmax = 0
+  for (const F of fine) for (let i = 1; i < F.length - 1; i++) if (F[i] > gmax) gmax = F[i]
   const peak = (F: Float64Array, c: number) => {
     let m = 0
     for (let i = Math.max(1, Math.ceil(c - r)); i <= Math.min(F.length - 2, Math.floor(c + r)); i++) if (F[i] > m) m = F[i]
@@ -1187,12 +1198,17 @@ function midRatio(fine: Float64Array[], otherLen: number, cuts: Numbers, warp: W
   }
   for (let f = 0; f < FINE; f++) {
     const F = fine[f], t = ((f + 0.5) * otherLen) / FINE
-    for (let k = 1; k < n - 1; k++) {
-      const a = warp ? warpCut(warp, k, t) : cuts[k], b = warp ? warpCut(warp, k + 1, t) : cuts[k + 1]
-      C += peak(F, a); M += peak(F, (a + b) / 2); Q += (peak(F, 0.75 * a + 0.25 * b) + peak(F, 0.25 * a + 0.75 * b)) / 2
+    for (let c = 1; c < n - 1; c++) {
+      const a = warp ? warpCut(warp, c, t) : cuts[c], b = warp ? warpCut(warp, c + 1, t) : cuts[c + 1]
+      let m = 0, q = 0, top = 0
+      for (let j = 1; j < k; j++) { const u = j / k, v = peak(F, a * (1 - u) + b * u); m += v; if (v > top) top = v }
+      for (let j = 0; j < k; j++) { const u = (j + 0.5) / k; q += peak(F, a * (1 - u) + b * u) }
+      const ca = peak(F, a), e = Math.max(ca, peak(F, b), top)
+      C += ca; M += m / (k - 1); Q += q / k
+      if (e >= 0.1 * gmax && e > 0) { S += Math.max(0, top - q / k) / e; N++ }
     }
   }
-  return C > Q ? Math.max(0, M - Q) / (C - Q) : 0
+  return { mass: C > Q ? Math.max(0, M - Q) / (C - Q) : 0, cell: N ? S / N : 0 }
 }
 
 /** Cut k of a warped axis at other-axis coordinate t: linear between band centres, clamped at the ends. */
@@ -1230,21 +1246,37 @@ function driftGrid(img: Image, pr: EdgeProfile, axes: AxisSetup[], mask: Uint8Ar
       return driftAxis(A, p, regularCuts(A.len, p, phaseOf(A.e, A.len, p)))
     })
     const wx = bandCuts(pr.fx, W, H, X.cuts, X.period, Y.period), wy = bandCuts(pr.fy, H, W, Y.cuts, Y.period, X.period)
-    return { X, Y, wx, wy, mid: (midRatio(pr.fx, H, X.cuts, wx, X.period) + midRatio(pr.fy, W, Y.cuts, wy, Y.period)) / 2 }
+    return { X, Y, wx, wy }
   }
   let qx = per.x, qy = per.y, L = build(qx, qy)
-  // anti-octave: edge mass at the cells' midpoints above the quarter-point floor means the lattice is twice the cell
-  const mid0 = L.mid
-  if (L.mid >= DRIFT_OCTAVE) {
-    // with no room for the half cell the lattice contradicts itself
-    if (Math.min(qx, qy) / 2 < per.qmin) { ev.push(`drift: midpoint excess ${f2(L.mid)} >= ${DRIFT_OCTAVE} at cell ${f2(per.q)}, and the half cell is below ${f2(per.qmin)}: no lattice`); return null }
-    qx /= 2; qy /= 2; L = build(qx, qy)
+  // anti-octave (D98, D101): edge mass at the cuts of k equal sub-cells above the floor between them means the
+  // lattice is k cells. k = 2 and 3 are tested; the one with more excess divides the cell and the divided lattice is
+  // tested again (up to three rounds), so 4-, 6- and 9-fold lattices resolve step by step. Larger k is not tested:
+  // soft matte ramps put edge mass at a cell's quarter points (DRIFT_DIVIDE)
+  let kd = 1, excText = ''
+  for (let round = 0; round < 3; round++) {
+    const exc: number[] = []
+    let kb = 2
+    // k > 2 only with room for its sub-cell: below the minimum cell its peak windows overlap the cuts' blur
+    for (let k = 2; k <= DRIFT_DIVIDE && (k === 2 || Math.min(qx, qy) / k >= per.qmin); k++) {
+      exc.push((midRatio(pr.fx, H, L.X.cuts, L.wx, L.X.period, k).mass + midRatio(pr.fy, W, L.Y.cuts, L.wy, L.Y.period, k).mass) / 2)
+      if (exc[k - 2] > exc[kb - 2]) kb = k
+    }
+    excText += (round ? '; then ' : '') + exc.map((e, i) => `1/${i + 2} ${f2(e)}`).join(', ')
+    if (exc[kb - 2] < DRIFT_OCTAVE) break
+    // with no room for the sub-cell the lattice contradicts itself
+    if (Math.min(qx, qy) / kb < per.qmin) { ev.push(`drift: sub-cell excess ${excText} at cell ${f2(per.q)}: 1/${kb} >= ${DRIFT_OCTAVE}, and that cell is below ${f2(per.qmin)}: no lattice`); return null }
+    qx /= kb; qy /= kb; kd *= kb; L = build(qx, qy)
+    excText += `: 1/${kb} >= ${DRIFT_OCTAVE}, divided`
   }
   const { X, Y, wx, wy } = L
+  // inner edges (D101): crisp edges inside the cells of the final lattice, per cell whatever their contrast
+  let inner = 0
+  for (let k = 2; k <= DRIFT_DIVIDE && (k === 2 || Math.min(qx, qy) / k >= per.qmin); k++) inner = Math.max(inner, (midRatio(pr.fx, H, X.cuts, wx, X.period, k).cell + midRatio(pr.fy, W, Y.cuts, wy, Y.period, k).cell) / 2)
   const share = [acfContrast(ax, qx).share, acfContrast(ay, qy).share]
   const strength = [acfContrast(ax, qx).s / Math.max(1e-12, ax[0]), acfContrast(ay, qy).s / Math.max(1e-12, ay[0])]
-  ev.push(`drift: autocorrelation cell ${f2(per.q)} (joint score ${f2(per.score)}), -> x ${f2(per.x)} y ${f2(per.y)}, midpoint excess ${f2(mid0)}${qx !== per.x ? ` >= ${DRIFT_OCTAVE}: halved` : ''}, cuts at x ${f2(X.period)} y ${f2(Y.period)}, contrast share x ${f2(share[0])} y ${f2(share[1])}, strength x ${strength[0].toFixed(3)} y ${strength[1].toFixed(3)}, edge support x ${X.support == null ? '-' : f2(X.support)} y ${Y.support == null ? '-' : f2(Y.support)}, edges per line x ${f2(LX.events)} y ${f2(LY.events)}, ${X.count}x${Y.count} cells, bands x ${wx ? wx.at.length : 0} y ${wy ? wy.at.length : 0} (off the global cuts x ${wx ? wx.moved : 0} y ${wy ? wy.moved : 0})`)
-  return { X, Y, share, strength, events: [LX.events, LY.events], score: per.score, warp: wx && wy ? { x: wx, y: wy } : null }
+  ev.push(`drift: autocorrelation cell ${f2(per.q)} (joint score ${f2(per.score)}), -> x ${f2(per.x)} y ${f2(per.y)}, sub-cell excess ${excText}${kd > 1 ? ` (cell divided by ${kd})` : ''}, cuts at x ${f2(X.period)} y ${f2(Y.period)}, contrast share x ${f2(share[0])} y ${f2(share[1])}, strength x ${strength[0].toFixed(3)} y ${strength[1].toFixed(3)}, edge support x ${X.support == null ? '-' : f2(X.support)} y ${Y.support == null ? '-' : f2(Y.support)}, edges per line x ${f2(LX.events)} y ${f2(LY.events)}, ${X.count}x${Y.count} cells, bands x ${wx ? wx.at.length : 0} y ${wy ? wy.at.length : 0} (off the global cuts x ${wx ? wx.moved : 0} y ${wy ? wy.moved : 0})`)
+  return { X, Y, share, strength, inner, events: [LX.events, LY.events], score: per.score, warp: wx && wy ? { x: wx, y: wy } : null }
 }
 
 /**
@@ -1261,8 +1293,8 @@ const DRIFT_SHARE = 0.15, DRIFT_PURITY = 0.3, DRIFT_STEP = 0.5, DRIFT_EVENTS = 2
 function driftAccepted(pr: EdgeProfile, D: NonNullable<ReturnType<typeof driftGrid>>, ev: string[]) {
   const { ratio, step } = purity(pr, D.X.cuts, D.Y.cuts), share = Math.min(D.share[0], D.share[1])
   const events = Math.min(D.events[0], D.events[1]), perCell = Math.max(D.events[0] / D.X.count, D.events[1] / D.Y.count)
-  const ok = share >= DRIFT_SHARE && ratio < DRIFT_PURITY && step < DRIFT_STEP && Math.min(D.X.count, D.Y.count) >= 8 && events >= DRIFT_EVENTS && Math.min(D.strength[0], D.strength[1]) >= DRIFT_STRENGTH && perCell <= DRIFT_PER_CELL
-  ev.push(`drift: ${ok ? 'accepted' : 'rejected'} (min contrast share ${f2(share)} >= ${DRIFT_SHARE}, purity ${f2(ratio)} < ${DRIFT_PURITY}, step ${f2(step)} < ${DRIFT_STEP}, ${D.X.count}x${D.Y.count} >= 8 cells, ${f2(events)} >= ${DRIFT_EVENTS} edges per line, strength ${Math.min(D.strength[0], D.strength[1]).toFixed(3)} >= ${DRIFT_STRENGTH}, ${f2(perCell)} <= ${DRIFT_PER_CELL} edges per line per cell)`)
+  const ok = share >= DRIFT_SHARE && ratio < DRIFT_PURITY && step < DRIFT_STEP && Math.min(D.X.count, D.Y.count) >= 8 && events >= DRIFT_EVENTS && Math.min(D.strength[0], D.strength[1]) >= DRIFT_STRENGTH && perCell <= DRIFT_PER_CELL && D.inner < DRIFT_INNER
+  ev.push(`drift: ${ok ? 'accepted' : 'rejected'} (min contrast share ${f2(share)} >= ${DRIFT_SHARE}, purity ${f2(ratio)} < ${DRIFT_PURITY}, step ${f2(step)} < ${DRIFT_STEP}, ${D.X.count}x${D.Y.count} >= 8 cells, ${f2(events)} >= ${DRIFT_EVENTS} edges per line, strength ${Math.min(D.strength[0], D.strength[1]).toFixed(3)} >= ${DRIFT_STRENGTH}, inner edges ${f2(D.inner)} < ${DRIFT_INNER}, ${f2(perCell)} <= ${DRIFT_PER_CELL} edges per line per cell)`)
   return ok ? { confidence: Math.round(share * Math.max(0, 1 - ratio) * 1000) / 1000 } : null
 }
 

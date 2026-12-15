@@ -2,7 +2,7 @@
 // procedural + local-only sprites x presets x seeds (fixtures.js matrixCases), true no-grid scenes,
 // candidate sets (recommended vs best), area/nearest baselines, and the private local AI samples when
 // present. Writes results.json, per-case PNGs and index.html to the gitignored
-// <repo>/.local/pixel-downscaler-bench/. Usage: npm run bench [-- --seeds 3 --filter gpt]
+// <repo>/.local/pixel-downscaler-bench/. Usage: npm run bench [-- --seeds 3 --seed-base 1000 --filter gpt]
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import { resample, SYNTH_VERSION } from '../test/synth.js'
@@ -12,6 +12,7 @@ import { analyze, convert, convertCandidates } from '../src/lib/core/pipeline.ts
 import { canonicalHash } from '../src/lib/core/canonical.ts'
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt }
+const SEED_BASE = Number(arg('seed-base', 1000))
 const SEEDS = Number(arg('seeds', 3)), FILTER = arg('filter', '')
 const OUT = REPO_ROOT + '.local/pixel-downscaler-bench/'
 const git = (cmd) => { try { return execSync(`git ${cmd}`, { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() } catch { return null } }
@@ -66,7 +67,7 @@ const SCORE_DEF = 'emSnapRec (snapped exact match on recoverable cells); emSnap 
 // ---- synthetic matrix + no-grid scenes ----
 const sprites = [...proceduralSprites(1), ...showcaseSprites(), ...localSprites()]
 const cases = []
-for (let k = 0; k < SEEDS; k++) cases.push(...matrixCases(sprites, { seedBase: 1000 + 10000 * k, extra: true }).map((c) => ({ ...c, id: `${c.id}/s${k}` })))
+for (let k = 0; k < SEEDS; k++) cases.push(...matrixCases(sprites, { seedBase: SEED_BASE + 10000 * k, extra: true }).map((c) => ({ ...c, id: `${c.id}/s${k}` })))
 cases.push(...noGridCases(Array.from({ length: SEEDS }, (_, k) => k + 1)))
 const todo = cases.filter((c) => c.id.includes(FILTER))
 const recs = []
@@ -188,7 +189,7 @@ if (errs.length) console.log(`\n${errs.length} errors, first: ${errs[0].id}: ${(
 writeFileSync(OUT + 'results.json', JSON.stringify({
   date: new Date().toISOString(), commit: git('rev-parse HEAD'), dirty: Boolean(git('status --porcelain')), node: process.version, synthVersion: SYNTH_VERSION,
   hash: 'pixilate/canonical-rgba/v1 SHA-256', evidence: 'exploratory, development split, in-sample; local-only fixtures are not corpus-admitted',
-  seeds: SEEDS, filter: FILTER, headline, groups, strata, extraGroups, noGrid, real, cases: recs,
+  seeds: SEEDS, seedBase: SEED_BASE, filter: FILTER, headline, groups, strata, extraGroups, noGrid, real, cases: recs,
 }, null, 1))
 
 // ---- contact sheet ----

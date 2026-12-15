@@ -44,6 +44,7 @@ function catalog() {
   const groups = {
     L: corpusFiles(join(local, 'live')),
     M: corpusFiles(join(local, 'live2')),
+    V: existsSync(join(local, 'live3')) ? corpusFiles(join(local, 'live3')) : [],
     X: positions.map(index => codex[index - 1]),
     G: [...corpusFiles(join(published, 'samples')).filter(path => !path.endsWith('-thumb.png')), join(published, 'lake-day.webp')],
     S: showcaseSprites().map(({ img }) => img),

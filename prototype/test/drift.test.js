@@ -18,14 +18,14 @@ function prng(seed) {
   }
 }
 const PALETTE = [[24, 20, 37], [190, 38, 51], [235, 137, 49], [247, 226, 107], [68, 137, 26], [49, 162, 242], [178, 220, 239], [255, 255, 255]]
-function drifting(seed, { N = 40, M = 40, c = 11.3, slip = 0.45, margin = 0, blur = 'box', twoCell = false, dots = 0, rects = [] } = {}) {
+function drifting(seed, { N = 40, M = 40, c = 11.3, slip = 0.45, margin = 0, blur = 'box', twoCell = false, block = twoCell ? 2 : 1, dots = 0, rects = [] } = {}) {
   const r = prng(seed), logical = new Int32Array(N * M).fill(-1)
   for (let j = margin; j < M - margin; j++) for (let i = margin; i < N - margin; i++) logical[j * N + i] = 0
   for (const [x0, y0, x1, y1, col] of rects) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) logical[y * N + x] = col
   for (let k = 0; k < 60; k++) { // random palette rectangles of 1-6 cells
-    // twoCell: 2, 4 or 6 cells on even cells (art drawn in 2 x 2 blocks)
-    const w = twoCell ? 2 * (1 + Math.floor(r() * 3)) : 1 + Math.floor(r() * 6), h = twoCell ? 2 * (1 + Math.floor(r() * 3)) : 1 + Math.floor(r() * 6)
-    const x0 = twoCell ? 2 * Math.floor(r() * ((N - w) / 2)) : margin + Math.floor(r() * (N - 2 * margin - w)), y0 = twoCell ? 2 * Math.floor(r() * ((M - h) / 2)) : margin + Math.floor(r() * (M - 2 * margin - h)), col = 1 + Math.floor(r() * (PALETTE.length - 1))
+    // block b > 1 (twoCell: b = 2): b, 2b or 3b cells on multiples of b (art drawn in b x b blocks)
+    const b = block, w = b > 1 ? b * (1 + Math.floor(r() * 3)) : 1 + Math.floor(r() * 6), h = b > 1 ? b * (1 + Math.floor(r() * 3)) : 1 + Math.floor(r() * 6)
+    const x0 = b > 1 ? b * Math.floor(r() * ((N - w) / b)) : margin + Math.floor(r() * (N - 2 * margin - w)), y0 = b > 1 ? b * Math.floor(r() * ((M - h) / b)) : margin + Math.floor(r() * (M - 2 * margin - h)), col = 1 + Math.floor(r() * (PALETTE.length - 1))
     for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) logical[y * N + x] = col
   }
   for (let k = 0; k < dots; k++) logical[Math.floor(r() * M) * N + Math.floor(r() * N)] = 1 + Math.floor(r() * (PALETTE.length - 1)) // single-cell details
@@ -77,6 +77,8 @@ it('D98: recovers a sheared AI lattice the global spectral gates miss, with band
     const g = detectGrid(img)
     expect(g.class).toBe('grid')
     expect(g.evidence.some((e) => e.startsWith('drift: accepted'))).toBe(true)
+    // D101: real cells hold no crisp edges of their own (per-cell inner edges well under DRIFT_INNER = 0.2)
+    expect(Number(g.evidence.find((e) => e.startsWith('drift: accepted')).match(/inner edges ([\d.]+) </)[1])).toBeLessThan(0.1)
     expect(Math.abs(g.x.count - N)).toBeLessThanOrEqual(1)
     expect(Math.abs(g.y.count - M)).toBeLessThanOrEqual(1)
     expect(g.warp).toBeTruthy()
@@ -140,8 +142,15 @@ it('D98: art in 2 x 2 blocks keeps its 2-cell lattice; single-cell details halve
   expect([g0.x.count, g0.y.count]).toEqual([32, 20])
   const dotted = drifting(1, { N: 64, M: 40, blur: 'jitter', twoCell: true, dots: 80 })
   const g = detectGrid(dotted.img)
-  expect(g.evidence.some((e) => e.includes('halved'))).toBe(true)
+  expect(g.evidence.some((e) => e.includes('(cell divided by 2)'))).toBe(true)
   expect([g.x.count, g.y.count]).toEqual([64, 40])
+})
+
+it('D101: art in 3 x 3 blocks with single-cell details divides the 3-cell lattice by 3 (sub-cell excess at 1/3)', () => {
+  const g = detectGrid(drifting(1, { N: 63, M: 39, blur: 'jitter', block: 3, dots: 160 }).img)
+  expect(g.evidence.some((e) => e.includes('(cell divided by 3)'))).toBe(true)
+  expect([g.x.count, g.y.count]).toEqual([63, 39])
+  expect(g.evidence.some((e) => /drift: accepted .*inner edges 0(\.0\d)? < 0\.2/.test(e))).toBe(true)
 })
 
 it('D98: a weak spectral lattice drift only confirms keeps its class, cuts and Smooth recommendation', () => {
