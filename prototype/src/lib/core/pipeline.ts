@@ -19,7 +19,7 @@ import { buildPalette, nearest as nearestEntry } from './palette.ts'
 import { analyzeBackground, cleanup, peelBlends, removeBackground, surfaceAt, tidyPalette } from './cleanup.ts'
 import { areaCells, sampleHeavyOpaque, smoothCells, workingImage, reduceToTarget, upscaleInteger } from './resample.ts'
 import { detectGenerator } from './detect.ts'
-import { adaptiveToTarget } from './adaptive.ts'
+import { outlineCells } from './outline.ts'
 import { deconvolveCells, fitKernel } from './fitcells.ts'
 import { createImage, dist2, oklabToSrgb, srgbToOklab, toe, toeL } from './color.ts'
 import { PixilateError, canonicalize, roundHalfEven } from './canonical.ts'
@@ -63,7 +63,7 @@ function normalize(opts: Options, requireTarget = true): NormalizedOptions {
   } else o.trimBasis = 'pixels'
   for (const k of ['trim', 'cleanup', 'halo'] as const) if (typeof o[k] !== 'boolean') bad(`${k} must be a boolean or (trim) { basis }`)
   if (!['stretch', 'contain', 'cover'].includes(o.fit!)) bad(`fit must be 'stretch', 'contain' or 'cover' (got ${o.fit})`)
-  if (!['auto', 'grid', 'raster', 'adaptive'].includes(o.route!)) bad(`route must be 'auto', 'grid', 'raster' or 'adaptive' (got ${o.route})`)
+  if (!['auto', 'grid', 'raster', 'outline'].includes(o.route!)) bad(`route must be 'auto', 'grid', 'raster' or 'outline' (got ${o.route})`)
   const B = o.background
   if (B === 'auto') o.background = { mode: 'auto', connectivity: 4 }
   else if (B && typeof B === 'object') {
@@ -703,7 +703,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
       }
     }
   } else {
-    path = route === 'adaptive' ? 'adaptive' : 'illustration' // adaptive: the raster route with content-adaptive labeling (D113)
+    path = route === 'outline' ? 'outline' : 'illustration' // outline: the raster route with lines decided first (D115)
     warnings.push('approximate')
     let box = [0, 0, W, H] // pixel box
     if (o.trim) {
@@ -732,14 +732,14 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
     // D109: Clean only. D110: cutouts only; opaque pictures take the source-colour path (heavyOpaque).
     const cutout = o.cleanup && !hasGrid && !B && !o.trim && large &&
       memo('cutout', () => !limitedPalette(src) && rasterKind(src) === 'cutout')
-    // Smooth and Adaptive share one working image and one selection; past 256 x 256 it is too large to keep.
+    // Smooth and Outline share one working image and one selection; past 256 x 256 it is too large to keep.
     const area = () => workingImage(src, fw, fh)
     const working = () => fw * fh <= 65536 ? memo(`working ${box} ${fw}x${fh}`, area) : area()
     const smooth = () => memo(`raster ${box} ${fw}x${fh} ${cutout}`, () => dropBg(smoothCells(working(), src, fw, fh, cutout), boxUV(box, fw, fh)))
     const cells = heavy ? sampleHeavyOpaque(src, fw, fh)
-      : noteBg(route === 'adaptive' ? memo(`adaptive ${box} ${fw}x${fh}`, () => adaptiveToTarget(src, working(), smooth(), fw, fh, { colors: o.colors, palette: o.palette })) : smooth())
+      : noteBg(route === 'outline' ? memo(`outline ${box} ${fw}x${fh}`, () => outlineCells(src, working(), smooth(), fw, fh)) : smooth())
     const fallback = (cells as Cells & { fallback?: string }).fallback
-    if (fallback) warnings.push(`adaptive labeling skipped (${fallback}): used the Smooth selection`)
+    if (fallback) warnings.push(`outline drawing skipped (${fallback}): used the Smooth selection`)
     lap('sample')
     out = clean(cells, heavy ? 'heavy' : cutout ? 'cutout' : undefined)
   }
@@ -985,7 +985,7 @@ function renderStyle(A: Analysis, o: NormalizedOptions): ReturnType<typeof run> 
   let enlargedGrid: Grid | undefined
   const render = () => keepSubject(A, o, run(A, o, undefined, g => { enlargedGrid = g }))
   const { grid } = A
-  if (o.route === 'raster' || o.manualPeriod || grid.class === 'exact' || grid.class === 'none' || grid.warp) return render()
+  if (o.route === 'raster' || o.route === 'outline' || o.manualPeriod || grid.class === 'exact' || grid.class === 'none' || grid.warp) return render()
   const targetW = o.targetW!, targetH = o.targetH!
   if (gcd(targetW, targetH) < 2 || (!o.trim && targetW === A.img.width && targetH === A.img.height)) return render()
   let rendered: ReturnType<typeof run> | undefined, ownGrid = grid, nativeW: number, nativeH: number
@@ -1042,7 +1042,7 @@ function renderStyle(A: Analysis, o: NormalizedOptions): ReturnType<typeof run> 
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center; on the grid route contain fits a resampled lattice to the picture's shape and
- *       re-solves a lattice within its lock window at the target, D100), route = 'auto' | 'grid' | 'raster',
+ *       re-solves a lattice within its lock window at the target, D100), route = 'auto' | 'grid' | 'raster' | 'outline',
  *       cleanup = false (true = the Clean profile `ai-sprite-crisp/15`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
@@ -1330,16 +1330,16 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
     }
     // With no detected grid, Faithful uses the engine's uncleaned raster fallback.
     if (cls === 'none' && smooth) styles.push({ ...smooth, id: 'grid' })
-    // Adaptive (editor only, D113): content-adaptive labeling on the raster route. It never votes on the recommendation.
+    // Outline (editor only, D115): lines first, then fills, on the raster route. It never votes on the recommendation.
     try {
-      const r = run(A, { ...o, route: 'adaptive', cleanup: false })
+      const r = run(A, { ...o, route: 'outline', cleanup: false })
       const dup = styles.find(c => sameImage(c.image, r.image))
-      const style: Candidate = { id: 'adaptive', ...r }
+      const style: Candidate = { id: 'outline', ...r }
       if (dup) style.image = dup.image as typeof style.image
       styles.push(style)
     } catch (e) {
       if (!(e instanceof PixilateError)) throw e
-      failed.push({ id: 'adaptive', code: e.code, message: e.message })
+      failed.push({ id: 'outline', code: e.code, message: e.message })
     }
     // Editor only, plain reductions. A single ink on transparency can still be a complete silhouette.
     if (resize && o.targetW! < img.width && o.targetH! < img.height && (rule.id === 'grid' || rule.id === 'clean')) {
