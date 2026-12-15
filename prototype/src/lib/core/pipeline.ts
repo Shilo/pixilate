@@ -1013,8 +1013,11 @@ function rasterKind({ data }: Image) {
 function heavyOpaque(img: Image, grid: Grid, o: NormalizedOptions) {
   const { fw, fh, crop } = fitBox(img.width, img.height, o.targetW!, o.targetH!, o.fit)
   const w = crop ? crop[2] - crop[0] : img.width, h = crop ? crop[3] - crop[1] : img.height
+  // Near its own size, or at half of it, a clear lattice still maps cells to pixels: keep that route (D106).
+  const rows = [rowOf(grid.x.count, fw), rowOf(grid.y.count, fh)]
+  const aligned = rows.every(r => r.kind === 'lock') || (grid.class === 'grid' && rows.every(r => r.kind === 'reduce' && r.k === 2))
   return w > 16 * fw && h > 16 * fh &&
-    (grid.class === 'none' || (grid.x.count > fw && grid.y.count > fh && (rowOf(grid.x.count, fw).kind !== 'lock' || rowOf(grid.y.count, fh).kind !== 'lock'))) &&
+    (grid.class === 'none' || (grid.x.count > fw && grid.y.count > fh && !aligned)) &&
     !limitedPalette(img) && rasterKind(img) === 'opaque'
 }
 

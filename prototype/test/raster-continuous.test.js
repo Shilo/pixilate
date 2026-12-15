@@ -183,6 +183,7 @@ it('D106: samples the picture for heavy Clean reductions of a clear grid, but no
   const clean = (image, size, more) => convert(image, { targetW: size, targetH: size, cleanup: true, ...more }).report
   const small = blocks(64, 8.37), large = blocks(24, 17.6)
   expect([clean(small, 30).grid.class, clean(small, 30).route]).toEqual(['grid', 'raster'])
+  expect(clean(small, 32).path).toBe('grid-reduce-k') // half the count: every pixel covers 2 x 2 whole cells
   expect(clean(small, 30, { route: 'grid' }).route).toBe('grid')
   expect(clean(small, 30, { cleanup: false }).route).toBe('grid')
   expect([clean(large, 23).path, clean(large, 24).path]).toEqual(['grid-locked', 'grid-locked'])
