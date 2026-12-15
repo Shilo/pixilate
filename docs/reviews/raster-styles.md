@@ -21,7 +21,7 @@ Means below cover changed images only. Compare the fitted picture without paddin
 | M | Nearest | 1599.9 | 394.3 | .1133 | .579 | .512 |
 | M | Smooth | 33.1 | 196.4 | .0946 | .761 | .647 |
 
-**OBSERVED, local-only, not rights-cleared.** D105 had lower error and higher edge F1 than Nearest on all 22 changed images. It produced more noise orphans than ec16761 Clean on all 22. Very small lettering and dense repeating textures still break up. **UNKNOWN** which output independent raters will prefer.
+**OBSERVED, local-only, not rights-cleared.** D105 had lower error and higher edge F1 than Nearest on all 22 changed images. It produced more noise orphans than ec16761 Clean on all 22. Very small lettering and dense repeating textures still break up. Independent raters later preferred it, see the blind picks below.
 
 **OBSERVED, procedural.** Extra coverage for this scale uses all four `noGrid` generators, ten consecutive seeds per base, Stretch with each dimension floored after division by 18. Mean area error for ec16761 Clean → D105 was .0645 → .0319 at base 1000 and .0681 → .0333 at base 3000. Edge F1 rose from .278 to .411 and .242 to .390 respectively, excluding images without detected or reference edges. These are diagnostic reductions without pixel-art ground truth.
 
@@ -35,6 +35,23 @@ Means below cover changed images only. Compare the fitted picture without paddin
 | 22 changed | Fable | 9 | 7 | 3 | 3 |
 
 On the 22 unchanged cases (transparent sources, where both Cleans are identical), Clean was picked 8 and 10 times. In the previous round on main, Clean was picked 4 and 4 times over all 44, and Nearest about half the time.
+
+## Heavy reductions of clear grids, December 14, 2026 (D106)
+
+D105 left pictures with a clear grid on the old route, which samples the cells and then reduces them again. D106 uses the D105 sampler there too.
+
+**OBSERVED, local-only, not rights-cleared.** GPT 6.2 Sol and Claude Fable 5.2 compared Clean before and after, blind and independently, on every opaque L, M and V picture with a clear grid whose output changed. Cells are after / tie / before.
+
+| Long side | Cases | Sol | Fable |
+| --- | ---: | --- | --- |
+| 64 px | 16 | 11 / 0 / 5 | 14 / 0 / 2 |
+| 48 px | 22 | 18 / 1 / 3 | 17 / 0 / 5 |
+| 32 px, not half the grid | 19 | 18 / 0 / 1 | 15 / 1 / 3 |
+| 32 px, exactly half the grid | 6 | 2 / 0 / 4 | 2 / 0 / 4 |
+
+Both raters preferred the old route on the same four of the six exact 2:1 reductions, where every output pixel covers 2 × 2 whole cells, so D106 keeps it there. Both also slightly prefer the old route on two dense textures at 64 px (grass, cobblestones) and on the grass at 48 px. Twelve of the 63 cases are V pictures. The 2 × 2 exception was added after these ratings, so it has not been tested on unseen pictures.
+
+When asked to pick one of Faithful, Clean, Smooth and Nearest for the 16 clear-grid pictures at 64 px, the raters did not agree on a style (first choices Sol 5 / 6 / 1 / 4, Fable 4 / 2 / 5 / 5), so the recommendation there is unchanged.
 
 ## Cutout accents, December 14, 2026
 
