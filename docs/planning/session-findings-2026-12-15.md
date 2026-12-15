@@ -72,8 +72,9 @@ The Smooth row covers only 17 changed cases at one size. A wider check of 63 pai
 4. **Drift near the border.** Two of 4,479 fresh synthetic cases got a worse recommendation because one border line was misplaced.
 5. **Uneven AI blocks at other sizes.** A drifting grid is used at its own size and at whole multiples of it. At any other size, half included, the picture is redrawn without it, and the app says so. Resampling the recovered art instead was tried at 48, 64, 96 and 128 px. It cut noise but moved colors and outlines further from the source and kept small details unevenly, so it did not ship (D112).
 6. **Guessed grids at whole multiples.** At 2× a guessed grid, Faithful is now exact but Smooth is still recommended, while at 1× Faithful is. Changing that needs a blind comparison first.
-7. **Real photographs.** Never compared: no photo with clear rights was available.
-8. **Not rated by eye yet:** Smooth and Nearest at the detected size (D103), and Clean at exactly half of a clear grid (D106 exception) on unseen images.
+7. **Smeared pictures.** When blur has removed all block edges, the reference finds the size more often ([final check](../reviews/reference-head-to-head.md#final-check-on-fresh-seeds-engine-0181)).
+8. **Real photographs.** Never compared: no photo with clear rights was available.
+9. **Not rated by eye yet:** Smooth and Nearest at the detected size (D103), and Clean at exactly half of a clear grid (D106 exception) on unseen images.
 
 Details and the full backlog are in the [testing to-do](testing-todo.md).
 

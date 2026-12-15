@@ -231,3 +231,16 @@ For seeds 1–3 and 101–103, the strip pass recovered 43 and 53 exact sizes, r
 **OBSERVED, local-only, not rights-cleared.** All 24 `live`, 40 `live2`, and 32 validation `live3` images kept their integration-revision grid classes and suggestions. The earlier 48/61 rater-agreed result and the reference’s 32/61 still apply. On one 1254 × 1254 weak-grid image, median elapsed analysis was 1,394 ms before and 1,306 ms after. The measurement used nine alternating runs per version following three warm-up pairs on the same decoded image.
 
 **VERIFIED.** Against the integration revision, all 101 committed and 86 local showcase fixture outputs were byte-identical at their requested sizes, with zero D40 losses. The committed ratchet passed. The local showcase ratchet reported the same existing `bicubic-x8.f1T1` shortfall on both revisions (0.57633 against a 0.5965 limit). The baseline files were left intact.
+
+## Final check on fresh seeds (engine 0.18.1)
+
+**OBSERVED, procedural**, seeds 8101–8103, used for the first time, 252 pixel-art cases and 12 continuous pictures, through [reference-bench.mjs](../../prototype/scripts/reference-bench.mjs):
+
+| | Pixilate | Reference |
+| --- | ---: | ---: |
+| Exact automatic size | 208 | 215 |
+| Size within one cell | 212 | 228 |
+| Mean color error at the known size | 0.0080 | 0.0119 |
+| Grids claimed on continuous pictures | 2 of 12 | 12 of 12 |
+
+The tools are about even on size. Most of the difference is one category, pictures smeared until the blocks have no edges left (5 against 12 of 18). There Pixilate reports no grid on 12 of 18 and offers a starting size, while the reference always names one. Pixilate leads on noise, warping and combined damage, and its colors are closer at the known size. Recovering sizes from smeared pictures is open.
