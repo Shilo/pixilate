@@ -460,7 +460,7 @@ test('direct styles bypass a manual grid without clearing it or changing the rec
   await openDetails(page)
   const [recipe] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save recipe (.json)' }).click()])
   expect(JSON.parse(await readFile(await recipe.path(), 'utf8'))).toMatchObject({
-    grid: null, options: { manualPeriod: null, colors: 'auto' }, style: { chosen: 'nearest' },
+    grid: { cols: 16, rows: 16 }, options: { manualPeriod: [4, 4], colors: 'auto' }, style: { chosen: 'nearest' },
   })
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByRole('button', { name: 'Use recommended' }).click()

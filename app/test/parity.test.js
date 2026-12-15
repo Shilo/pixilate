@@ -149,7 +149,7 @@ test.each(['contain', 'cover', 'stretch'])('Original follows the size with %s an
     expect(original.hash).toBe(await canonicalHash(engine.image))
     expect(original.report.path).toBe('resize')
     expect(original.report.output.colors).toBeLessThanOrEqual(8)
-    expect(original.report.recipe.options).toMatchObject({ targetW: w, targetH: h, fit, trim: false, colors: 8 })
+    expect(original.report.recipe.options).toMatchObject({ targetW: w, targetH: h, fit, trim: { tau: 0, comparison: '>' }, colors: 8 })
     // Without a limit it is the plain resize: partial alpha kept and no colour count.
     const plain = (await ask(handle, { type: 'convert', jobId: 3, opts: toEngineOpts({ w, h, fit }, DEFAULT_TOOLS, true) })).candidates.find(c => c.id === 'original')
     expect(plain.hash).toBe(await canonicalHash(originalStyle({ width, height, data }, { targetW: w, targetH: h, fit }).image))
@@ -243,9 +243,11 @@ test('the source keeps its full dimensions and direct styles follow the colour l
   const opts = { targetW: 300, targetH: 6, manualPeriod: [4, 4], colors: 4, trim: true, background: 'auto' }
   const r = await ask(handle, { type: 'convert', jobId: 2, opts })
   const limited = r.candidates.find(c => c.id === 'nearest'), original = r.candidates.find(c => c.id === 'original')
-  expect(limited.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 4, background: { mode: 'auto' }, trim: false })
+  // The recipe names every option, also one without an effect here, so a replay cannot differ.
+  const asked = { targetW: 300, targetH: 6, manualPeriod: [4, 4], background: { mode: 'auto' }, trim: { tau: 0, comparison: '>' } }
+  expect(limited.report.recipe.options).toMatchObject({ ...asked, colors: 4 })
   // Original is the source resized to the size (D78), then limited; the grid stays off. The background is asked for (D114) but refused here.
-  expect(original.report.recipe.options).toMatchObject({ targetW: 300, targetH: 6, colors: 4, manualPeriod: null, background: { mode: 'auto' }, trim: false })
+  expect(original.report.recipe.options).toMatchObject({ ...asked, colors: 4 })
   for (const c of [limited, original]) expect(c.report.background.applied).toBe(false)
   expect([original.width, original.height]).toEqual([300, 6])
   expect(original.hash).toBe(await canonicalHash(originalStyle({ width, height, data }, { targetW: 300, targetH: 6, colors: 4 }).image))
@@ -254,8 +256,7 @@ test('the source keeps its full dimensions and direct styles follow the colour l
   // Without a limit the direct styles are the plain resize and the nearest sampling of the source.
   const r2 = await ask(handle, { type: 'convert', jobId: 3, opts: { ...opts, colors: 'auto' } })
   const direct = r2.candidates.find(c => c.id === 'nearest'), plain = r2.candidates.find(c => c.id === 'original')
-  expect(direct.report.recipe.options).toMatchObject({ manualPeriod: null, colors: 'auto', background: { mode: 'auto' }, trim: false })
-  expect(plain.report.recipe.options).toMatchObject({ targetW: 300, targetH: 6, colors: 'auto', manualPeriod: null, background: { mode: 'auto' }, trim: false })
+  for (const c of [direct, plain]) expect(c.report.recipe.options).toMatchObject({ ...asked, colors: 'auto' })
   expect(plain.hash).toBe(await canonicalHash(originalStyle({ width, height, data }, { targetW: 300, targetH: 6 }).image))
   // The cached source-size Original is untouched by any conversion.
   expect(Buffer.from(info.original.rgba).equals(Buffer.from(data))).toBe(true)

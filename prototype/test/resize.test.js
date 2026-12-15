@@ -154,6 +154,21 @@ describe('Original style', () => {
     expect(tooled.image.data).toEqual(original.image.data)
   })
 
+  test('the recipes of Nearest and Bilinear give the same pixels again, also after a user-set grid, Trim or background removal', () => {
+    const square = make(240, 240, (x, y) => [x, y, (x + y) >> 1, 255])
+    const framed = make(120, 120, (x, y) => x >= 31 && x < 97 && y >= 22 && y < 101 ? [(x * 5) % 200, (y * 3) % 200, 90, 255] : [255, 255, 255, 255])
+    const clear = make(120, 120, (x, y) => x >= 31 && x < 97 && y >= 22 && y < 101 ? [(x * 5) % 200, (y * 3) % 200, 90, 255] : [0, 0, 0, 0])
+    const grid = { targetW: 24, targetH: 22, manualPeriod: [240 / 24, 240 / 22] }
+    let differed = 0
+    for (const [img, opts] of [[square, grid], [framed, { targetW: 30, targetH: 30, background: 'auto', manualPeriod: [4, 4] }], [clear, { targetW: 20, targetH: 30, trim: true, manualPeriod: [5, 5] }], [clear, { targetW: 20, targetH: 30, trim: { basis: 'cells' } }]])
+      for (const c of editorCandidates(img, opts).candidates) if (c.id === 'nearest' || c.id === 'original') {
+        const again = (options) => editorCandidates(img, options).candidates.find((k) => k.id === c.id).image.data
+        expect(again(c.report.recipe.options), c.id).toEqual(c.image.data)
+        if (Buffer.compare(Buffer.from(again({ ...c.report.recipe.options, manualPeriod: null, trim: false })), Buffer.from(c.image.data))) differed++
+      }
+    expect(differed).toBe(6) // what a recipe without the grid and Trim would have given
+  })
+
   test('all editor styles report the pixel trim box when no lattice is detected', () => {
     const subject = noise(5, 4, 11)
     const img = make(9, 8, (x, y) => x >= 1 && x < 6 && y >= 2 && y < 6 ? px(subject, x - 1, y - 2) : [0, 0, 0, 0])

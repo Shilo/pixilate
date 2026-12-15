@@ -1320,10 +1320,11 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
     const addDirect = (id: string, direct: ReturnType<typeof directResult>) => {
       const dup = candidates.find(c => sameImage(c.image, direct.image))
       const report = trim ? { ...direct.report, trim, input: inputReport(img.width, img.height, o) } : direct.report
-      if (o.background && faithful) {
-        report.background = { ...faithful.report.background, ...cutout?.found, halo: { enabled: false, changed: 0 } }
-        report.recipe = { ...report.recipe, options: { ...report.recipe.options, background: o.background } }
-      }
+      if (o.background && faithful) report.background = { ...faithful.report.background, ...cutout?.found, halo: { enabled: false, changed: 0 } }
+      // The grid decides how the picture fills the frame, where Trim cuts it and whether the background goes, so the
+      // recipe keeps all three: without them a replay can give other pixels.
+      const { trim: cut, background, manualPeriod } = recipeOf(o).options
+      report.recipe = { ...report.recipe, options: { ...report.recipe.options, trim: cut, background, manualPeriod } }
       styles.push({ id, ...direct, report, image: dup?.image ?? direct.image })
     }
     if (!alias.nearest) {
