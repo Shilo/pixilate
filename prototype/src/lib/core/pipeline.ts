@@ -29,8 +29,8 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.16.0', constants: 78 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/15' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.17.0', constants: 79 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/16' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -1048,7 +1048,7 @@ function renderStyle(A: Analysis, o: NormalizedOptions): ReturnType<typeof run> 
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center; on the grid route contain fits a resampled lattice to the picture's shape and
  *       re-solves a lattice within its lock window at the target, D100), route = 'auto' | 'grid' | 'raster',
- *       cleanup = false (true = the Clean profile `ai-sprite-crisp/15`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       cleanup = false (true = the Clean profile `ai-sprite-crisp/16`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).

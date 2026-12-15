@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.16.0 · Clean profile `ai-sprite-crisp/15` · December 15, 2026
+Engine 0.17.0 · Clean profile `ai-sprite-crisp/16` · December 15, 2026
 
 To add or change a style, continue with [Building a new style](new-styles.md).
 
