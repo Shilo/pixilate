@@ -9,7 +9,7 @@ Results on real AI images are **OBSERVED, local-only, not rights-cleared**. The 
 ## Current state
 
 - **Engine** 0.16.0, constants 78, Clean profile `ai-sprite-crisp/15`.
-- **Styles.** Clean, Faithful and Smooth, then Outline (D119, which replaced Adaptive) and the two ordinary resizes, Nearest and Bilinear (called Original before). All six follow Remove background (D114). The [algorithm reference](../algorithm-reference.md) explains how each one works.
+- **Styles.** Clean, Faithful and Smooth, then Adaptive (D113) and the two ordinary resizes, Nearest and Bilinear (called Original before). All six follow Remove background (D114). The [algorithm reference](../algorithm-reference.md) explains how each one works.
 - **Size and grid.** Every picture opens at a size: the detected grid, even a faint one (with a warning), or a starting size when there is none. One line under the size says how it relates to the grid, and **Match grid** returns to it. Size and Pixel grid are two matching headers that open the presets and the grid editor. The editor shows Split: the original under its grid lines beside the live result. ([`OWN-012`](product-requirements.md#own-012--one-wording-for-size-and-grid-and-a-crop-that-only-cuts-2026-12-15))
 - **Crop empty space** cuts the finished picture, so it never enlarges or changes the drawing. The cut is made in the app (`app/src/lib/crop.ts`), not by the engine's Trim, which reads the cropped part again. Each style is cut on its own, and its size is read from its result.
 - **Views.** Before, After, Split and Loop, which alternates the two, plus an optional magnifier and single-key shortcuts ([`OWN-013`](product-requirements.md#own-013--matching-panels-loop-single-keys-and-a-magnifier-2026-12-15)).
@@ -43,7 +43,7 @@ The Smooth row covers only 17 changed cases at one size. A wider check of 63 pai
 
 ## Tried and rejected
 
-- **Adaptive, a sixth style.** It changed 1.4–4.1 % of Smooth's pixels on real AI images and looked the same. Stronger variants lost small features. Rejected here, then shipped as an option by owner decision in 0.16.0 and replaced by Outline (D93–D95, D113, D119, [review](../reviews/adaptive-style.md)).
+- **Adaptive, a sixth style.** It changed 1.4–4.1 % of Smooth's pixels on real AI images and looked the same. Stronger variants lost small features. Rejected here, then shipped as an option by owner decision in 0.16.0 (D93–D95, D113, [review](../reviews/adaptive-style.md)).
 - **A second Clean rework for large cutouts** (D99, not in the log). It failed the blind line-up ([round 3](../reviews/style-lineup.md)).
 - **Choosing the border sliver by edge strength.** It broke the heavy-drift quality gate ([review](../reviews/recommend-round3.md#tried-and-not-shipped)).
 - **Recommending Nearest for reductions.** It looked better mainly because other styles left empty strips, which D100 fixed.

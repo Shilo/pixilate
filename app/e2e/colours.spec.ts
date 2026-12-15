@@ -4,7 +4,7 @@ import { decodeImage, encodePng } from '../../prototype/src/lib/decode.ts'
 import { originalStyle } from '../../prototype/src/lib/core/pipeline.ts'
 
 // The colour limit applies to every style, the shown count is the exported one, and the thumbnails follow it.
-const STYLES = ['original', 'nearest', 'grid', 'clean', 'smooth', 'outline']
+const STYLES = ['original', 'nearest', 'grid', 'clean', 'smooth']
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
 const limit = (page: Page, n: string) => page.getByRole('group', { name: 'Colors' }).getByRole('button', { name: n, exact: true })
 

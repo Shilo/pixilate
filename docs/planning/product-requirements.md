@@ -1090,7 +1090,7 @@ These entries are the documented product decisions that §21 requires before a d
 
 - **Decision:** Size and Pixel grid have the same form: a header whose whole line opens and closes, then Width and Height rows with − and +. Presets close only with the header. This replaces the Adjust action of `OWN-012`.
 - **Decision:** the term stays **Pixel grid**, counted in squares. "Virtual pixels" would add a second meaning of pixel, and px stays with Size because a square is not a pixel of the original.
-- **Decision:** the styles are equal tiles in two rows of three, without a divider or bars beside the pictures: Clean, Faithful, Smooth; Adaptive, Nearest, Bilinear. Adaptive ships although it stays close to Smooth (D113). Outline has since taken its place (D115).
+- **Decision:** the styles are equal tiles in two rows of three, without a divider or bars beside the pictures: Clean, Faithful, Smooth; Adaptive, Nearest, Bilinear. Adaptive ships although it stays close to Smooth (D113).
 - **Decision:** Remove background works for every style, Nearest and Bilinear included (D114).
 - **Decision:** Crop empty space cuts each style where its own drawing ends, so sizes can differ by a pixel. Only the whole-picture size is stored; the cropped size is read from the shown style.
 - **Decision:** a tool never moves the panel by explaining itself. A refused removal shows an icon beside its switch, and Crop empty space is only dimmed until it can be used.

@@ -97,7 +97,7 @@ function areaResample(src: Float32Array, W: number, H: number, sw: number, sh: n
 }
 
 /** Summed-area Kuwahara (radius r), alpha-weighted; returns new OKLab. */
-export function kuwahara(lab: Float64Array, A: Float64Array, w: number, h: number, r: number) {
+function kuwahara(lab: Float64Array, A: Float64Array, w: number, h: number, r: number) {
   const W1 = w + 1, S = [0, 1, 2, 3, 4].map(() => new Float64Array(W1 * (h + 1)))
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -137,7 +137,7 @@ const CW = [1, 2, 2, 1] // center weights inside a 4x4 block
 const RIDGE_R = 3, RIDGE_T = 0.06 // top-hat radius at S (~0.75 target cell) and per-cell L threshold
 
 /** Separable square min (isMax false) or max filter of radius r, edges clipped. */
-export function morph(src: Float64Array, w: number, h: number, r: number, isMax: boolean) {
+function morph(src: Float64Array, w: number, h: number, r: number, isMax: boolean) {
   const tmp = new Float64Array(w * h), out = new Float64Array(w * h)
   // direct Math.max / Math.min calls (inlined), not through a function variable: ~3x faster
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -324,7 +324,7 @@ export function areaCells(img: Image, sw: number, sh: number) {
   return { w: sw, h: sh, lab: Float32Array.from(lab), alpha: Uint8Array.from(A, (a) => (a >= 0.5 ? 255 : 0)), dominance: new Float32Array(sw * sh).fill(1) }
 }
 
-/** The linear-light area downsample to 4 x target that Smooth and Outline choose their colours from. */
+/** The linear-light area downsample to 4 x target that Smooth and Adaptive choose their colours from. */
 export const workingImage = (img: Image, targetW: number, targetH: number) =>
   areaResample(linearPremul(img), img.width, img.height, targetW * 4, targetH * 4)
 

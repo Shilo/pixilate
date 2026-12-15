@@ -11,7 +11,7 @@ To add or change a style, continue with [Building a new style](new-styles.md).
 | 1 | [Clean](#4-clean) | You have messy AI pixel art or a detailed picture. | Compare eyes, lettering, texture and intentional gaps with Faithful. |
 | 2 | [Faithful](#3-faithful) | You see a regular pixel grid, even through blur. | Inspect the detected size and one-pixel details. |
 | 3 | [Smooth](#5-smooth) | You have a small cutout without a grid, or flat poster-like art. | Check whether small shapes survived the reduction. |
-| 4 | [Outline](#6-outline) | You have a cartoon, a comic or line art. | Look for fine patterns that became simpler than in Smooth. |
+| 4 | [Adaptive](#6-adaptive) | Smooth looks speckled on a textured picture. | Compare with Smooth. On simple pictures they are nearly the same. |
 | 5 | [Nearest](#2-nearest) | You want an exact block reduction, or a plain resize to compare with. | Look for skipped lines, uneven pixel widths and thousands of colors. |
 | 6 | [Bilinear](#1-bilinear) | You want to compare with what an ordinary resize gives. | Soft edges and partial transparency remain. It is not pixel art. |
 
@@ -24,11 +24,11 @@ To add or change a style, continue with [Building a new style](new-styles.md).
 | Faithful | One color per cell of the detected grid, read from the inside of the cell. Without a grid, Smooth's resize. | Reduced palette, solid or empty pixels. |
 | Clean | Faithful’s cells, or Smooth’s resize without a grid. From 6× reduction on opaque pictures, a color picked directly from the source. | Near-shade stray pixels replaced, jagged corners removed, short breaks in thin lines repaired. |
 | Smooth | A 4× working image of the whole picture. The most typical sample of each output pixel wins, with extra contrast on thin lines. | Reduced palette, solid or empty pixels. |
-| Outline | Dark and light lines first, one pixel wide and connected. The areas between them take their most typical color. | Reduced palette, solid or empty pixels. |
+| Adaptive | Smooth's palette and transparency. Each pixel takes the color that covers most of its area and agrees with its neighbors. | Solid or empty pixels. |
 
 The app shows a shorter version of this under the picker ([strings](../app/src/locales/en.json), keys `desc_*`).
 
-The [picker and keyboard shortcuts](../app/src/lib/copy.ts) use a fixed order. Pixilate’s own styles come first: Clean, Faithful, Smooth. Clean leads because it is the most often recommended at the opening size (51 of 96 local AI images, Faithful 36, Smooth 9; **OBSERVED, local-only, not rights-cleared**). The second row holds Outline and the two ordinary resizes, Nearest and Bilinear, for comparison. The recommendation star moves while the keys stay fixed.
+The [picker and keyboard shortcuts](../app/src/lib/copy.ts) use a fixed order. Pixilate’s own styles come first: Clean, Faithful, Smooth. Clean leads because it is the most often recommended at the opening size (51 of 96 local AI images, Faithful 36, Smooth 9; **OBSERVED, local-only, not rights-cleared**). The second row holds Adaptive and the two ordinary resizes, Nearest and Bilinear, for comparison. The recommendation star moves while the keys stay fixed.
 
 **Before** is a viewing mode that always shows the source. **Bilinear** is the source resized to the chosen size and fit. A picture always opens at a size, so every style can be compared at once. Equal results keep separate labels in the editor. [Preview crops](../app/src/lib/stylePreview.ts) magnify a shared detail and can miss changes elsewhere. The detail is chosen from the source under the Faithful output, never from output colors, so it stays in place when you change the color limit or the style. Check the full canvas at 1× or higher.
 
@@ -36,10 +36,10 @@ The [picker and keyboard shortcuts](../app/src/lib/copy.ts) use a fixed order. P
 
 **CODE-DERIVED** from the [conversion pipeline](../prototype/src/lib/core/pipeline.ts). All work runs locally. [Decoding](../prototype/src/lib/decode.ts) produces RGBA pixels. [Canonicalization](../prototype/src/lib/core/canonical.ts) zeros hidden RGB where alpha is zero. The editor requests every style at the chosen size and color limit from [the worker](../app/src/lib/jobs.ts).
 
-| Setting | Bilinear | Nearest | Faithful, Clean, Smooth and Outline |
+| Setting | Bilinear | Nearest | Faithful, Clean, Smooth and Adaptive |
 | --- | --- | --- | --- |
 | Target dimensions and fit | Applied | Applied | Applied |
-| Manual grid | Ignored | Ignored | Guides grid recovery in Faithful and Clean. Smooth and Outline sample the raster. |
+| Manual grid | Ignored | Ignored | Guides grid recovery in Faithful and Clean. Smooth and Adaptive sample the raster. |
 | Color limit | Applied | Applied | Applied |
 | Background removal | Cut from the source before the resize | Cut from the source before the resize | Applied to the cells when requested and supported |
 | Crop empty space (app) | Cuts the finished picture | Cuts the finished picture | Cuts the finished picture |
@@ -150,25 +150,23 @@ This conservative rule can leave a missing bar inside a closed frame. Even one n
 
 Smooth can discard fine texture or simplify an intentional outline. Compare it with Faithful when a source grid seems plausible. [Content-Adaptive Image Downscaling](https://johanneskopf.de/publications/downscaling/) studies feature-aligned sampling using optimized kernels. Pixilate uses a different, deterministic sequence. See [resampling tests](../prototype/test/resample.test.js).
 
-**Related experiment.** The [adaptive downscaling review](reviews/content-adaptive-downscaling.md) compares feature-aligned sampling with the current editor on thin lines, text and color sprites. The numerical reference runs only in the research scripts. Adaptive, a sixth style that relabeled Smooth's pixels jointly, changed only 1.4–4.1 % of them on real AI images. It shipped in engine 0.16.0 and was replaced by Outline. See the [Adaptive review](reviews/adaptive-style.md#final-re-measurement-after-d80d90) and decisions D95, D113 and D115.
+**Related experiment.** The [adaptive downscaling review](reviews/content-adaptive-downscaling.md) compares feature-aligned sampling with the current editor on thin lines, text and color sprites. The numerical reference runs only in the research scripts. Adaptive, a sixth style that relabeled Smooth's pixels jointly, was measured on the final Smooth and not shipped at first. It changed only 1.4–4.1 % of Smooth's pixels on real AI images and looked the same. See the [Adaptive review](reviews/adaptive-style.md#final-re-measurement-after-d80d90) and decisions D95 and D113.
 
-### 6. Outline
+### 6. Adaptive
 
-[`outlineCells`](../prototype/src/lib/core/outline.ts) decides lines before colors. Smooth picks every output pixel on its own, so a thin line that falls between two pixels comes out doubled, dented or broken. Outline first finds the dark and light lines in Smooth's 4 × 4 working image, thins them to one connected pixel, and only then fills the areas between them.
+[`adaptiveToTarget`](../prototype/src/lib/core/adaptive.ts) starts from Smooth's result and keeps its transparency. It builds its palette from Smooth's pixels, with at most 64 colors, so on exact pixel art it can have fewer colors than Smooth. It then reassigns colors so that each pixel matches most of its own area (a truncated distance over its 4 × 4 working samples) and differs from a neighbor only where the source shows a real edge. Textured areas become calmer patches while outlines and highlights are protected.
 
-**The steps in order** (CODE-DERIVED, constants at the top of the file; a sample is a quarter of an output pixel):
+**The steps in order** (CODE-DERIVED, constants at the top of the file):
 
-1. **Marks.** A morphological closing removes every dark structure up to 6 samples wide. What it removed is a line candidate. A connected mark counts when it is at least .07 darker than its surroundings everywhere and .16 somewhere. Marks longer than 6 pixels may be fainter (.096), marks shorter than 2.5 pixels must be stronger (.224).
-2. **Lines.** Marks become pixels where they cover enough of them. Thinning then removes the weakest pixel first, but never one whose removal would split a line, open a closed shape or cut off a real end. Outlines prefer the outermost pixel they cover, so a cutout keeps its size. Marks up to 9 samples long are dots, such as eyes, and keep their best pixel.
-3. **Light lines** are found the same way on the picture without its dark lines, so the gap between two outlines is not mistaken for one.
-4. **Busy areas.** Where more than 56% of a 5 × 5 window is line, such as small lettering or hatching, Smooth's pixels are used.
-5. **Silhouette.** A pixel outside the outline that holds little but outline becomes transparent.
-6. **Accents.** Smooth's one- and two-pixel highlights away from lines are kept.
-7. **Fill.** The rest takes the most typical of its samples, after the same edge-preserving filter as Smooth. Samples on a line, next to one, or on a steep step within 3 samples of one are left out, so line color does not leak into a fill. Line pixels take their darkest, or lightest, sample.
+1. Build the palette from Smooth's pixels, with the same color options.
+2. Score every palette color for every pixel: the center-weighted distance to its opaque working samples, where no sample counts for more than .08. Outliers therefore have little weight.
+3. Charge .35 × .08 for each of the four neighbors with another color. The charge falls where the source has a color or transparency step between the two pixels, to half at a contrast of .05, or .15 inside texture. Texture means more than 20 ridge pixels in a 5 × 5 window.
+4. Lock Smooth's choice on ridges outside texture, on 3 × 3 checker dithers and on every transparent pixel.
+5. Run six passes in a checkerboard order. Each pixel picks the cheapest of its own color, its neighbors' colors and its best-scoring color, never further than .12 from Smooth's original pick, with hue and saturation counted twice.
 
-It returns Smooth's pixels, with a note in the report, below two source pixels per output pixel or above 512 × 512.
+It returns Smooth's pixels, with a note in the report, below two source pixels per output pixel, without an opaque color, or above 2²⁴ scores.
 
-It suits cartoons, comics and line art. Patterns finer than about two output pixels, such as scales or small teeth, get simpler than in Smooth. It is never recommended automatically. See [decision D115](planning/prototype-algorithm-design.md#deviations) and the [measurements](reviews/outline-style.md). It replaced Adaptive, which only calmed Smooth's textures and looked almost the same ([review](reviews/adaptive-style.md)).
+It is never recommended automatically. **OBSERVED, local-only, not rights-cleared:** it differs from Smooth in 0–15.8% of opaque pixels, median 5.2% ([decision D113](planning/prototype-algorithm-design.md#deviations), [experiment](reviews/adaptive-style.md)).
 
 ### Shared color processing
 
@@ -194,7 +192,7 @@ Off unless chosen. All six styles follow the same switch (CODE-DERIVED, [cleanup
 3. **Fill** from the border inwards, so a patch of background color enclosed by the subject stays. Shadows stay too.
 4. **Specks.** Tiny floating pieces close to the background color go with it.
 
-Faithful, Clean, Smooth and Outline do this on their cells, before the palette. Bilinear and Nearest first make the background transparent on the source, as described above (D114). A removal that would leave nothing is refused.
+Faithful, Clean, Smooth and Adaptive do this on their cells, before the palette. Bilinear and Nearest first make the background transparent on the source, as described above (D114). A removal that would leave nothing is refused.
 
 ## Why a style is recommended
 

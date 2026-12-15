@@ -1,7 +1,7 @@
 // Multi-engine style judge (research harness; not a gate).
 //
 // Scores every editor style an engine returns (Original, Nearest, Faithful/grid, Clean, Smooth and any
-// extra id such as `outline`) on one deterministic corpus, and compares engine versions
+// extra id such as a future `adaptive`) on one deterministic corpus, and compares engine versions
 // side by side (per-case wins/ties/losses), with contact sheets of the worst losses.
 //
 // Usage (run from prototype/):
@@ -108,9 +108,9 @@ async function loadGitEngine(rev) {
   const suffix = `?git=${rev}`
   const hook = registerHooks({
     resolve(spec, ctx, next) {
-      // resolved without touching the disk: that revision's modules may no longer exist here
-      const url = ctx.parentURL?.endsWith(suffix) && spec.startsWith('.') ? new URL(spec, ctx.parentURL) : null
-      return url?.pathname.includes('/core/') ? { url: url.href + suffix, shortCircuit: true } : next(spec, ctx)
+      const r = next(spec, ctx)
+      if (ctx.parentURL?.endsWith(suffix) && r.url.includes('/core/') && !r.url.includes('?')) return { ...r, url: r.url + suffix }
+      return r
     },
     load(url, ctx, next) {
       if (!url.endsWith(suffix)) return next(url, ctx)
