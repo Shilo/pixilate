@@ -236,3 +236,30 @@ The lead built 21 new blind A/B pairs with a separate key, covering every transp
 | Fable | 4 / 0 / 7 | 6 / 1 / 3 |
 
 Both raters prefer main to the candidate, and agree on five of its losses: L05 (speckled armour), L14 (lost outline), L21 (head), M29 (darker case) and M32 (sparkles). Both also prefer the candidate to `887e3e3`. The preferences are therefore not transitive: round 2 had `887e3e3` above main, and this round has main above the candidate and the candidate above `887e3e3`. The remaining cutout Clean differences are within rater variation. The candidate also cut the Clean–Smooth difference on cutouts from about 19 % to 5.6 %, so it was not merged. Main keeps D96.
+
+## Round 4 · 2026-12-14 · engine 0.15.3, two raters, unseen images
+
+Current `814b3e9` (D96–D101 and D105) versus the same `887e3e3` reference. L, M, V, X and S are **OBSERVED, local-only, not rights-cleared**, G is **OBSERVED**. V is new: 32 AI images that no style had been rated on before. GPT 6.2 Sol and Claude Fable 5.2 rated all 297 changed pairs of 231 cases independently and blind, and logged every tie.
+
+Cells are current wins / ties / losses, over changed pairs only (Nearest is identical in all 231 cases).
+
+| Style | Images | Sol | Fable | Both prefer current | Both prefer reference |
+| --- | --- | --- | --- | ---: | ---: |
+| Clean | all | 73 / 95 / 16 | 72 / 96 / 16 | 58 | 2 |
+| Clean | V (unseen) | 22 / 30 / 5 | 18 / 34 / 5 | 16 | 2 |
+| Faithful | all | 56 / 25 / 15 | 53 / 34 / 9 | 46 | 4 |
+| Faithful | V (unseen) | 13 / 9 / 6 | 13 / 13 / 2 | 11 | 1 |
+| Smooth | all | 2 / 12 / 3 | 0 / 14 / 3 | 0 | 2 |
+
+In round 2 Clean had 16 wins and 19 losses (Sol). Most of the change comes from filling the frame (D100) and from source colours on heavy reductions (D105). Both raters' worst flaw, a square scene squeezed to half height (V32), is in the reference. So are all 56 pale or empty edge strips Fable listed, and 19 of the 23 other flaws Fable tied to one side. The four in the current version are all in lettering: ghost pixels in Clean (L10, V08, V20) and gray speckle on the raster route (V25). The eight shared losses are small: V19 and V20 (Clean), L03, L07, M01 and V25 (Faithful), M39 and V25 (Smooth).
+
+Two defects found in this round and fixed afterwards:
+
+- V32, a square picture, was offered 221 × 113 cells: one axis was read at twice the cell size (D102).
+- Smooth, Nearest and Original left thin empty strips at the suggested size (D103).
+
+Not solved: text and small objects at a 64 px long side (V08, M16) are unreadable in both versions.
+
+**Style picks.** On the 58 V cases the recommended style was each rater's pick in 17 cases. Smooth was recommended for the nine opaque presets with no or a weak grid and was picked by neither rater there (18 votes: Clean 9, Nearest 7, Faithful 2).
+
+Reproduction: `node prototype/scripts/style-lineup.mjs --engine current=git:814b3e9 --blind-seed pixilate-style-lineup-r4-814b3e9 --blind-picks --out .local/style-lineup-r4`

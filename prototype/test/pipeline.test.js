@@ -809,6 +809,8 @@ describe('convertCandidates', () => {
     const lock = convert(img, { targetW: 24, targetH: 24 })
     expect([lock.report.path, lock.report.fit.resized]).toEqual(['grid-locked', [24, 24]])
     expect(emptyLines(lock.image)).toBe(0)
+    // D103: at the lattice's own size every style fills the frame
+    for (const c of editorCandidates(img, { targetW: 23, targetH: 24 }).candidates) expect([c.id, c.report.fit.resized, emptyLines(c.image)]).toEqual([c.id, [23, 24], 0])
     // a real difference between the target and the picture still pads, as Smooth does
     const wide = convertCandidates(img, { targetW: 16, targetH: 8 })
     for (const id of ['grid', 'smooth']) expect(wide.candidates.find((c) => c.id === id).report.fit.resized).toEqual([8, 8])

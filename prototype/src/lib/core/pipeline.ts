@@ -27,8 +27,8 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.3', constants: 75 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/13' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.5', constants: 77 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/14' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -363,6 +363,17 @@ function validate(image: Image, out: Indexed, allowed: number | null) {
 
 const LOCK_WINDOW = 0.05 // try a lock to T when |N - T| <= this x T
 
+/**
+ * fitBox for the styles that resize the picture itself. At the detected lattice's own count (within the lock window) that
+ * count is the picture's size in cells, so it fills the frame, as Faithful and Clean do (D100); the picture's pixel shape
+ * differs by partial or slightly non-square cells and left empty rows or columns (D103). Not for exact art or Trim.
+ */
+function fitPicture(grid: Grid, bw: number, bh: number, o: NormalizedOptions) {
+  const Tx = o.targetW!, Ty = o.targetH!, geo = fitBox(bw, bh, Tx, Ty, o.fit)
+  return o.fit === 'contain' && !o.trim && grid.class !== 'none' && grid.class !== 'exact' && (geo.fw < Tx || geo.fh < Ty) &&
+    rowOf(grid.x.count, Tx).kind === 'lock' && rowOf(grid.y.count, Ty).kind === 'lock' ? { ...geo, fw: Tx, fh: Ty } : geo
+}
+
 /** Per-axis Step 4 row for native count N and target T. */
 function rowOf(N: number, T: number) {
   if (Math.abs(N - T) <= Math.max(1, 0.02 * T)) return { kind: 'lock', k: 1 }
@@ -407,10 +418,10 @@ function run(A: Analysis, o: NormalizedOptions) {
   const lap = (k: string) => { const t = performance.now(); timingsMs[k] = (timingsMs[k] || 0) + t - t0; t0 = t }
   const grid = A.grid // detectGrid already prefers the exact factorization matching the target (instructed lattice)
   const exact = grid.class === 'exact', hasGrid = grid.class !== 'none'
-  // D105: a weak lattice that itself needs reduction can discard detail twice.
-  // Respect a requested grid and keep native-size recovery and cutouts unchanged.
+  // D105, D106: a lattice that itself needs reduction discards detail twice, however clear it is.
+  // Respect a requested grid and keep exact art, native-size recovery and cutouts unchanged.
   const heavy = o.cleanup && !o.background && !o.trim && !o.manualPeriod && o.route !== 'grid' &&
-    (!hasGrid || grid.class === 'weak') && heavyOpaque(img, grid, o)
+    !exact && heavyOpaque(img, grid, o)
   let route = o.route === 'auto' ? (hasGrid && !heavy ? 'grid' : 'raster') : o.route
   if (!hasGrid) warnings.push('no reliable source grid detected')
   if (route === 'grid' && !hasGrid) { warnings.push('grid route refused: used raster'); route = 'raster' }
@@ -670,7 +681,7 @@ function run(A: Analysis, o: NormalizedOptions) {
       if (bgMode === 'auto' && (box[0] || box[1] || box[2] < W || box[3] < H)) bgMode = true
     }
     basis = [box[2] - box[0], box[3] - box[1]]
-    geo = fitBox(basis[0], basis[1], Tx, Ty, o.fit)
+    geo = fitPicture(grid, basis[0], basis[1], o)
     if (geo.crop) box = [box[0] + geo.crop[0], box[1] + geo.crop[1], box[0] + geo.crop[2], box[1] + geo.crop[3]]
     const src = box[0] || box[1] || box[2] < W || box[3] < H ? cropImage(img, ...box as Box) : img
     fw = geo.fw; fh = geo.fh
@@ -729,9 +740,10 @@ export function originalStyle(img: Image, meta: Options = {}): Candidate {
 }
 
 /** D78: a plain resize (resize.ts: area when reducing, bilinear when enlarging), placed like Nearest. */
-function resized(img: Image, o: NormalizedOptions) {
-  const width = o.targetW ?? img.width, height = o.targetH ?? img.height, geo = fitBox(img.width, img.height, width, height, o.fit)
+function resized(img: Image, o: NormalizedOptions, lattice?: Grid) {
+  const width = o.targetW ?? img.width, height = o.targetH ?? img.height
   o = { ...o, targetW: width, targetH: height }
+  const geo = lattice ? fitPicture(lattice, img.width, img.height, o) : fitBox(img.width, img.height, width, height, o.fit)
   if (width === img.width && height === img.height && !geo.crop) return identity(img, o)
   const part = resizeImage(img, geo.fw, geo.fh, geo.crop as Box | null)
   const ox = (width - geo.fw) >> 1, oy = (height - geo.fh) >> 1, data = new Uint8ClampedArray(width * height * 4)
@@ -745,9 +757,9 @@ function identity(img: Image, o: NormalizedOptions) {
 
 // Aseprite convention: map from the origin, multiplying by the source step
 // before flooring. Do not add a half-pixel offset or blend neighbouring samples.
-function nearest(img: Image, o: NormalizedOptions, grid?: Grid) {
+function nearest(img: Image, o: NormalizedOptions, lattice: Grid, grid?: Grid) {
   const width = o.targetW!, height = o.targetH!, data = new Uint8ClampedArray(width * height * 4)
-  const geo = fitBox(img.width, img.height, width, height, o.fit)
+  const geo = fitPicture(lattice, img.width, img.height, o)
   const { fw, fh } = geo, [x0, y0, x1, y1] = geo.crop ?? [0, 0, img.width, img.height]
   const ox = (width - fw) >> 1, oy = (height - fh) >> 1
   const dx = (x1 - x0) / fw, dy = (y1 - y0) / fh
@@ -1001,8 +1013,11 @@ function rasterKind({ data }: Image) {
 function heavyOpaque(img: Image, grid: Grid, o: NormalizedOptions) {
   const { fw, fh, crop } = fitBox(img.width, img.height, o.targetW!, o.targetH!, o.fit)
   const w = crop ? crop[2] - crop[0] : img.width, h = crop ? crop[3] - crop[1] : img.height
+  // Near its own size, or at half of it, a clear lattice still maps cells to pixels: keep that route (D106).
+  const rows = [rowOf(grid.x.count, fw), rowOf(grid.y.count, fh)]
+  const aligned = rows.every(r => r.kind === 'lock') || (grid.class === 'grid' && rows.every(r => r.kind === 'reduce' && r.k === 2))
   return w > 16 * fw && h > 16 * fh &&
-    (grid.class === 'none' || (grid.x.count > fw && grid.y.count > fh)) &&
+    (grid.class === 'none' || (grid.x.count > fw && grid.y.count > fh && !aligned)) &&
     !limitedPalette(img) && rasterKind(img) === 'opaque'
 }
 
@@ -1084,7 +1099,7 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
   const specs: [string, Pick<NormalizedOptions, "route" | "cleanup"> | null][] = []
   if (isNoop(img, o, true)) specs.push(['original', null])
   if (cls !== 'none') specs.push(['grid', { route: 'grid', cleanup: false }])
-  specs.push(['clean', { route: cls === 'none' ? 'raster' : cls === 'weak' ? 'auto' : 'grid', cleanup: true }])
+  specs.push(['clean', { route: cls === 'none' ? 'raster' : cls === 'exact' ? 'grid' : 'auto', cleanup: true }])
   specs.push(['smooth', { route: 'raster', cleanup: false }])
   const resize = (o.targetW !== img.width || o.targetH !== img.height) &&
     !o.trim && !o.background && !o.manualPeriod && !o.palette && o.colors === 'auto'
@@ -1106,7 +1121,7 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
   for (const [id, over] of specs) {
     let r
     try {
-      r = id === 'nearest' ? nearest(A.img, o, recover ? A.grid : undefined)
+      r = id === 'nearest' ? nearest(A.img, o, A.grid, recover ? A.grid : undefined)
         : over ? keepSubject(A, { ...o, ...over }, run(A, { ...o, ...over })) : identity(img, o)
     } catch (e) {
       if (!(e instanceof PixilateError)) throw e
@@ -1133,14 +1148,14 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
   if (styles) {
     if (!alias.nearest) {
       const direct = nearest(A.img, { ...o, trim: false, trimBasis: 'pixels', background: false,
-        palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' })
+        palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' }, A.grid)
       const dup = candidates.find(c => sameImage(c.image, direct.image))
       styles.push({ id: 'nearest', ...direct, image: dup?.image ?? direct.image })
     }
     // D78: Original follows the size, fit and colour limit (D76/D77) unless the identity spec above already holds it.
     if (!alias.original) {
       const direct = resized(img, { ...o, trim: false, trimBasis: 'pixels', background: false,
-        palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' })
+        palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' }, A.grid)
       const dup = candidates.find(c => sameImage(c.image, direct.image))
       styles.push({ id: 'original', ...direct, image: dup?.image ?? direct.image })
     }
