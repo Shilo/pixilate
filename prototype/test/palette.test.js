@@ -153,6 +153,12 @@ describe('buildPalette', () => {
     expect(count(mixed)).toBeLessThan(3)
   })
 
+  it('D116: dark areas that only differ in lightness keep their own shade', () => {
+    const night = [[0.1, 0, -0.02], [0.16, 0, -0.02], [0.8, 0, 0.05]] // 0.06 apart, 0.037 after the toe
+    const ix = buildPalette(cells(48, 48, night, halves(48, 48), 0.006, 4))
+    expect(count(ix)).toBe(3)
+  })
+
   it('D116: no split on a small sprite, and never more colours than asked for', () => {
     expect(count(buildPalette(shades(16, 16, false)))).toBe(2)
     for (const colors of [2, 3]) expect(count(buildPalette(shades(48, 48, false), { colors }))).toBeLessThanOrEqual(colors)
