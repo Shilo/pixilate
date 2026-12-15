@@ -17,7 +17,7 @@ const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10
 // D125 shades: the same cuts without the border step, on pictures that already earned more than SHADE_FROM colours
 const SHADE_FROM = 48, SHADE_MIN = 60, SHADE_TAU = 0.025, SHADE_KAPPA = 0.6, DARK_TAU = 0.03
 const WHITE_MIN = 246, WHITE_TINT = 0.015, WHITE_CELLS = 3 // D127
-const AREA_MAX = 256, AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_DARK = 0.25, AREA_KAPPA = 0.5, AREA_STEP = 0.5, AREA_NEAR = 2, AREA_SETTLE = 8
+const AREA_MAX = 256, AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_DARK = 0.25, AREA_BLACK = 0.12, AREA_KAPPA = 0.5, AREA_STEP = 0.5, AREA_NEAR = 2, AREA_SETTLE = 8
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
 const BINS = 32, S1 = BINS + 1, LO = [0, -0.25, -0.33], HI = [1, 0.28, 0.21]
 
@@ -318,7 +318,8 @@ function splitGate(cells: Cells, cellU: Int32Array, assign: Int32Array, U: Float
  * where the colours lie in the picture. `label` (unique colour -> cluster, changed in place) and K are the merged
  * clusters; distances are OKLab with the a and b differences times AREA_HUE. The toe used for merging squeezes
  * dark shades together, so a roof, a cliff and the night sky would never come apart: below AREA_DARK, where its
- * slope falls under 1, lightness stays plain.
+ * slope falls under 1, lightness stays plain. Under AREA_BLACK (about level 6 of 255) all is one black: OKLab puts
+ * level 2 at 0.08, a step no one can see (D133).
  *  - Every cluster is cut in two at its mean along lightness, a and b, each refined by one 2-means step.
  *  - A cut counts when both sides hold AREA_MIN cells, their centres lie AREA_TAU apart, and neighbouring cells
  *    fall on the same side clearly more often than chance (Cohen's kappa >= AREA_KAPPA), which rejects scattered
@@ -340,7 +341,12 @@ function splitGate(cells: Cells, cellU: Int32Array, assign: Int32Array, U: Float
  */
 function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain: number[], wt: Float64Array, K: number, max: number) {
   if (K >= max) return null
-  const nu = wt.length, U = Float64Array.from(plain, (v, i) => (i % 3 ? v * AREA_HUE : v < AREA_DARK ? v : toeL(v) - toeL(AREA_DARK) + AREA_DARK)), before = K
+  const nu = wt.length, before = K
+  const U = Float64Array.from(plain, (v, i) => {
+    const L = plain[i - (i % 3)]
+    if (i % 3) return v * AREA_HUE * Math.min(1, L / AREA_BLACK)
+    return L >= AREA_DARK ? toeL(L) - toeL(AREA_DARK) + AREA_DARK : Math.max(L, AREA_BLACK)
+  })
   const colors = Array.from({ length: K }, (): number[] => [])
   const cells = Array.from({ length: K }, (): number[] => [])
   for (let i = 0; i < nu; i++) colors[label[i]].push(i)

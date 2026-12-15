@@ -40,7 +40,7 @@ The collapsed **Custom** section holds every other option: trim, fit, route, Cle
   - `trim = false`: size from alpha > 0 bounds.
   - `fit = 'contain' | 'stretch' | 'cover'`: contain by default, anchor center.
   - `route = 'auto' | 'grid' | 'raster' | 'adaptive'`: `auto` by default. `adaptive` is the raster route with the Adaptive labeling.
-  - `cleanup = false`: `true` selects the Clean profile `ai-sprite-crisp/16`, which reports changed cells per rule.
+  - `cleanup = false`: `true` selects the Clean profile `ai-sprite-crisp/17`, which reports changed cells per rule.
   - `background = false | 'auto' | { key: [r, g, b], tolerance = 0.03, connectivity: 4 | 8 }`, and `halo = false`.
   - `colors = 'auto' | 1..256`, `palette?` (`[[r, g, b], ...]`), `manualPeriod?` (`[px, py]`).
 - `convertCandidates(img, opts, bytes?) -> { candidates, recommended, analysis, failed }`. It runs the shared analysis once, then sets route and cleanup per candidate:

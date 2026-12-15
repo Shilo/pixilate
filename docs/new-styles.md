@@ -1,6 +1,6 @@
 # Building a new style
 
-Start here to add, change or judge a style. Engine 0.17.0 · December 15, 2026
+Start here to add, change or judge a style. Engine 0.18.0 · December 15, 2026
 
 The [algorithm reference](algorithm-reference.md) explains how the six current styles work. This page covers what a seventh one needs: the building blocks, the rules it must keep, every place to change, what was already tried, and where the gaps are. Facts about the code are **CODE-DERIVED** unless marked otherwise.
 
@@ -137,6 +137,7 @@ Numbers alone have misled this project twice. Averaging scored better and looked
 | Very small automatic palettes (6, then 8 to 16 colors) | Replaced | Materials changed color and small accents merged into the scene | D83, D85, D87, D89 |
 | Adaptive with a cap of 12 or 16 colors | Rejected | Looked more distinct but lost accents: a yellow sun merged into the sky | [sharpening](reviews/adaptive-style.md#sharpening-attempts) |
 | Adaptive with stronger flattening | Rejected | Reached Clean's noise level only by losing features: 76.5% kept against 99.6% | same |
+| Outline: thin lines first, then fill | Rejected | Fewer doubled and broken lines by measurement, but three blind raters preferred Adaptive | D119 · [panels](reviews/blind-panels-2026-12-15.md) |
 | Content-adaptive kernels (Kopf, Shamir and Peers 2013) | Rejected | Mean colors turn into noise after the palette step, and it was about 10× slower | [kernels](reviews/adaptive-style.md#rejected-first-kopf-shamir--peers-kernels) |
 | Smoothing labels on grid cells, with a finer merge limit | Rejected | It beat the reference tool on the hardest synthetic group (.879 against .871), but failed 17 quality checks and grew real palettes by 23–119%. **Open lead:** the current merge limit with a diagonal-only term cut stray pixels by 10–30% in a quick check, never fully tested | D64 |
 | Center-weighted cell colors | Rejected | Scored lower than the current cell colors | D46 |
@@ -155,7 +156,7 @@ These are gaps the measurements point to, not decisions. The directions are **IN
 
 | Gap | Evidence | Possible direction |
 | --- | --- | --- |
-| Dark outlines break up on cutouts | At engine 0.14.19 about 40–46% of outline pixels survived on a mixed gallery and 55–58% on AI images, in all four measured styles ([table](reviews/adaptive-style.md#distinctness-and-quality-without-ground-truth)). Local-only. Clean's dark accents improved later (D96). | Decide the outline first as a closed line, then fill the inside |
+| Dark outlines break up on cutouts | At engine 0.14.19 about 40–46% of outline pixels survived on a mixed gallery and 55–58% on AI images, in all four measured styles ([table](reviews/adaptive-style.md#distinctness-and-quality-without-ground-truth)). Local-only. Clean's dark accents improved later (D96). | Deciding the outline first was tried as Outline (D119) and lost. Open: do it only on cutouts and keep Smooth elsewhere |
 | Small faces and lettering at 64 px and below | Letters merge and eyes turn into dashes ([open issues](planning/session-findings-2026-12-15.md#open-issues)) | Spend pixels on eyes and strokes, and simplify the rest |
 | Flat poster-like pictures without a grid | Both raters preferred Smooth there, though Clean is recommended. This rests on two pictures ([D110](reviews/raster-styles.md#clean-without-averaging-december-15-2026-d110)) | A flat-shape style with few colors and protected accents |
 | Transparent cutouts at large reductions | They cannot use Clean's source colors, which need an opaque picture, and have no recommendation rule | Extend the 25-point pick to partly covered pixels |

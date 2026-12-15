@@ -159,6 +159,12 @@ describe('buildPalette', () => {
     expect(count(ix)).toBe(3)
   })
 
+  it('D133: black and nearly black stay one color', () => {
+    // levels 0 and 2 of 255 in two large areas: 0.08 apart in OKLab, and no one can see the border
+    const c = cells(168, 168, [[0, 0, 0], [0.085, 0, 0], [0.98, 0, 0]], halves(168, 168), 0, 1)
+    expect(count(buildPalette(c))).toBe(2)
+  })
+
   it('D122: Auto may pass 64 colors where the picture draws more, a chosen number may not', () => {
     const tones = Array.from({ length: 80 }, (_, i) => [0.3 + 0.1 * (i % 5), 0.05 * ((i / 5 | 0) % 4) - 0.075, 0.06 * (i / 20 | 0) - 0.09])
     const c = cells(160, 160, tones, (i) => Math.floor((i % 160) / 16) + 10 * Math.floor(i / 160 / 20), 0.003, 6)

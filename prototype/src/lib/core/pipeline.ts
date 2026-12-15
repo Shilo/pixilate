@@ -29,8 +29,8 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.17.0', constants: 79 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/16' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.18.0', constants: 80 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/17' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -1089,7 +1089,7 @@ function renderStyle(A: Analysis, o: NormalizedOptions): ReturnType<typeof run> 
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center; on the grid route contain fits a resampled lattice to the picture's shape and
  *       re-solves a lattice within its lock window at the target, D100), route = 'auto' | 'grid' | 'raster',
- *       cleanup = false (true = the Clean profile `ai-sprite-crisp/16`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       cleanup = false (true = the Clean profile `ai-sprite-crisp/17`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).
@@ -1112,7 +1112,7 @@ const REC_RAMP = 0.15 // smooth-upscale evidence: rampShare threshold (same as t
 const REC_OFF = 2 // lattice vs fitted target cells >= 2x off on an axis: the lattice disagrees with the target
 const REC_REDUCE = 1.25 // min(basis / resized) >= this is a reduction; Clean is never recommended there
 const REC_WEAK_CELL = 5 // D107: a weak lattice's cells must be at least this many px for Faithful
-const REC_WEAK_EDGE = 0.2 // D107: ...and an accepted drift reading or at least this edge support on both axes
+const REC_WEAK_EDGE = 0.2, REC_WEAK_COUNT = 32 // D132: ...and, below this many cells on an axis, an accepted drift reading or at least this edge support on both axes
 const REC_TIE = 0.01 // D107: ...and not exactly half a cell (rounding aside) left over at both borders of an axis
 const REC_AGREE = 97 // percent of union-opaque output pixels on which grid and clean agree (light touch)
 const REC_SAME2 = 0.05 * 0.05 // squared raw OKLab distance for "same colour" in the agreement count
@@ -1234,7 +1234,7 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
     const tie = [A.img.width, A.img.height].some((len, a) => half(phase[a], period[a]) && half(len - phase[a], period[a]))
     const why = trim ? 'Trim is on' : !own || bw !== fw || bh !== fh ? `the ${fw}x${fh} target is not the ${bw}x${bh} lattice`
       : cell < REC_WEAK_CELL ? `cells of ${r2(cell)} px < ${REC_WEAK_CELL}`
-      : !drift && edge < REC_WEAK_EDGE ? `edge support ${r2(edge)} < ${REC_WEAK_EDGE} without an accepted drift reading`
+      : !drift && edge < REC_WEAK_EDGE && Math.min(bw, bh) < REC_WEAK_COUNT ? `edge support ${r2(edge)} < ${REC_WEAK_EDGE} on fewer than ${REC_WEAK_COUNT} cells without an accepted drift reading`
       : tie ? 'half a cell is left over at both borders, so its position is a tie' : null
     if (why) return { id: 'smooth', rule: 'no-grid', evidence: `recommended smooth: grid class weak and ${why}` }
     return { id: 'grid', rule: 'weak-grid', evidence: `recommended grid: the weak ${bw}x${bh} lattice at its own size (cells ${r2(cell)} px)` }
@@ -1276,8 +1276,8 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
  * original when present; an opaque picture with no or a weak grid on Clean's D105 path (from 6x without a grid, above 16x with a weak one) ->
  * clean (D104); class none -> smooth, unless the user set the grid (manualPeriod: rule manual-grid,
  * the grid/Clean choice below without the off-target rule; D66); exact at confidence 1 -> grid; grid failed -> clean
- * else smooth (smooth when weak); a weak lattice -> grid at exactly its own size, untrimmed, cells >= 5 px, drift
- * accepted or edge support >= 0.2 on both axes, and no exact border tie, else smooth (D107); smooth-upscale evidence
+ * else smooth (smooth when weak); a weak lattice -> grid at exactly its own size, untrimmed, cells >= 5 px, at least
+ * 32 cells on both axes (D132) or drift accepted or edge support >= 0.2, and no exact border tie, else smooth (D107); smooth-upscale evidence
  * with a d1 lattice >= 2x off the target -> smooth; Clean when it is a light touch (>= 97 % pixel agreement with grid, outline kept;
  * d1, no reduction), or when the grid output is noisy (noise orphans >= 4 % of opaque pixels) and agreement >= 90 %
  * (D55), or at a grid-class lattice's own size (grid-locked), untrimmed, with outline coverage kept, agreement >= 90 %
