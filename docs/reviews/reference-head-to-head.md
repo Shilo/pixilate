@@ -46,7 +46,7 @@ The rotation category had the largest exact-size gap. For example, the native 1�
 
 **CODE-DERIVED.** When the app asks for an automatic size, a weak or absent grid, or a heuristic 1× reading, gets a second look. The detector reuses the first-difference edge profiles in 24 strips. It scans canvas-spanning counts of 8–128 cells per axis with pitch at least 3.5 source pixels. The score is the amplitude of the fundamental after compensating for a small linear shift between strips, divided by their total windowed edge mass. Competing edge phases within and across strips reduce the amplitude. The fitted phase must also sit near the boundaries of a canvas-spanning lattice. Each axis has to beat its runner-up by 0.012. The relative pitches must be within a factor of 1.45. The weaker axis must score 0.45, or 0.27 when the two axes show compatible opposite shears, the signature of a small rotation. After acceptance, the engine locks the fitted count, refines the cuts using the deskewed edge profile and fits band-local cuts with the existing drift solver.
 
-Dense low-amplitude grain triggers a different edge profile. Along-boundary steps are averaged with their signs intact before scoring, so incoherent noise cancels. The fundamental and its finer multiples can fit the same sharp edges. The coarsest divisor wins when its score is within 0.025 of the strongest peak. Other periods still compete for the runner-up margin. The recovery is reported as a weak automatic size. Explicitly sized conversion keeps using its existing lattice and sampling path.
+Dense low-amplitude grain triggers a different edge profile. Along-boundary steps are averaged with their signs intact before scoring, so incoherent noise cancels. The fundamental and its finer multiples can fit the same sharp edges. The coarsest divisor wins when its score is within 0.025 of the strongest peak. Other periods still compete for the runner-up margin. The recovery is reported as a weak automatic size. At first only the suggested size used it; since D120 (below), a conversion at exactly that size also samples the recovered cells.
 
 **OBSERVED, procedural.** Exact size counts use the same decoded inputs and targets as the full reference run at integration revision `dcfc417`. The analysis-only replay uses the fixture generation and detector call from `reference-bench.mjs`. Run that script with `--seeds 1,2,3`, `101,102,103`, or `411,412,413` to reproduce the split.
 
@@ -67,6 +67,22 @@ Dense low-amplitude grain triggers a different edge profile. Along-boundary step
 | dead-pixels | 18 → 18 | 18 → 18 | 18 → 18 |
 | combined | 5 → 11 | 4 → 14 | 2 → 12 |
 | Total | 172 → 215 | 169 → 222 | 169 → 215 |
+
+**Independent check.** On seeds 701–703, which were not used during development, Pixilate found 222 of 252 exact sizes and the reference 212. Pixilate claimed a grid on 0 of 12 continuous pictures and the reference on 12 of 12.
+
+### Converting on the recovered lattice (D120)
+
+**OBSERVED, procedural**, seeds 1–2 and 101–102. The table covers the conversions at the native size whose pixels changed. Mean OKLab error against the undamaged sprite, Faithful:
+
+| Damage | Changed cases | Before | After |
+| --- | ---: | ---: | ---: |
+| Warp with rotation | 20 | 0.0031 | 0.0004 |
+| Non-square upscale | 5 | 0.0036 | 0.0000 |
+| Combined damage | 12 | 0.0561 | 0.0370 |
+| Noise | 9 | 0.0044 | 0.0029 |
+| Blur | 4 | 0.0026 | 0.0014 |
+
+One of two changed JPEG cases is 0.0001 worse.
 
 ### Reference-exact cases missed at the start of Round 2
 
