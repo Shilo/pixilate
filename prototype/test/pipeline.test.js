@@ -881,6 +881,16 @@ describe('convertCandidates', () => {
       expect(convertCandidates(img, { ...o, trim: true }).recommendation.evidence).toBe('recommended smooth: grid class weak and Trim is on')
     })
 
+    it('a weak lattice with exactly half a cell left over at both borders keeps Smooth (D107 tie guard)', () => {
+      // the grid's position is a coin toss here; Faithful is right on this one, and a cell off on the case that set the guard
+      const { img, truth } = degrade(sprite('proc-ui'), PRESETS['nonint-nn'], 61)
+      const r = run(img, truth.sprite)
+      expect(r.analysis.grid.class).toBe('weak')
+      expect(r.recommendation.evidence).toBe('recommended smooth: grid class weak and half a cell is left over at both borders, so its position is a tie')
+      const next = degrade(sprite('proc-ui'), PRESETS['nonint-nn'], 1) // same sprite and preset, another phase
+      expect(run(next.img, next.truth.sprite).recommendation.evidence).not.toContain('tie')
+    })
+
     it('a smooth upscale whose d1 lattice is far off the target recommends smooth', () => {
       for (const [id, p, extra, margin] of [['proc-tile', 'bilinear-x8', { cellSize: 3 }, 0.3], ['proc-tile', 'bilinear-x8', { cellSize: 5 }, 0.1]]) {
         const { img, truth } = degrade(sprite(id), { ...PRESETS[p], ...extra }, 1)

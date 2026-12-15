@@ -1108,8 +1108,8 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
  * clean (D104); class none -> smooth, unless the user set the grid (manualPeriod: rule manual-grid,
  * the grid/Clean choice below without the off-target rule; D66); exact at confidence 1 -> grid; grid failed -> clean
  * else smooth (smooth when weak); a weak lattice -> grid at exactly its own size, untrimmed, cells >= 5 px, drift
- * accepted or edge support >= 0.2 on both axes, else smooth (D107); smooth-upscale evidence with a d1 lattice >= 2x
- * off the target -> smooth; Clean when it is a light touch (>= 97 % pixel agreement with grid, outline coverage kept;
+ * accepted or edge support >= 0.2 on both axes, and no exact border tie, else smooth (D107); smooth-upscale evidence
+ * with a d1 lattice >= 2x off the target -> smooth; Clean when it is a light touch (>= 97 % pixel agreement with grid, outline kept;
  * d1, no reduction), or when the grid output is noisy (noise orphans >= 4 % of opaque pixels) and agreement >= 90 %
  * (D55), or at a grid-class lattice's own size (grid-locked), untrimmed, with outline coverage kept, agreement >= 90 %
  * and >= 12 noise-orphan pixels (D108); else grid.

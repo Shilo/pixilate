@@ -16,11 +16,11 @@ A pick counts as a match when its image is identical to the recommended one.
 
 | Row | Situation | Before | Now | Reason shown (English) |
 |---|---|---|---|---|
-| D107 | Weak grid at exactly its own size, Trim off, cells ≥ 5 px, both axes confirmed (accepted drift reading, or edge support ≥ 0.2) | Smooth | Faithful | The pixel grid is faint, but your size matches it, so Faithful follows it. |
+| D107 | Weak grid at exactly its own size, Trim off, cells ≥ 5 px, both axes confirmed (accepted drift reading, or edge support ≥ 0.2), no border tie | Smooth | Faithful | The pixel grid is faint, but your size matches it, so Faithful follows it. |
 | D108 | Confident (not exact, not second-difference) grid at its own size, Trim off, Clean declined by the older rules, but outline kept, agreement ≥ 90 % and ≥ 12 noise-orphan pixels | Faithful | Clean | Your size matches the picture's pixel grid, so Clean tidies its stray pixels. |
 | D104 | The D105 path: opaque picture, more than 16× smaller on both axes, no grid or a weak grid that also shrinks; no Trim, background removal or manual grid | Smooth | Clean | You're making it much smaller, so Clean keeps the picture's own colors and crisp details. |
 
-D108 adds no new threshold: 90 % and 12 pixels are the older noisy-grid limits. D104 reads the same function that switches Clean to source colours, so the two cannot drift apart, but adds a class check: D106 also sends clear grids through that path, and the raters agreed on no style there. The reasons are translated in all ten locales.
+D108 adds no new threshold: 90 % and 12 pixels are the older noisy-grid limits. D107 has a tie guard: when exactly half a cell (within 1 % of the cell) is left over at both borders of an axis, the grid's position there is undecided and Smooth stays. D104 reads the same function that switches Clean to source colours, so the two cannot drift apart, but adds a class check: D106 also sends clear grids through that path, and the raters agreed on no style there. The reasons are translated in all ten locales.
 
 ## Agreement with the raters
 
@@ -70,7 +70,8 @@ What the tables do not show:
 ## Tried and not shipped
 
 - **The weak rule inside the lock window.** Allowing a target one or two cells off the weak count gave 2 D40 losses at bench seed base 1000 (`terrain/bicubic-x8`, `proc-ui/gpt-image-like`), both off-by-one counts. The rule needs the exact count.
-- **The half-cell border tie** (`gen-letters/mixel-detail/s9007`). Its y axis is 54 px for 9 cells. `lockGrid` uses exactly 6 px cells, the phase lands on half a cell, and the merge order decides which border sliver disappears. The earlier report blamed the integer lock's period; the tie is the cause. Two fixes in `lockGrid` resolved it: solving both assignments with the count-constrained cuts, and keeping the sliver at the stronger edge. Both broke the committed drift-heavy ratchet (median snapped exact match 0.971 → 0.917), for example `proc-blob/drift-heavy` 0.976 → 0.675. Under drift the truth can keep a partial row at both borders, and the edges do not say which one to drop. The tie stays open.
+- **The half-cell border tie** (`gen-letters/mixel-detail/s9007`). Its y axis is 54 px for 9 cells. `lockGrid` uses exactly 6 px cells, the phase lands on half a cell, and the merge order decides which border sliver disappears. The earlier report blamed the integer lock's period; the tie is the cause. Two fixes in `lockGrid` resolved it: solving both assignments with the count-constrained cuts, and keeping the sliver at the stronger edge. Both broke the committed drift-heavy ratchet (median snapped exact match 0.971 → 0.917), for example `proc-blob/drift-heavy` 0.976 → 0.675. Under drift the truth can keep a partial row at both borders, and the edges do not say which one to drop. The tie stays open in detection; the recommendation avoids it.
+- **A wider tie guard.** Within 5 % of half a cell it also cleared the loss, but returned two real images to Smooth (L24 and M11 at the suggested size) where both raters had picked Faithful. The exact tie changes none of the 29 weak real images at their suggested size.
 
 ## Safety
 
@@ -78,16 +79,21 @@ What the tables do not show:
 
 | Check | Cases | Style or default outputs changed | Recommendations changed | D40 worse / better (recommended) |
 |---|---:|---:|---:|---|
-| Bench seed base 1000 (3 seeds) | 2,718 | 0 | 38 | 0 / 19 |
+| Bench seed base 1000 (3 seeds) | 2,718 | 0 | 37 | 0 / 18 |
 | Bench seed base 2000 | 2,718 | 0 | 34 | 0 / 13 |
 | Bench seed base 3000 | 2,718 | 0 | 47 | 0 / 11 |
 | Comparison with reference tools, seed base 1000 | 390 | not compared | 7 | see below |
 | Style judge, tuning seeds | 3,361 + 399 raster | 0 | 44 + 0 | 0 / 14 |
-| Style judge, held-out seeds | 2,244 + 399 raster | 0 | 37 + 0 | **1 / 17** |
+| Style judge, held-out seeds | 2,244 + 399 raster | 0 | 32 + 0 | 0 / 13 |
+| Style judge, seeds 9101–9108 (first use) | 2,235 | 0 | 43 | **1 / 11** |
+| Style judge, seeds 9201–9208 (first use) | 2,244 | 0 | 34 | **1 / 17** |
+
+The bench runs predate the tie guard. The guard fires on one bench case (seed base 1000, a lost gain), so that row is the measured 38 and 19 less one (CODE-DERIVED). The judge runs include the guard.
 
 falseGridRecRate is 0 at every seed base. The recommended median rises from 0.9736 to 0.9765, 0.9732 to 0.9762 and 0.9691 to 0.9720. The committed and showcase ratchets hold, and the baseline is unchanged.
 
-- **The one loss is the known case**, `gen-letters/mixel-detail/s9007`, under D107: snapped exact match 0.62 → 0.09. It is the half-cell tie described above. D107 was kept with this exception because the fixes at the source cost more; the final acceptance is the lead's.
+- **The tie guard costs more gains than the loss it prevents.** Without it, the held-out seeds had 37 changes, 1 worse and 17 better. The loss was `gen-letters/mixel-detail/s9007` (snapped exact match 0.62 → 0.09, the tie described above). The guard removes it together with 4 gains. In 3,600 further procedural cases the tie came up 9 times, and Faithful was the better style every time. The guard is kept because the acceptance rule allows no worse case, and Smooth there is what main already recommends.
+- **Two losses remain on seeds used for the first time**, against 28 gains in 4,479 cases: `proc-ui/blur-light/s9108` (0.97 → 0.90) and `proc-ui/drift/s9207` (0.99 → 0.94). In the first, the drift reading spaces the rows at 8.17 px where the truth is 7.96, the middle of the picture is flat, and the bottom outline lands one row off. In the second, under heavy drift, the column spacing comes out at 5.93 px where the truth is 6, and the left edge is drawn two cells wide. In the first case no logged grid measure separates it from neighbouring gains, so no guard was fitted to it.
 - **The comparison reports raw exact match only.** Its mean goes from 0.8521 to 0.8523. One case is worse without being a D40 loss: `mz-front/bicubic-x8/s0` under D108, raw 0.207 → 0.161, snapped (from the bench) 0.048 → 0.037. Color error is about 0.80 for both styles there, so neither is a good result.
 - **D104 is not tested by these suites.** No bench or judge case reaches it. Its evidence is the blind picks only.
 - The runs used Node 25.0.0, the installed version, not the project's 24.22.1. Both engines ran on the same version.
