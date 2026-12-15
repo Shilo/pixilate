@@ -786,6 +786,34 @@ describe('convertCandidates', () => {
     expect(r.analysis.suggestedSize).toEqual([N, M])
   })
 
+  it('D100: contain fits a resampled lattice to the picture, so an opaque picture gets no empty rows or columns', () => {
+    // cells 8 % taller than wide: a 23 x 24 lattice on a nearly square 192 x 193 picture
+    const sp = proceduralSprites(1).find((s) => s.id === 'proc-1bit').img
+    const { img } = degrade(sp, { ...PRESETS['gpt-image-like'], cellSize: 8, aniso: [0, 0.08] }, 3)
+    const emptyLines = (im) => {
+      const row = (y) => { for (let x = 0; x < im.width; x++) if (im.data[(y * im.width + x) * 4 + 3]) return 0; return 1 }
+      const col = (x) => { for (let y = 0; y < im.height; y++) if (im.data[(y * im.width + x) * 4 + 3]) return 0; return 1 }
+      let n = 0
+      for (let y = 0; y < im.height; y++) n += row(y)
+      for (let x = 0; x < im.width; x++) n += col(x)
+      return n
+    }
+    // a reduction: the count's shape gave 15 x 16 and one empty column
+    for (const route of [{}, { cleanup: true }]) {
+      const r = convert(img, { targetW: 16, targetH: 16, ...route })
+      expect([r.report.path, r.report.fit.basis, r.report.fit.resized]).toEqual(['grid-then-resample', [23, 24], [16, 16]])
+      expect(r.report.grid.evidence).toContain("fit: the picture's shape gives 16x16; the 23x24 cell count's shape gave 15x16")
+      expect(emptyLines(r.image)).toBe(0)
+    }
+    // within the lock window of the count the lattice is re-solved at the target
+    const lock = convert(img, { targetW: 24, targetH: 24 })
+    expect([lock.report.path, lock.report.fit.resized]).toEqual(['grid-locked', [24, 24]])
+    expect(emptyLines(lock.image)).toBe(0)
+    // a real difference between the target and the picture still pads, as Smooth does
+    const wide = convertCandidates(img, { targetW: 16, targetH: 8 })
+    for (const id of ['grid', 'smooth']) expect(wide.candidates.find((c) => c.id === id).report.fit.resized).toEqual([8, 8])
+  })
+
   it('no grid: clean (raster + Clean) and smooth, smooth recommended', () => {
     const r = convertCandidates(gradient(256, 128), { targetW: 32, targetH: 16 })
     expect(ids(r).every((id) => id === 'clean' || id === 'smooth' || id === 'nearest')).toBe(true)

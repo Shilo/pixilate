@@ -27,7 +27,7 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.0', constants: 72 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.1', constants: 72 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/12' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -527,6 +527,23 @@ function run(A: Analysis, o: NormalizedOptions) {
     }
     basis = [box[2] - box[0], box[3] - box[1]]
     geo = fitBox(basis[0], basis[1], Tx, Ty, o.fit)
+    // D100: a non-integer resample of the cells (a reduction, or a non-integer enlargement) keeps no cell 1:1, so contain
+    // fits the picture's shape (the lattice's pixel extent), as Smooth and Nearest do. The cell count's shape differs
+    // from it by partial edge cells or slightly non-square cells, which left empty rows or columns. A real difference
+    // between the target and the picture still pads, and the integer paths keep the count. Exact art keeps its cells 1:1,
+    // and under Trim the box is the subject's own frame, so padding is legitimate there.
+    // A target within the lock window of the count on both axes re-solves the lattice at the target instead.
+    if (!exact && !o.trim && o.fit === 'contain' && (geo.fw < Tx || geo.fh < Ty)) {
+      const pic = fitBox(grid.x.cuts[box[2]] - grid.x.cuts[box[0]], grid.y.cuts[box[3]] - grid.y.cuts[box[1]], Tx, Ty, 'contain')
+      const resamples = (n: number, ...ts: number[]) => ts.every((t) => ['reduce', 'nonint'].includes(rowOf(n, t).kind))
+      if (rowOf(basis[0], Tx).kind === 'lock' && rowOf(basis[1], Ty).kind === 'lock') { // re-solve the lattice at the target
+        gridNotes.push(`fit: ${Tx}x${Ty} is within the lock window of the ${basis[0]}x${basis[1]} cell count; contain gave ${geo.fw}x${geo.fh}`)
+        geo = { fw: Tx, fh: Ty, crop: null, warning: null }
+      } else if ((pic.fw > geo.fw || pic.fh > geo.fh) && resamples(basis[0], pic.fw, geo.fw) && resamples(basis[1], pic.fh, geo.fh)) {
+        gridNotes.push(`fit: the picture's shape gives ${pic.fw}x${pic.fh}; the ${basis[0]}x${basis[1]} cell count's shape gave ${geo.fw}x${geo.fh}`)
+        geo = pic
+      }
+    }
     // D98: under Trim the request sizes the trimmed basis; a drift lattice serves it only 1:1, else the spectral reading
     if (grid.base && (geo.fw !== basis[0] || geo.fh !== basis[1])) {
       const ev = [...grid.base.evidence, `drift: the requested trimmed ${geo.fw}x${geo.fh} is not the drift lattice's ${basis[0]}x${basis[1]}; the spectral reading stays`]
@@ -870,8 +887,9 @@ function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run
 /**
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
- *       'cover' (anchor center), route = 'auto' | 'grid' | 'raster', cleanup = false (true = the
- *       Clean profile `ai-sprite-crisp/12`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       'cover' (anchor center; on the grid route contain fits a resampled lattice to the picture's shape and
+ *       re-solves a lattice within its lock window at the target, D100), route = 'auto' | 'grid' | 'raster',
+ *       cleanup = false (true = the Clean profile `ai-sprite-crisp/12`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).
