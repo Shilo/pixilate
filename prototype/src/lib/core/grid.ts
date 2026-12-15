@@ -1568,8 +1568,16 @@ function denseSmallSteps(pr: EdgeProfile) {
   return count >= 0.6 * 24 * 24
 }
 
-/** Lock the accepted count while centering the global cuts on the deskewed profile. */
-function stripAxis(A: AxisSetup, fine: Float64Array[], other: number, n: number, slope: number): Axis {
+// D121: how much evidence a strip lattice needs. A picture with a few straight edges fits one of the tried counts by
+// chance, so below STRIP_LINES lines in use on an axis the cells must also be square within STRIP_SQUARE, or the
+// requested size must be that very count.
+const STRIP_LINES = 8, STRIP_SQUARE = 1.03
+
+/**
+ * Lock the accepted count while centering the global cuts on the deskewed profile. `lines`: how many interior lines
+ * share the edge strength, (sum)^2 / (sum of squares), so one long edge counts as one line.
+ */
+function stripAxis(A: AxisSetup, fine: Float64Array[], other: number, n: number, slope: number): { axis: Axis; lines: number } {
   const period = A.len / n, deskewed = new Float64Array(A.len + 1)
   for (let b = 0; b < FINE; b++) {
     const offset = slope * other * ((b + 0.5) / FINE - 0.5)
@@ -1581,11 +1589,22 @@ function stripAxis(A: AxisSetup, fine: Float64Array[], other: number, n: number,
   const phase = phaseOf(deskewed, A.len, period)
   const solved = countCuts(edgeSignal(deskewed), A.len, n, phase)
   const cuts = solved ? Float64Array.from(solved) : regularAxis(A.len, period).cuts
+  const tol = 0.14 * period
+  let sum = 0, squares = 0
+  for (let k = 1; k < n; k++) {
+    let mass = 0
+    for (let i = Math.max(1, Math.round(cuts[k] - tol)); i <= Math.min(A.len - 1, Math.round(cuts[k] + tol)); i++) mass += deskewed[i]
+    sum += mass
+    squares += mass * mass
+  }
   return {
-    period, phase, cuts, count: n, elastic: false, countDP: !!solved,
-    prominence: linePeak(A.sp, 1 / period) / Math.max(1e-12, A.med),
-    coherence: coherence(A.x, cuts), support: edgeSupport(A, cuts, period),
-    agreement: agreement(A.bands, A.len, period),
+    lines: squares ? sum * sum / squares : 0,
+    axis: {
+      period, phase, cuts, count: n, elastic: false, countDP: !!solved,
+      prominence: linePeak(A.sp, 1 / period) / Math.max(1e-12, A.med),
+      coherence: coherence(A.x, cuts), support: edgeSupport(A, cuts, period),
+      agreement: agreement(A.bands, A.len, period),
+    },
   }
 }
 
@@ -1608,8 +1627,12 @@ export function secondOpinion(img: Image, prior: Grid, opts: GridOptions): Grid 
     return { ...prior, evidence: [...prior.evidence, `${evidence}; rejected`] }
   }
   if (prior.suggestedSize?.[0] === x.n && prior.suggestedSize[1] === y.n) return prior
-  const X = stripAxis(axes[0], profiles[0], pr.H, x.n, x.slope)
-  const Y = stripAxis(axes[1], profiles[1], pr.W, y.n, y.slope)
+  const { axis: X, lines: lx } = stripAxis(axes[0], profiles[0], pr.H, x.n, x.slope)
+  const { axis: Y, lines: ly } = stripAxis(axes[1], profiles[1], pr.W, y.n, y.slope)
+  const requested = opts.targetW === x.n && opts.targetH === y.n
+  if (!requested && Math.min(lx, ly) < STRIP_LINES && Math.max(x.p / y.p, y.p / x.p) > STRIP_SQUARE) {
+    return { ...prior, evidence: [...prior.evidence, `${evidence}; rejected: ${f2(lx)}/${f2(ly)} lines in use and cells not square`] }
+  }
   const wx = bandCuts(pr.fx, pr.W, pr.H, X.cuts, X.period, Y.period)
   const wy = bandCuts(pr.fy, pr.H, pr.W, Y.cuts, Y.period, X.period)
   return {

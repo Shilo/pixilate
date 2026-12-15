@@ -185,20 +185,24 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   // The direct and raster resizes use the same picture fit when a whole multiple enables drift recovery.
   let fitGrid = grid.base && o.targetW && o.targetH && !o.trim &&
     cellScale(grid.x.count, grid.y.count, o.targetW, o.targetH) > 1 ? grid.base : grid
-  if (!o.manualPeriod && o.targetW && o.targetH && !o.trim && !o.background && !mask) {
-    const shared = fitGrid === grid
-    fitGrid = alignRequestedGrid(img, fitGrid, o.targetW, o.targetH) ?? fitGrid
-    if (shared) grid = fitGrid
-    // D120: at the size the second opinion suggests, sample its lattice instead of reducing without one.
-    const own = secondOpinion(img, grid, { mask, edges })
-    if (own.x !== grid.x && own.x.count === o.targetW && own.y.count === o.targetH) grid = fitGrid = own
+  if (!o.manualPeriod && o.targetW && o.targetH && !o.trim) {
+    if (!o.background && !mask) {
+      const shared = fitGrid === grid
+      fitGrid = alignRequestedGrid(img, fitGrid, o.targetW, o.targetH) ?? fitGrid
+      if (shared) grid = fitGrid
+    }
+    // D120, D121: at the size the second opinion suggests (analyze() offers it), or a whole multiple of it, sample its
+    // lattice instead of reducing without one. A lattice aligned at a multiple is evidence for that finer count.
+    const own = secondOpinion(img, grid, { mask, edges, targetW: o.targetW, targetH: o.targetH })
+    const scale = own.x !== grid.x ? cellScale(own.x.count, own.y.count, o.targetW, o.targetH) : 0
+    if (scale === 1 || (scale > 1 && grid.profile !== 'aligned')) grid = fitGrid = own
     // D124: evaluate the unhinted reading used by analyze(), and use the
-    // verified cuts only at their detected size.
+    // verified cuts at their detected size and at whole multiples of it.
     if (checkInterior && grid.class !== 'exact' && grid.profile !== 'd2' &&
         grid.confidence < 0.8 && Math.min(o.targetW, o.targetH) >= 24 &&
-        W / o.targetW >= 4 && H / o.targetH >= 4) {
+        W / o.targetW >= 2 && H / o.targetH >= 2) {
       const verified = suggestGrid(readGrid())
-      if (verified.interiorVerified && verified.x.count === o.targetW && verified.y.count === o.targetH) grid = fitGrid = verified
+      if (verified.interiorVerified && cellScale(verified.x.count, verified.y.count, o.targetW, o.targetH)) grid = fitGrid = verified
     }
   }
   lap('grid')
@@ -1023,7 +1027,7 @@ function renderStyle(A: Analysis, o: NormalizedOptions): ReturnType<typeof run> 
   let enlargedGrid: Grid | undefined
   const render = () => keepSubject(A, o, run(A, o, undefined, g => { enlargedGrid = g }))
   const { grid } = A
-  if (o.route === 'raster' || o.manualPeriod || grid.class === 'exact' || grid.class === 'none' || grid.warp) return render()
+  if (o.route === 'raster' || o.manualPeriod || grid.class === 'exact' || grid.class === 'none' || grid.warp || grid.interiorVerified) return render()
   const targetW = o.targetW!, targetH = o.targetH!
   if (gcd(targetW, targetH) < 2 || (!o.trim && targetW === A.img.width && targetH === A.img.height)) return render()
   let rendered: ReturnType<typeof run> | undefined, ownGrid = grid, nativeW: number, nativeH: number

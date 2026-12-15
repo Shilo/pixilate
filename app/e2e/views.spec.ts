@@ -530,6 +530,9 @@ test('the size of one square and the two counts follow each other', async ({ pag
   await page.getByRole('button', { name: 'Go back to 144 × 96' }).click()
   await expect(square).toHaveValue('4')
   await expect(save).toHaveAccessibleName('Save PNG · 144 × 96')
+  await expect(page.locator('#grid-toggle')).toBeFocused() // the pressed button is gone
+  await square.fill('１２') // full-width digits, as Asian keyboards type them
+  await expect(save).toHaveAccessibleName('Save PNG · 48 × 32')
 })
 
 test('opening another image during an edit of the pixel grid drops the edit without an error', async ({ page }) => {

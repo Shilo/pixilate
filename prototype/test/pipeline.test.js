@@ -2,9 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { analyze, canonicalHash, convert, convertCandidates, editorCandidates, indexedToImage, PixilateError, CLEAN_PROFILE, rampShare, rampShareNoisy } from '../src/lib/core/pipeline.ts'
-import { degrade, PRESETS, noGrid } from './synth.js'
+import { degrade, PRESETS, noGrid, rng } from './synth.js'
 import { CANVAS_OPTS, matrixCases, proceduralSprites, readPng, repoPath } from './fixtures.js'
 import { g2, indexImage, q4, scoreCase } from './metrics.js'
+import { upscaleInteger } from '../src/lib/core/resample.ts'
 import { oklabToSrgb, srgbToOklab } from '../src/lib/core/color.ts'
 import { cases as letterCases, render } from '../scripts/letter-probe.mjs'
 
@@ -1204,4 +1205,41 @@ it('offers the source count of a rotated low-color sprite', () => {
   const out = convert(input, { fit: 'stretch', cleanup: false, targetW: img.width, targetH: img.height })
   expect(out.report.path).toBe('grid-locked')
   expect(g2(out.image, { ...img, data }).deMean).toBeLessThan(0.001)
+  // D121: a whole multiple and Remove background read the same cells
+  const twice = convert(input, { targetW: 2 * img.width, targetH: 2 * img.height })
+  expect(twice.report.path).toBe('grid-upscale-k')
+  expect(twice.image.data).toEqual(upscaleInteger(convert(input, { targetW: img.width, targetH: img.height }).indexed, 2, 2).index.reduce((rgba, k, p) => {
+    rgba.set(k < 0 ? [0, 0, 0, 0] : [...twice.indexed.rgb.slice(3 * k, 3 * k + 3), 255], 4 * p)
+    return rgba
+  }, new Uint8ClampedArray(twice.image.data.length)))
+  expect(convert(input, { background: 'auto', targetW: img.width, targetH: img.height }).report.grid.nativeFull).toEqual([img.width, img.height])
+})
+
+describe('the second opinion on faint grids (D121)', () => {
+  it('finds no grid in a picture of a few plain shapes, whose edges fit some count by chance', () => {
+    for (const seed of [22, 36, 100, 244]) { // of 250 seeds, the ones whose edges did fit
+      const r = rng(seed, 'few-shapes'), W = 160 + Math.floor(r() * 200), H = 120 + Math.floor(r() * 160), data = new Uint8ClampedArray(W * H * 4)
+      const color = () => [r() * 255, r() * 255, r() * 255, 255]
+      for (let p = 0, c = color(); p < W * H; p++) data.set(c, 4 * p)
+      for (let k = 0; k < 6; k++) {
+        const c = color(), cx = r() * W, cy = r() * H, s = 10 + r() * W / 3
+        for (let y = Math.max(0, Math.ceil(cy - 0.6 * s)); y < Math.min(H, cy + 0.6 * s); y++) for (let x = Math.max(0, Math.ceil(cx - s)); x < Math.min(W, cx + s); x++) data.set(c, 4 * (y * W + x))
+      }
+      const { grid, suggestedSize } = analyze({ width: W, height: H, data })
+      expect(grid.evidence.some(line => line.includes('lines in use and cells not square')), seed).toBe(true)
+      expect(suggestedSize === null || (suggestedSize[0] === W && suggestedSize[1] === H), seed).toBe(true)
+    }
+  })
+
+  it('converts on the grid it suggests, also where grain looks like a checkerboard', () => {
+    const { img } = proceduralSprites(102).find(({ id }) => id === 'proc-ui')
+    const data = Uint8ClampedArray.from(img.data)
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] < 128) data.set([245, 245, 245, 255], i)
+    const input = degrade({ ...img, data }, { ...PRESETS['clean-nn-integer'], marginFrac: 0, noiseSigma: 9 }, 102).img
+    const { suggestedSize, grid } = analyze(input)
+    expect(suggestedSize).toEqual([img.width, img.height])
+    const { analysis } = convertCandidates(input, { targetW: img.width, targetH: img.height })
+    expect(analysis.grid.class).toBe(grid.class)
+    expect(analysis.grid.native).toEqual(grid.native)
+  })
 })
