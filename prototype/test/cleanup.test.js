@@ -268,7 +268,7 @@ describe('removeBackground (cells)', () => {
   })
 })
 
-describe('calmStrays (D116)', () => {
+describe('calmStrays (D117)', () => {
   // 0 body, 1 lighter shade (hue-weighted toe distance 0.058 from 0), 2 a green tint (0.090), 3 black
   const RGB = [[120, 90, 70], [136, 104, 82], [96, 100, 84], [0, 0, 0]]
   const CP = Float32Array.from(RGB.map((c) => lab(...c)).flat())

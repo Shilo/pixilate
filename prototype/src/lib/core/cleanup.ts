@@ -8,7 +8,7 @@ import { dist2 as d2, srgbToOklab, toe, toeL } from './color.ts'
 const NB8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
 const ACCENT_L = 0.1125 // D58, D63: toe-L contrast of a protected 1-px accent against each 4-neighbour
 const ORPHAN_AGREE = 5, ORPHAN_NEAR = 0.15 // D91: a mixed grid-cell orphan goes when this many neighbours share one colour, or within this ΔE of them
-const CALM_TAU = 0.06, CALM_HUE = 2, CALM_AREA = 100 // D116: near-shade strays on grid cells (see calmStrays)
+const CALM_TAU = 0.06, CALM_HUE = 2, CALM_AREA = 100 // D117: near-shade strays on grid cells (see calmStrays)
 const SPECK_AREA = 0.005, SPECK_DE = 0.09 // background-speck rule: share of opaque cells, ΔE to a bg color
 
 /** Squared distance from point P[p..] to segment A[a..]-B[b..] in OKLab. */
@@ -234,7 +234,7 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
 }
 
 /**
- * calmStrays(indexed, cells) -> Indexed + `recoloured` (cells changed). D116, Clean on grid cells: a stray cell
+ * calmStrays(indexed, cells) -> Indexed + `recoloured` (cells changed). D117, Clean on grid cells: a stray cell
  * (no 4-neighbour of its own colour) takes the neighbouring colour nearest to what the source shows in that cell,
  * when it lies within CALM_TAU (toe-OKLab, a and b differences times CALM_HUE). Only strays move, so areas keep
  * their colours, and a contrasting dot or a distinct hue is out of reach. Two passes: the first can leave a new

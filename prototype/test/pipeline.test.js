@@ -325,7 +325,7 @@ describe('convert: Step 4 path table on a degraded GPT-like input', () => {
     expect(same(off.image, on.image)).toBe(false)
   })
 
-  it('Clean moves near-shade strays into the colour beside them; Faithful keeps them (D116)', () => {
+  it('Clean moves near-shade strays into the colour beside them; Faithful keeps them (D117)', () => {
     // 40 x 40 cells at 8 px: one brown whose lightness wanders cell by cell (most cells near the base, a thinning
     // tail of lighter ones), with +-1 jitter per pixel so no cell is exact
     const Nc = 40, K = 8, W = Nc * K, data = new Uint8ClampedArray(W * W * 4), base = new Float64Array(3), rgb = new Float64Array(3)

@@ -508,7 +508,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
     if (o.cleanup && !exact) {
-      // D116: on grid cells, strays first take a near shade from beside them.
+      // D117: on grid cells, strays first take a near shade from beside them.
       // D97: only when the output keeps these cells (`kept`). Before a reduction this would hide small highlights
       // from the reducer, which keeps a distinct colour and drops one merged into its surroundings.
       if (kept && route === 'grid' && !o.palette) { const t = calmStrays(ix, cells); ix = t; add({ calm: t.recoloured }) }

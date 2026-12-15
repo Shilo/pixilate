@@ -1,4 +1,4 @@
-// Palette fidelity (D115): how well the palette of a converted picture keeps the colours and the drawn edges of
+// Palette fidelity (D116): how well the palette of a converted picture keeps the colours and the drawn edges of
 // its own grid cells, this engine against --base. Every picture is converted at its detected size; the reference is
 // the median source colour of the inner half of each cell, so the numbers show what the palette step changes, not how well the grid was found.
 //   error  mean OKLab distance (a and b differences doubled) between a cell and its output pixel

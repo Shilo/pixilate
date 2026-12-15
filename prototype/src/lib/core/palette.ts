@@ -12,7 +12,7 @@ const TAU_MERGE = 0.045, TAU_PROTECT = 0.12, MAX_LLOYD = 20, K_MAX = 64
 // touching its partner within TAU_DUP, or when >= MID_SHARE of its cells project into the middle band
 // (MID_BAND .. 1 - MID_BAND) of the centroid axis (overlapping, not separable, clusters).
 const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10, MID_BAND = 1 / 3, MID_SHARE = 0.1
-// D115 area split (see splitAreas)
+// D116 area split (see splitAreas)
 const AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_KAPPA = 0.5, AREA_SETTLE = 8
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
 const BINS = 32, S1 = BINS + 1, LO = [0, -0.25, -0.33], HI = [1, 0.28, 0.21]
@@ -218,7 +218,7 @@ export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = f
   let K = 0
   for (let q = 0; q < k; q++) if (alive[q]) slot[q] = K++
   for (let i = 0; i < nu; i++) uCluster[i] = slot[root(assign[i])]
-  // D115: give back separately drawn areas that merging joined, where the picture has room for more colours
+  // D116: give back separately drawn areas that merging joined, where the picture has room for more colours
   K = splitAreas(cells, cellU, uCluster, U, wt, K, Math.min(K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
   // entry = medoid (member nearest the cluster's centroid)
   const M = new Float64Array(K * 3), W = new Float64Array(K), bestD = new Float64Array(K).fill(Infinity), med = new Int32Array(K)
@@ -284,7 +284,7 @@ function splitGate(cells: Cells, cellU: Int32Array, assign: Int32Array, U: Float
 }
 
 /**
- * D115: splitAreas(...) -> K. Merging compares colours only, so a chain of close shades can join areas that
+ * D116: splitAreas(...) -> K. Merging compares colours only, so a chain of close shades can join areas that
  * were drawn apart: dark rock, roof and night sky, or grey stone and tan skin. This puts them back, judged by
  * where the colours lie in the picture. `label` (unique colour -> cluster, changed in place) and K are the merged
  * clusters; distances are toe-OKLab with the a and b differences times AREA_HUE.
