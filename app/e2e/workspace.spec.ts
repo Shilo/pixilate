@@ -50,11 +50,25 @@ test('samples follow the real import path and help and theme controls work', asy
   await expect(page.getByRole('img', { name: /^Pixel art, 64 by 40 pixels/ })).toBeVisible({ timeout: 15000 })
   await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 64 × 40')
   if (!await page.locator('.styles').isVisible()) await button(page, 'Style').click()
-  const notes = page.locator('.style-info .notes')
-  await expect(notes).toBeHidden()
-  await page.locator('.style-info summary').click()
-  await expect(notes).toContainText("You're making it much smaller, so Clean keeps the picture's own colors") // D104
-  await expect(notes).toContainText('compatibility mode')
+  await expect(page.locator('.styles .on .best')).toBeVisible()
+  await expect(page.locator('.styles .on .name')).toHaveText('Clean') // D104
+  const warnings = page.locator('.style-info .notes.on'), description = page.locator('.descriptions .on')
+  await expect(warnings).toBeHidden()
+  // Switching styles never moves the rest of the panel, with the warnings closed or open.
+  for (const open of [false, true]) {
+    if (open) await page.locator('.style-info summary').click()
+    const heights = new Set<number>(), texts = new Set<string>()
+    for (const id of ['original', 'nearest', 'grid', 'smooth', 'clean']) {
+      await page.locator(`.styles input[value=${id}]`).locator('..').click()
+      await expect(page.locator(`.styles input[value=${id}]`)).toBeChecked()
+      await expect(description).toHaveCount(1)
+      texts.add(await description.innerText())
+      heights.add(await page.locator('#panel-style').evaluate(node => node.getBoundingClientRect().height))
+    }
+    expect(texts.size).toBe(5)
+    expect([...heights]).toHaveLength(1)
+  }
+  await expect(warnings).toContainText('compatibility mode')
   expect(errors).toEqual([])
 })
 

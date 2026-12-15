@@ -19,7 +19,7 @@
   import { canDrop, fetchDiscordImage, transferredImage } from './lib/transfer.ts'
   import icons from './lib/icons.svg?no-inline'
   import {
-    decimal, dims, reason, styleLabel, styleDesc, detectedSize, warningSentences, errorCopy, fileError, derivation, needsHeading,
+    decimal, dims, styleLabel, detectedSize, warningSentences, errorCopy, fileError, derivation, needsHeading,
     readyStatus, bgLine, trimCaption, savedToast, copiedToast, coloursUsed, toolsButton, sizeName, zoomTip, artLabel, topDims, STYLE_ORDER,
   } from './lib/copy.ts'
   import {
@@ -124,7 +124,8 @@
   const saveWhy = $derived(ready ? null : dirty ? t('fixDraft') : status === 'failed' ? t('failedSave') : status === 'needs' ? t('chooseFirst') : t('wait'))
   const errInfo = $derived(error ? errorCopy(error.code) : null)
   // panel warning line: the "Also fits" hint only when such a chip exists; the colour-metadata note lives in Details
-  const styleWarnings = $derived(warningSentences(report?.warnings))
+  const styleWarnings = $derived(result?.candidates.map((c) => ({ id: c.id, list: warningSentences(c.report.warnings) })) ?? [])
+  const warningCount = $derived(styleWarnings.find((w) => w.id === shown)?.list.length ?? 0)
   const colours = $derived(report ? report.output.colors ?? countColours(cand!.rgba) : null) // Original: counted here
   // Only a complete list: every visible colour of the shown pixels, for every style.
   const swatches = $derived(cand && colours != null && colours <= 64 ? paletteSwatches(cand.rgba) : [])
@@ -722,16 +723,19 @@
       {#if display}
         <StylePicker result={display} source={info!.original} {shown} onchoose={choose} onsize={focusSize} />
         {#if stoppedFlash}<p class="notes">{t('stopped')}</p>{/if}
-        {#if status !== 'failed' && result}
-          <details class="style-info">
-            <summary>{styleLabel(shownStyle)} · {t('dNotes')}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg></summary>
-            <div class="notes">
-              <p>{styleDesc(shownStyle, report!.route)}</p>
-              {#if shown === result.recommended}
-                <p>{reason(result.recommendation, info!.grid.class)}</p>
-              {/if}
-              {#each styleWarnings as warning (warning)}
-                <p>{warning}</p>
+        {#if status !== 'failed' && result && styleWarnings.some((w) => w.list.length)}
+          <!-- Keeps its place while any style has a warning, so switching to one without never moves the page. -->
+          <details class="style-info" class:quiet={!warningCount}>
+            <summary>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#triangle-alert" /></svg>
+              {t('technicalWarnings')} · {warningCount}
+              <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#chevron-down" /></svg>
+            </summary>
+            <div class="stack">
+              {#each styleWarnings as { id, list } (id)}
+                <div class="notes" class:on={id === shown}>
+                  {#each list as warning (warning)}<p>{warning}</p>{/each}
+                </div>
               {/each}
             </div>
           </details>
@@ -821,10 +825,13 @@
   .placeholder { position: absolute; inset: 0; display: grid; place-items: center; }
   .style-loading { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; min-height: 117px; }
   .style-loading span { border-radius: 7px; background: var(--field); height: 62px; }
-  .style-info summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; list-style: none; font-size: .8125rem; min-height: 36px; color: var(--gl-color-text-muted); }
+  .style-info summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-size: .8125rem; min-height: 36px; color: var(--gl-color-text-muted); }
   .style-info summary::-webkit-details-marker { display: none; }
   .style-info summary:hover { color: var(--gl-color-text-heading); }
-  .style-info[open] svg { transform: rotate(180deg); }
+  .style-info.quiet { visibility: hidden; }
+  .style-info .icon { flex: none; width: 16px; height: 16px; }
+  .style-info .chevron { margin-inline-start: auto; }
+  .style-info[open] .chevron { transform: rotate(180deg); }
   @media (pointer: coarse) { .style-info summary { min-height: 44px; } }
   @media (pointer: coarse) { .style-choice .recommended { min-height: 44px; } }
   .recommended { display: flex; align-items: center; min-height: 24px; font-size: .8125rem; font-weight: 450; color: var(--gl-color-text-muted); }

@@ -154,6 +154,10 @@ h1, h2, h3, p { margin: 0; }
 .section-head .text-action { min-height: 24px; }
 .block fieldset { display: grid; min-width: 0; margin: 0; padding: 0; gap: 12px; border: 0; }
 .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+/* Alternatives share one cell: the tallest sets the height, so choosing another never moves the page. */
+.stack { display: grid; }
+.stack > * { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.stack > .on { visibility: visible; }
 .notes { display: grid; gap: 4px; font-size: .8125rem; line-height: 1.5; color: var(--gl-color-text-muted); }
 .inspector-foot {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: auto; border-top: 1px solid var(--gl-border-subtle);

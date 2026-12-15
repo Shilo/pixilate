@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.15.6 · Clean profile `ai-sprite-crisp/14` · December 14, 2026
+Engine 0.15.6 · Clean profile `ai-sprite-crisp/14` · December 15, 2026
 
 ## Which style should I use?
 
@@ -11,6 +11,18 @@ Engine 0.15.6 · Clean profile `ai-sprite-crisp/14` · December 14, 2026
 | 3 | [Faithful](#3-faithful) | You see a regular pixel grid, even through blur. | Inspect the detected size and one-pixel details. |
 | 4 | [Clean](#4-clean) | You see stray dots, jagged corners or broken thin strokes. | Compare eyes, lettering, texture and intentional gaps with Faithful. |
 | 5 | [Smooth](#5-smooth) | You have a photo, painting or irregular pseudo-pixel art. | Check whether small shapes survived the reduction. |
+
+**How each style works, in one line each** (CODE-DERIVED):
+
+| Style | Where its pixels come from | What happens next |
+| --- | --- | --- |
+| Original | The average of the source pixels each output pixel covers, or bilinear interpolation when enlarging. | Nothing. Soft edges stay. |
+| Nearest | One source pixel per output pixel, at a fixed position. | Nothing. |
+| Faithful | One color per cell of the detected grid, read from the inside of the cell. Without a grid, Smooth's resize. | Reduced palette, solid or empty pixels. |
+| Clean | Faithful's cells, or Smooth's resize without a grid. Above 16× reduction on opaque pictures, a color picked directly from the source. | Near-duplicate shades merged, stray pixels and jagged corners removed, short breaks in thin lines repaired. |
+| Smooth | A 4× working image of the whole picture. The most typical sample of each output pixel wins, with extra contrast on thin lines. | Reduced palette, solid or empty pixels. |
+
+The app shows a shorter version of this under the picker ([strings](../app/src/locales/en.json), keys `desc_*`).
 
 The [picker and keyboard shortcuts](../app/src/lib/copy.ts) follow a fixed comparison sequence. First inspect the source and a simple resize. Then compare grid recovery with and without cleanup. Finally try a fresh raster conversion. Smooth takes a different route, so the sequence does **not** rank quality or filter strength. The recommendation star moves while the keys stay fixed. Shortcuts work with the preview focused.
 

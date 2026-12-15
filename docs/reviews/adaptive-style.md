@@ -344,10 +344,10 @@ Averaged over all trials, Adaptive and Smooth differed on 1.60 % of pixels. That
 
 ### Reproduce
 
-The engine code was removed after this measurement. Check out `46c27ff` to rerun it.
+The engine code was removed after this measurement. Commit `46c27ff` was never published, so this page is the record. With that code the commands were:
 
 ```sh
-git checkout 46c27ff && cd prototype
+cd prototype
 node scripts/adaptive-parity.mjs --dir <local>/live
 PIXILATE_LOCAL=<local> node scripts/adaptive-final.mjs --sheets
 PIXILATE_LOCAL=<local> node scripts/adaptive-final.mjs --sizes 32,48,64 --set live=<local>/live --set live2=<local>/live2 --set codex=<local>/codex-live --sheets

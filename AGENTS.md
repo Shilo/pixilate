@@ -130,7 +130,9 @@ Clean-room reference tools: prototype/test/reference-tools.js
 
 ## Docs
 
-Current state, next steps and how to resume: docs/planning/session-findings-2026-10-21.md
+Current state, next steps and how to resume: docs/planning/session-findings-2026-12-15.md
+
+How each style works: docs/algorithm-reference.md
 
 Open work and owner test checklist: docs/planning/testing-todo.md
 
