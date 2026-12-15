@@ -1,4 +1,4 @@
-# AI grid recovery, December 14, 2026 (round 3)
+# AI grid recovery, December 14, 2026 (rounds 3 and 4)
 
 **Status: merged as D98 (engine 0.15.0). Lead decision 2026-12-14: the one fresh style-judge loss below is accepted as a documented limitation; it is not a D40 loss, and fresh bench and compare data show no D40 loss.** Branch `t3/recover-drifting-ai-grids` adds a drift fallback to grid detection on top of main at engine 0.14.21 ([decision D98](../planning/prototype-algorithm-design.md#deviations)). On real AI images it recovers a grid in most cases where main reports none. Where main reports a weak grid, it often places better cuts at the size the raters measured. The committed and showcase ratchets hold. Round 3 removed every loss found in round 2 with four general rules (below). It then ran once on data never used before: bench seeds 6, 7 and 8, the comparison at seedBase 2000, and the style judge at seeds 5001–5012 and 9501–9508. That fresh data has no per-case loss under the D40 rule, in either the default output or the recommended style. The comparison's recommended outputs are unchanged. The style judge has three cases that score lower than main:
 
@@ -6,6 +6,8 @@
 - **One is a real loss.** A UI box with mixel regions gets a drift lattice whose phase is a third of a cell off on one side, which doubles its border. It is analysed [below](#fresh-style-judge-losses).
 
 [AGENTS.md](../../AGENTS.md) accepts an engine change only when no case gets worse under the per-case rule (D40). No fresh case does; the judge loss is recorded as a limitation. See [Faithful](../algorithm-reference.md#3-faithful).
+
+**Round 4 (D101, engine 0.15.3):** an unseen validation batch found one 3× lattice. The anti-octave check now also tests thirds, and a new inner-edge gate declines that lattice. Nothing else changes on the real batches or the bench; see [Round 4](#round-4-d101-octaves-of-three).
 
 ## Design
 
@@ -29,7 +31,7 @@ From rounds 1 and 2:
 - **The request decides.** With a requested size, the drift lattice is used only when the request equals its count on both axes. Otherwise detection keeps the spectral reading, as main does. Under Trim the pipeline converts again from the spectral reading (`grid.base`) when the fitted trimmed size is not the trimmed drift count.
 - **Band cuts.** The lattice is split into bands about five cells deep, which follow a slow slip. A band leaves the global cuts only when its edge capture beats them by 5 %.
 - **Soft mattes and faint contrast.** A step inside a run of two or more mid-alpha pixels is not counted. A strength gate rejects faint periodicity.
-- **Anti-octave check.** A midpoint excess of at least 0.15 halves the cell.
+- **Anti-octave check.** A midpoint excess of at least 0.15 halves the cell. Round 4 (D101) also tests thirds and adds an inner-edge gate; see [Round 4](#round-4-d101-octaves-of-three).
 
 ## Method
 
@@ -244,6 +246,65 @@ Timing was measured in round 2: analyze plus editor candidates on a 2048 × 2048
 
 Detection costs about 100–190 ms more per analysis on 2048². The rest of the increase as used comes from the different route: main falls back to a 64 × 64 raster reduction, while the branch samples a grid at the recovered size. At the same target the branch is as fast as main or faster.
 
+## Round 4 (D101): octaves of three
+
+**Status: branch `t3/drift-octave3` from main 4449b09 (engine 0.15.0), numbered engine 0.15.1 there; merged as engine 0.15.3, constants 75 ([decision D101](../planning/prototype-algorithm-design.md#deviations)).**
+
+**The failure.** **OBSERVED, local-only, not rights-cleared.** An unseen validation batch of 32 new AI images (V01–V32, rated by the same two blind raters) ran on the merged D98 engine. One image failed clearly: V20, a 1254² UI card with the text "DAY 7" over a sunset.
+
+- Drift accepted a 21 × 21 lattice, with cells of about 60 px.
+- Both raters see cells of 16–19.6 px.
+- The output turned the "7" into a "T". Pixel Snapper reads 25 × 24 and keeps the text legible.
+
+The card's font and large shapes are drawn in blocks of three cells. Only the corner steps, the sun's rays and the stair steps of the clouds and hills show the real cell. The autocorrelation has no sub-period peak: on x, a(19.8) = 0.005, a(39.6) = 0.007 and a(59.4) = 0.085. D98's anti-octave check tested only half the cell.
+
+**What changed.** **CODE-DERIVED.**
+
+1. **The anti-octave check tests thirds as well as halves.** For k = 2 and 3, it measures edge mass at the cuts of k equal sub-cells against the floor at the sub-cells' centres. The k with the larger excess divides the cell when that excess is at least 0.15. k = 3 is tested only when a third of the cell is at least the 3 px minimum cell: on smaller cells the ±1 px peak windows fall inside the cuts' blur. The divided lattice is tested again, up to three rounds. k = 2 is bit-identical to D98's midpoint excess. Larger k is not tested: soft-alpha UI sprites on bench seeds 0–1 reach an excess of 0.21–0.36 at quarter points from soft matte ramps.
+2. **An inner-edge gate declines the lattice.** On the final lattice, a cell is active when its strongest edge peak reaches a tenth of the image's strongest. For each active cell, the inner-edge share is the strongest peak at a sub-cut (above the floor) divided by that cell's strongest peak; this is averaged over cells and axes. The maximum over the tested k must stay below 0.2 (`DRIFT_INNER`).
+   - The mass excess is dominated by the highest-contrast edges.
+   - The inner-edge share counts every cell equally, whatever its contrast.
+
+   On V20, the coarse white font carries the edge mass: the joint mass excess at 1/3 is 0.09, below T07's correct 0.11. The low-contrast stair steps sit inside the 60-px cells: the inner-edge share is 0.16 at 1/2 and 0.24 at 1/3.
+
+**Why decline instead of dividing.** The mass excess on V20 is below that of correct lattices, so no mass threshold divides V20 without dividing them. The inner-edge share separates V20 from every accepted real lattice, but it is not evidence for any one sub-period. Declining keeps main's earlier reading (`none`, the raster route at the requested size). A cell three times too coarse destroys the text.
+
+**Real images.** **OBSERVED, local-only, not rights-cleared.** Inner-edge share on the final lattice of every image where drift ran:
+
+| Group | Inner-edge share |
+| --- | --- |
+| Accepted drift lattices (grid, drift cuts or agreement) on T, H, C and V, except V20 | 0.01–0.16; the highest are T07 0.16, V11 0.15, T05 0.14 and C04 0.14 |
+| Drift lattices the D98 gates already reject | up to 0.28 (H16) |
+| V20 | 0.24 |
+
+`ai-grid-eval` against main 4449b09:
+
+- **Tuning, held out and second batch:** identical in class, size and fidelity on every image (grid 14 / 14, 21 / 21 and 9 / 9; worse than main 0).
+- **Validation batch:** one change, V20: grid 21 × 21 → none. Both are scored at 21 × 21, the count of main's lattice, where the raster output scores 0.027 against main's 0.022. At its own count, cuts fitted to the three-cell blocks reconstruct them better than a raster reduction does; the error is the count itself, against the raters' roughly 64–76 cells. This is the batch's one "worse than main" entry.
+- **No other V image changes:** V05 (none → grid) and V03 (weak cuts) stay as D98 left them. V15 stays at y 58.
+
+**Synthetic.** **CODE-DERIVED, procedural.** A 63 × 39 drifting lattice drawn in 3 × 3 blocks with single-cell details is divided by 3 and recovered at 63 × 39 (new test). The standard drift fixtures report an inner-edge share below 0.1.
+
+**Regression.** **OBSERVED, procedural plus local-only fixtures**, D40 per-case rule against main 4449b09, default output and recommended style:
+
+- **Bench seeds 0–8** (902 cases each): the default output and the recommended style are identical to main in every case. 0 changed, 0 D40 losses, 0 under the stricter rule.
+  - The first full run found one D40 loss on seed 7. proc-ui/trim-subject has an 8 px cell, so a third of a cell is 2.7 px, below the 3 px minimum. Its ±1 px windows then sit inside the cuts' blur, and they read an excess of 0.44 at 1/3. That cell had no room, so there was no lattice: exact match fell from 0.960 to 0.714 and G8 from 1.000 to 0.529.
+  - k = 3 is now tested only where its sub-cell is at least the minimum cell. Seed 7 was rerun on the final engine and is identical to main.
+  - The other seeds ran before that restriction. The restriction only removes k = 3 tests, so an output that matched main still matches main (CODE-DERIVED).
+- **Comparison at seedBase 2000:** all 390 cases match main in every metric and every tool (only timings differ). Mean exact match is 0.8530 and the oracle best 0.8618 on both engines. The final engine ran it, resumed once from the per-case cache.
+- **Style judge** against main, all styles, tuning seeds 101–112 (3,470 cases) and holdout seeds 9001–9008 (2,353 cases): W/T/L 0 / all / 0. No output differs by a single byte.
+- **VERIFIED:** the committed and showcase ratchets hold (`npm test`: 455 passed, 2 expected fail, 22 skipped). The engine and app checks pass, and the app tests pass (169).
+
+**Rejected (no code kept).** **OBSERVED, development data.**
+
+- **k = 3 on any cell.** On cells under 9 px, the 1/3 windows overlap the cuts' blur. This caused the seed-7 loss above.
+- **Dividing by the largest k that passes.** This divided C04 by 4 (571 × 62 → 1140 × 124). A two-cell lattice lifts the 1/4 sub-cuts too (excess 0.36 at 1/2, 0.16 at 1/4). The maximum-excess k with iteration replaced it.
+- **k up to the cell over the minimum cell size.** Soft matte ramps put mass at quarter points.
+- **A global edge-support gate (mean ≥ 0.15).** V20 measures 0.02 / 0.08, but correct drift lattices measure 0.10–0.21 on the global cuts. The gate caused D40 losses on seeds 0–6 (proc-ui and ui-bar trim-subject, platformer trim-subject, proc-ui drift-heavy: grid → none, exact match 1.000 → 0.745).
+- **Edge support on the band cuts.** Correct lattices measure 0.02–0.11 and V20 0.15 / 0.26.
+- **Per-axis excess.** V20's x excess at 1/3 is 0.17, but T07's y excess at 1/2 is 0.23 on a correct lattice. Bench soft-alpha UI sprites reach 0.15–0.51 at 1/3–1/4.
+- **Count of autocorrelation multiples per axis.** V20 has 3 of 6 on each axis, while accepted real lattices have as few as 2.
+
 ## Rejected experiments
 
 **OBSERVED, on development data unless stated.** No code from these was kept.
@@ -259,7 +320,7 @@ Detection costs about 100–190 ms more per analysis on 2048². The rest of the 
 
 1. **Phase on low-texture subjects with local scale variation** (s9501 and the seed-8 stricter-rule case): one global phase cannot fit both borders of a box.
 2. **Band slip at the far end of very long lattices** (the UI bar, 198 cells): exact match within 0.03, G8 lower.
-3. **Doubled cells** the anti-octave check cannot see (C02, midpoint excess 0.03).
+3. **Doubled or tripled cells** the anti-octave check cannot see (C02, midpoint excess 0.03). Where the coarse lattice also leaves crisp steps inside many cells (V20), D101 declines it rather than divide it: no grid is found, so the size stays the user's.
 4. **Mixed resolution:** details thinner than the dominant cell are averaged away.
 5. **Soft sources** (T15, H15) lose evidence to the soft-ramp rule, or are approximate for every method.
 6. **Unchanged spectral grids** keep their own errors (T11, H13, H14, H28). Small or disputed cells of 2.5 to 5.5 px stay without a grid.
