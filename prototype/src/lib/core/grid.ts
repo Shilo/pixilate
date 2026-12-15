@@ -829,7 +829,8 @@ export function detectGrid(img: Image, opts: GridOptions = {}): Grid {
   // <= 256 colours + binary alpha, no pure grid: the trivial candidate, reported as a heuristic.
   return exactOf(top, 0.9, [`1:1 candidate (heuristic, not proof): ${native}`], [W, H])
 }
-function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd1', noRefine = false, edges = null, noDrift = false }: GridOptions = {}): Grid {
+function spectralGrid(img: Image, opts: GridOptions = {}, halve = true): Grid {
+  const { targetW, targetH, mask, preset, profile = 'd1', noRefine = false, edges = null, noDrift = false } = opts
   const ev: string[] = [], alternatives: NonNullable<Grid["alternatives"]> = { x: [], y: [] }
   if (img.width < 16 || img.height < 16) return emptyGrid(img, ev, 'none: image smaller than 16 px')
   const { pr, axes } = edgeSetup(img, mask, profile, edges)
@@ -852,10 +853,11 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
   // Edge mass at its half cuts (the drift lattice's anti-octave measure) tells them apart. With about as much edge there
   // as at the cuts, neither period is a lattice (a sheet of repeating sprites 1.07; octave errors 0.18-0.43).
   const c = periods[0] > periods[1] ? 0 : 1, aspect = periods[c] / periods[1 - c]
-  if (aspect > 1.8 && aspect < 2.2) {
+  let halved = false
+  if (halve && aspect > 1.8 && aspect < 2.2) {
     const A = axes[c], mass = midRatio(c ? pr.fy : pr.fx, axes[1 - c].len, cutsFor(A, periods[c]).cuts, null, periods[c]).mass, half = mass >= DRIFT_OCTAVE && mass < OCTAVE_MAX, q = refinePeriod(A.x, periods[c] / 2).q
     ev.push(`${names[c]}: period ${f2(periods[c])} is ${f2(aspect)}x the other axis's, edge mass at half cells ${f2(mass)}${half ? ` in ${DRIFT_OCTAVE}-${OCTAVE_MAX}: halved to ${f2(q)}` : ': kept'}`)
-    if (half) periods[c] = q
+    if (half) { periods[c] = q; halved = true }
   }
   // Unify to the geometric mean only if neither axis's count moves by >= 0.25 cell.
   const gm = Math.sqrt(periods[0] * periods[1])
@@ -914,7 +916,12 @@ function spectralGrid(img: Image, { targetW, targetH, mask, preset, profile = 'd
     forced = d
     ev.push(`${d}: not confident, borrows period ${f2(src.period)}`)
   }
-  const { cls, confidence } = classify(pr, X, Y, jpeg, ev, forced)
+  let { cls, confidence } = classify(pr, X, Y, jpeg, ev, forced)
+  // D102: correcting a misread axis moves the cuts but does not make the reading more certain than it was
+  if (halved && cls === 'grid' && spectralGrid(img, { ...opts, noDrift: true }, false).class !== 'grid') {
+    cls = 'weak'
+    ev.push('weak: the lattice was not clear before one axis was halved')
+  }
   if (cls !== 'grid' && profile === 'd1' && !noDrift) { // D98: a drifting AI lattice the spectral gates miss
     const dev: string[] = [], D = driftGrid(img, pr, axes, mask, dev, [X.period, Y.period])
     let ok = D && driftAccepted(pr, D, dev)
