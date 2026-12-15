@@ -945,18 +945,16 @@ function spectralGrid(img: Image, opts: GridOptions = {}, halve = true): Grid {
     if (D && ok) {
       // the spectral reading, for requests outside whole multiples of the trimmed drift basis
       const base: Grid = { x: X, y: Y, class: cls, confidence, evidence: ev.slice(), alternatives, profile }
-      // where drift only agrees with the spectral reading (both its periods, or a weak lattice within one cell of its
-      // counts) that reading stands whole: its cuts, class and so the recommendation.
-      // A weak lattice drift replaces keeps its class (the recommendation and size prompt stay) and takes the drift
-      // cuts; only a lattice the spectral reading did not find (none) becomes grid
-      if ((D.X.period === X.period && D.Y.period === Y.period) || (cls === 'weak' && Math.abs(D.X.count - X.count) <= 1 && Math.abs(D.Y.count - Y.count) <= 1)) {
-        ev.push(`drift: agrees with the ${cls === 'weak' ? 'weak' : 'undetected'} ${X.count}x${Y.count} lattice, which keeps its cuts and class`)
-        return { x: X, y: Y, class: cls, confidence, evidence: ev, alternatives, profile }
-      }
       if (cls === 'weak') {
+        // Keep an already reported lattice when both periods agree or its counts are within one cell.
+        if ((D.X.period === X.period && D.Y.period === Y.period) || (Math.abs(D.X.count - X.count) <= 1 && Math.abs(D.Y.count - Y.count) <= 1)) {
+          ev.push(`drift: agrees with the weak ${X.count}x${Y.count} lattice, which keeps its cuts and class`)
+          return { x: X, y: Y, class: cls, confidence, evidence: ev, alternatives, profile }
+        }
         ev.push(`drift: replaces the cuts of the weak ${X.count}x${Y.count} lattice, which keeps its class`)
         return { x: D.X, y: D.Y, class: cls, confidence, evidence: ev, alternatives, profile, warp: D.warp, base }
       }
+      // A lattice accepted by the drift gates can agree with periods from an unclassified spectral reading.
       return { x: D.X, y: D.Y, class: 'grid', confidence: ok.confidence, evidence: ev, alternatives, profile, warp: D.warp, base }
     }
   }

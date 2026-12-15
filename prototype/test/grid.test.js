@@ -3,8 +3,21 @@ import { existsSync } from 'node:fs'
 import jpeg from 'jpeg-js'
 import { detectGrid, lockGrid } from '../src/lib/core/grid.ts'
 import { analyzeBackground } from '../src/lib/core/cleanup.ts'
+import { analyze } from '../src/lib/core/pipeline.ts'
 import { PRESETS, degrade, noGrid } from './synth.js'
 import { proceduralSprites, readPng, repoPath } from './fixtures.js'
+
+it('reports a grid when the accepted drift lattice corroborates a rejected spectral reading', () => {
+  const { img: sprite } = proceduralSprites(1).find(({ id }) => id === 'proc-blob')
+  for (let i = 0; i < sprite.data.length; i += 4) {
+    if (sprite.data[i + 3] === 0) sprite.data.set([245, 245, 245, 255], i)
+  }
+  const { img } = degrade(sprite, { ...PRESETS['clean-nn-integer'], noiseSigma: 9 }, 1)
+  const { grid } = analyze(img)
+  expect(grid.evidence.some((line) => line.startsWith('drift: accepted'))).toBe(true)
+  expect(grid.class).toBe('grid')
+  expect(grid.suggestedSize).toEqual([sprite.width, sprite.height])
+})
 
 // Repeated motifs have a spatial period, but their outlines contain native detail.
 function tiles(seed) {
