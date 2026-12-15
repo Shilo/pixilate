@@ -13,7 +13,7 @@ type NativeTrim = { box: Box | null; cells: Pair }
 // analysis (generator report, background estimate, grid), route (grid | raster), explicit background
 // stage, Trim, Stretch/Contain/Cover, palette, optional Clean profile, placement, final validator, report.
 // Pure and synchronous; the worker calls convert() or convertCandidates().
-import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, lockGrid } from './grid.ts'
+import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lockGrid } from './grid.ts'
 import { sampleCells } from './sample.ts'
 import { buildPalette, nearest as nearestEntry } from './palette.ts'
 import { analyzeBackground, cleanup, removeBackground, surfaceAt, tidyPalette } from './cleanup.ts'
@@ -28,7 +28,7 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.10', constants: 76 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.11', constants: 77 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/15' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -130,42 +130,51 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   // DRIFT_NOISY. OBSERVED: tuning AI images <= 0.07 and <= 0.18; smooth-upscale bench cases the drift lattice
   // mis-sampled >= 0.33 or >= 0.23 (local-only, not rights-cleared, plus procedural).
   const ramp = rampShare(img), noisy = ramp >= 0.15 ? null : rampShareNoisy(img) // noisy: D57, only when the exact share fails
-  let grid
-  let solveD2 // the second-difference lattice for the smooth-upscale fallback, detected or (manual period) locked
-  if (o.manualPeriod) {
-    // D65: only the period is imposed; the profile choice (d1 vs d2), phase and cell deconvolution stay the engine's
-    const [px, py] = o.manualPeriod, nx = Math.max(1, Math.round(W / px)), ny = Math.max(1, Math.round(H / py))
-    grid = lockGrid(img, nx, ny, { mask, preset: gen.preset, edges })
-    solveD2 = () => lockGrid(img, nx, ny, { mask, preset: gen.preset, profile: 'd2', edges })
-  } else {
-    // with Trim the target sizes the trimmed basis, so it is no prior for the full canvas, and the canvas
-    // count is not refined over its margins (D52)
-    const dopts = { targetW: o.trim ? undefined : o.targetW ?? undefined, targetH: o.trim ? undefined : o.targetH ?? undefined, mask, preset: gen.preset, noRefine: o.trim, edges, noDrift: ramp >= 0.15 || noisy! >= DRIFT_NOISY }
-    grid = detectGrid(img, dopts)
-    solveD2 = () => detectGrid(img, { ...dopts, profile: 'd2' })
-  }
-  // Smooth-upscale fallback: no pure grid, but many pixels sit on straight ramps (a bilinear/bicubic
-  // upscale of pixel art) -> re-detect on second differences; adopt only a coherent pure grid. A
-  // first-difference lattice (weak or grid) is replaced only by a more coherent one, or by one with
-  // >= 4x the cells at >= 0.9x its coherence (a smooth upscale's d1 profile often locks onto a multiple).
-  // Ramp share (OBSERVED, procedural + local-only samples): natives 0-0.03, gridded AI 0.03-0.06,
-  // smooth upscales 0.25-0.89; noisy smooth upscales fall to ~0.06 and pass on rampShareNoisy (D57).
-  if (grid.class === 'none' || grid.class === 'weak' || grid.class === 'grid' || (grid.class === 'exact' && grid.confidence < 1)) {
-    if (ramp >= 0.15 || noisy! >= RAMP_NOISY) {
-      const g2 = solveD2(), c2 = minCoherence(g2), lattice = grid.class === 'weak' || grid.class === 'grid'
-      const c1 = lattice ? minCoherence(grid) : 0
-      const finer = lattice && g2.x.count * g2.y.count >= 4 * grid.x.count * grid.y.count && c2 >= 0.9 * c1
-      // a manual period vouches for the lattice, so its d2 lock need not classify as 'grid' (D65)
-      if ((g2.class === 'grid' || o.manualPeriod) && c2 >= 0.3 && (!lattice || c2 >= c1 + 0.05 || finer)) {
-        g2.evidence.unshift(`smooth-upscale fallback: second-difference lattice ${g2.x.count}x${g2.y.count} (${noisy === null ? `ramp share ${r3(ramp)} >= 0.15` : `noisy ramp share ${r3(noisy)} >= ${RAMP_NOISY}`}, min coherence ${r3(c2)} >= 0.3) replaces ${grid.class}${lattice ? ` ${grid.x.count}x${grid.y.count} (min coherence ${r3(c1)}${finer && c2 < c1 + 0.05 ? ', >= 4x the cells at >= 0.9x its coherence' : ''})` : ''}`)
-        grid = g2
+  const grids = new Map<string, Grid>()
+  const readGrid = (targetW?: number, targetH?: number) => {
+    const key = `${targetW}x${targetH}`
+    const cached = grids.get(key)
+    if (cached) return cached
+    let grid
+    let solveD2 // the second-difference lattice for the smooth-upscale fallback, detected or (manual period) locked
+    if (o.manualPeriod) {
+      // D65: only the period is imposed; the profile choice (d1 vs d2), phase and cell deconvolution stay the engine's
+      const [px, py] = o.manualPeriod, nx = Math.max(1, Math.round(W / px)), ny = Math.max(1, Math.round(H / py))
+      grid = lockGrid(img, nx, ny, { mask, preset: gen.preset, edges })
+      solveD2 = () => lockGrid(img, nx, ny, { mask, preset: gen.preset, profile: 'd2', edges })
+    } else {
+      // with Trim the target sizes the trimmed basis, so it is no prior for the full canvas, and the canvas
+      // count is not refined over its margins (D52)
+      const dopts = { targetW: targetW, targetH: targetH, mask, preset: gen.preset, noRefine: o.trim, edges, noDrift: ramp >= 0.15 || noisy! >= DRIFT_NOISY }
+      grid = detectGrid(img, dopts)
+      solveD2 = () => detectGrid(img, { ...dopts, profile: 'd2' })
+    }
+    // Smooth-upscale fallback: no pure grid, but many pixels sit on straight ramps (a bilinear/bicubic
+    // upscale of pixel art) -> re-detect on second differences; adopt only a coherent pure grid. A
+    // first-difference lattice (weak or grid) is replaced only by a more coherent one, or by one with
+    // >= 4x the cells at >= 0.9x its coherence (a smooth upscale's d1 profile often locks onto a multiple).
+    // Ramp share (OBSERVED, procedural + local-only samples): natives 0-0.03, gridded AI 0.03-0.06,
+    // smooth upscales 0.25-0.89; noisy smooth upscales fall to ~0.06 and pass on rampShareNoisy (D57).
+    if (grid.class === 'none' || grid.class === 'weak' || grid.class === 'grid' || (grid.class === 'exact' && grid.confidence < 1)) {
+      if (ramp >= 0.15 || noisy! >= RAMP_NOISY) {
+        const g2 = solveD2(), c2 = minCoherence(g2), lattice = grid.class === 'weak' || grid.class === 'grid'
+        const c1 = lattice ? minCoherence(grid) : 0
+        const finer = lattice && g2.x.count * g2.y.count >= 4 * grid.x.count * grid.y.count && c2 >= 0.9 * c1
+        // a manual period vouches for the lattice, so its d2 lock need not classify as 'grid' (D65)
+        if ((g2.class === 'grid' || o.manualPeriod) && c2 >= 0.3 && (!lattice || c2 >= c1 + 0.05 || finer)) {
+          g2.evidence.unshift(`smooth-upscale fallback: second-difference lattice ${g2.x.count}x${g2.y.count} (${noisy === null ? `ramp share ${r3(ramp)} >= 0.15` : `noisy ramp share ${r3(noisy)} >= ${RAMP_NOISY}`}, min coherence ${r3(c2)} >= 0.3) replaces ${grid.class}${lattice ? ` ${grid.x.count}x${grid.y.count} (min coherence ${r3(c1)}${finer && c2 < c1 + 0.05 ? ', >= 4x the cells at >= 0.9x its coherence' : ''})` : ''}`)
+          grid = g2
+        }
       }
     }
+    if (o.manualPeriod) {
+      grid.evidence.unshift(`manual period ${o.manualPeriod[0]} x ${o.manualPeriod[1]}`)
+      if (grid.class === 'none') grid.class = 'weak' // the user vouches for the grid
+    }
+    grids.set(key, grid)
+    return grid
   }
-  if (o.manualPeriod) {
-    grid.evidence.unshift(`manual period ${o.manualPeriod[0]} x ${o.manualPeriod[1]}`)
-    if (grid.class === 'none') grid.class = 'weak' // the user vouches for the grid
-  }
+  let grid = readGrid(o.trim ? undefined : o.targetW ?? undefined, o.trim ? undefined : o.targetH ?? undefined)
   // The direct and raster resizes use the same picture fit when a whole multiple enables drift recovery.
   let fitGrid = grid.base && o.targetW && o.targetH && !o.trim &&
     cellScale(grid.x.count, grid.y.count, o.targetW, o.targetH) > 1 ? grid.base : grid
@@ -175,7 +184,7 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
     if (shared) grid = fitGrid
   }
   lap('grid')
-  return { img, gen, wm, bg, mask, grid, fitGrid, ramp, timingsMs, edges, memo: new Map<unknown, unknown>() }
+  return { img, gen, wm, bg, mask, grid, fitGrid, ramp, timingsMs, edges, readGrid, memo: new Map<unknown, unknown>() }
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000
@@ -422,7 +431,7 @@ function sourceSummary(d: Uint8Array | Uint8ClampedArray) {
 }
 
 /** One route on a shared analysis. */
-function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim) {
+function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGrid?: (grid: Grid) => void) {
   const { img, gen, wm, mask } = A, W = img.width, H = img.height, Tx = o.targetW!, Ty = o.targetH!, d = img.data
   const warnings = [...(o.warnings ?? [])], timingsMs = { ...A.timingsMs } // decode warnings first
   const gridNotes = [] // extra grid evidence lines from path selection
@@ -593,7 +602,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim) {
       const reason = finer ? 'a finer second-difference lattice supports the requested count'
         : `the requested trimmed ${geo.fw}x${geo.fh} is not a whole multiple of the drift lattice's ${basis[0]}x${basis[1]}`
       const ev = [...grid.base.evidence, `drift: ${reason}; the spectral reading stays`]
-      return run({ ...A, grid: { ...grid.base, evidence: ev }, memo: new Map() }, o, subject)
+      return run({ ...A, grid: { ...grid.base, evidence: ev }, memo: new Map() }, o, subject, observeGrid)
     }
     if (geo.crop) box = [box[0] + geo.crop[0], box[1] + geo.crop[1], box[0] + geo.crop[2], box[1] + geo.crop[3]]
     let src = img, cells: Cells | null = null, m = wm, gmask = mask // cells: the crop's or a relock's; else native()
@@ -755,6 +764,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim) {
     recipe: recipeOf(o),
     warnings, timingsMs,
   }
+  if (route === 'grid') observeGrid?.(g)
   return { image, indexed: out, report }
 }
 
@@ -933,6 +943,64 @@ function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run
   return r
 }
 
+/** Use the same locks, palette and cleanup as the 1× request before duplicating its output. */
+function renderStyle(A: Analysis, o: NormalizedOptions): ReturnType<typeof run> {
+  let enlargedGrid: Grid | undefined
+  const render = () => keepSubject(A, o, run(A, o, undefined, g => { enlargedGrid = g }))
+  const { grid } = A
+  if (o.route === 'raster' || o.manualPeriod || grid.class === 'exact' || grid.class === 'none' || grid.warp) return render()
+  const targetW = o.targetW!, targetH = o.targetH!
+  if (gcd(targetW, targetH) < 2 || (!o.trim && targetW === A.img.width && targetH === A.img.height)) return render()
+  let rendered: ReturnType<typeof run> | undefined, ownGrid = grid, nativeW: number, nativeH: number
+  if (o.trim) {
+    rendered = render()
+    const cells = rendered.report.trim.cells
+    if (!cells) return rendered
+    nativeW = cells[0]; nativeH = cells[1]
+  } else {
+    // A clear lattice at the requested (finer) count must keep its own cells.
+    if (grid.class === 'grid' && grid.profile !== 'aligned' && grid.x.count === targetW && grid.y.count === targetH) return render()
+    const free = A.readGrid()
+    if (free.class === 'exact' || free.class === 'none' || free.warp) return render()
+    nativeW = free.x.count; nativeH = free.y.count
+    ownGrid = free
+  }
+  const scale = cellScale(nativeW, nativeH, targetW, targetH)
+  if (scale < 2) return rendered ?? render()
+  rendered ??= render()
+  // The existing octave lock can recover real detail at the requested count.
+  if (rendered.report.path === 'grid-locked') return rendered
+  const { img, mask, gen, edges } = A
+  // A soft matte can shift the lock on the subject's crop and erase source details at its border.
+  if (o.trim && grid.class === 'grid' && img.data.some((v, p) => (p & 3) === 3 && v > 0 && v < 255)) return rendered
+  const read = o.trim ? A.readGrid(grid.x.count * scale, grid.y.count * scale) : grid
+  if ((read.class === 'grid' && read.profile !== 'aligned' && read.x.count === ownGrid.x.count * scale && read.y.count === ownGrid.y.count * scale) ||
+      finerDriftReading(img, ownGrid.x, ownGrid.y, scale, { mask, preset: gen.preset, edges })) return rendered
+  const nativeOpts = { ...o, targetW: nativeW, targetH: nativeH }
+  if (!o.trim) {
+    ownGrid = A.readGrid(nativeW, nativeH)
+    if (!o.background && !mask) ownGrid = alignRequestedGrid(img, ownGrid, nativeW, nativeH) ?? ownGrid
+  }
+  const native = { ...A, grid: ownGrid, fitGrid: ownGrid, kernel: undefined, memo: new Map() }
+  let lockedGrid: Grid | undefined
+  const r = keepSubject(native, nativeOpts, run(native, nativeOpts, undefined, g => { lockedGrid = g }))
+  if (r.report.route !== 'grid' || !r.report.output.colors) return rendered
+  // A full-canvas lock can lose edge capture when it replaces partial border cells.
+  if (!o.trim && enlargedGrid && lockedGrid &&
+      (lockedGrid.x.coherence < 0.9 * enlargedGrid.x.coherence || lockedGrid.y.coherence < 0.9 * enlargedGrid.y.coherence)) return rendered
+  const indexed = upscaleInteger(r.indexed, scale, scale)
+  return {
+    indexed, image: indexedToImage(indexed),
+    report: {
+      ...r.report,
+      path: 'grid-upscale-k',
+      fit: { ...r.report.fit, resized: r.report.fit.resized.map(v => v * scale), offset: r.report.fit.offset.map(v => v * scale) },
+      output: { ...r.report.output, width: targetW, height: targetH },
+      recipe: recipeOf(o), warnings: [...r.report.warnings, 'target exceeds native resolution'],
+    },
+  }
+}
+
 /**
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
@@ -950,7 +1018,7 @@ export function convert(img: Image, opts: Options = {}, bytes: Uint8Array | null
   const o = normalize(opts)
   if (isNoop(img, o)) return identity(img, o)
   const A = analysis(img, o, bytes)
-  return keepSubject(A, o, run(A, o))
+  return renderStyle(A, o)
 }
 
 const sameImage = (a: Image, b: Image) => a.width === b.width && a.height === b.height && a.data.every((v, i) => v === b.data[i])
@@ -1173,7 +1241,7 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
     let r
     try {
       r = id === 'nearest' ? nearest(A.img, o, A.fitGrid, recover ? A.grid : undefined)
-        : over ? keepSubject(A, { ...o, ...over }, run(A, { ...o, ...over })) : identity(img, o)
+        : over ? renderStyle(A, { ...o, ...over }) : identity(img, o)
     } catch (e) {
       if (!(e instanceof PixilateError)) throw e
       failed.push({ id, code: e.code, message: e.message }); firstError ??= e

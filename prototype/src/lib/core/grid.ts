@@ -668,7 +668,7 @@ function regularAxis(len: number, p: number) {
   return { period: len / n, phase: 0, cuts, count: n, elastic: false, prominence: Infinity, coherence: 1 }
 }
 
-const gcd = (a: number, b: number) => { while (b) [a, b] = [b, a % b]; return a }
+export const gcd = (a: number, b: number) => { while (b) [a, b] = [b, a % b]; return a }
 
 // Exact constant-block factorization (canonical-rgba-geometry-spike.md "Exact factorization and
 // ambiguity"). Serialized policy: cuts at phase + k*scale with partial edge cells kept as cells; a

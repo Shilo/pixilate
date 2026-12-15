@@ -392,6 +392,32 @@ describe('convert: Step 4 path table on a degraded GPT-like input', () => {
 })
 
 describe('convert: trimmed sprites on the grid route', () => {
+  it('copies the one-cell render at whole multiples of a weak spectral lattice', () => {
+    const { img } = degrade(proceduralSprites()[5].img, PRESETS['jpeg-heavy'], 1074)
+    const analysis = analyze(img)
+    expect(analysis.grid.class).toBe('weak')
+    expect(analysis.grid.warp).toBeFalsy()
+    const [w, h] = analysis.suggestedSize
+    const cellTrim = { basis: 'cells' }
+    const { report } = convert(img, { trim: cellTrim, targetW: w, targetH: h })
+    const [cols, rows] = report.trim.cells
+    for (const [trim, targetW, targetH] of [[false, w, h], [cellTrim, cols, rows]]) {
+      const native = editorCandidates(img, { trim, targetW, targetH })
+      for (const k of [2, 3]) {
+        const enlarged = editorCandidates(img, { trim, targetW: k * targetW, targetH: k * targetH })
+        if (!trim && k === 2) {
+          expect(enlarged.candidates.find(c => c.id === 'grid').report.path).toBe('grid-locked')
+          continue
+        }
+        for (const id of ['grid', 'clean']) {
+          const original = native.candidates.find(c => c.id === id)
+          const scaled = enlarged.candidates.find(c => c.id === id)
+          expect(scaled.image.data).toEqual(nn(original.image, k).data)
+        }
+      }
+    }
+  })
+
   it('keeps a drift subject report through fallback and duplicates the recovered cells at whole multiples', () => {
     const ui = proceduralSprites()[5].img
     const { img } = degrade(ui, { ...PRESETS['gpt-image-like'], marginFrac: 0.3 }, 82)
