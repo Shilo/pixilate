@@ -2,6 +2,8 @@
 
 Engine 0.16.0 · Clean profile `ai-sprite-crisp/15` · December 15, 2026
 
+To add or change a style, continue with [Building a new style](new-styles.md).
+
 ## Which style should I use?
 
 | Key | Style | Start here when… | Check before saving |
@@ -39,7 +41,8 @@ The [picker and keyboard shortcuts](../app/src/lib/copy.ts) use a fixed order. P
 | Target dimensions and fit | Applied | Applied | Applied |
 | Manual grid | Ignored | Ignored | Guides grid recovery in Faithful and Clean. Smooth and Adaptive sample the raster. |
 | Color limit | Applied | Applied | Applied |
-| Background removal and subject crop | Cut from the source before the resize | Cut from the source before the resize | Applied when requested and supported |
+| Background removal | Cut from the source before the resize | Cut from the source before the resize | Applied to the cells when requested and supported |
+| Crop empty space (app) | Cuts the finished picture | Cuts the finished picture | Cuts the finished picture |
 | Alpha | Averaged, partial alpha kept; binary with a color limit | Sampled; binary with a color limit | Binary transparent or opaque |
 
 **Background removal on Bilinear and Nearest** (CODE-DERIVED, [decision D114](planning/prototype-algorithm-design.md#deviations)). Both follow Faithful's decision. The engine finds the background on the source, makes it transparent and then resizes, so Bilinear's soft edges hold no background color. Source pixels at the edge that blend background and subject are removed first, because Nearest would copy them as a colored outline.
@@ -137,6 +140,16 @@ This conservative rule can leave a missing bar inside a closed frame. Even one n
 
 `resampleToTarget` in [resample.ts](../prototype/src/lib/core/resample.ts) area-samples premultiplied linear-light colors at four times the fitted width and height. An alpha-weighted Kuwahara filter favors low-variance regions. For each output cell, a [PixelOE](https://github.com/KohakuBlueleaf/PixelOE) contrast rule can favor a light or dark extreme. Otherwise the selector chooses the sample closest to the center-weighted perceptual mean. On thin light or dark ridges it uses an extreme from the unfiltered samples to keep contrast. Palette selection and binary alpha produce the final pixels.
 
+**The steps in order** (CODE-DERIVED):
+
+1. Area-average the fitted picture to 4 × 4 working samples per output pixel, in premultiplied linear light.
+2. Filter a copy: each sample takes the mean of the calmest of the four 3 × 3 squares that have it as a corner (Kuwahara, radius 2).
+3. Mark ridges on the unfiltered samples: thin dark or light features at least .06 lighter or darker in lightness than their surroundings. A line between two pixels is given to one of them.
+4. An output pixel is opaque when at least 8 of its 16 samples are.
+5. On a ridge, take the darkest or brightest unfiltered sample. Elsewhere take the darkest sample when the median is below the mean and the bright tail is the longer one, and the brightest in the mirrored case. Otherwise take the sample closest to the average, in which the middle four samples count most.
+6. Restore paired dark details, described below.
+7. Build the palette from the picked samples.
+
 **No averaging (D109).** Until engine 0.15.6, Smooth averaged its picked color with the local mean on large reductions. That paled colors and left gray fringes on letters and outlines, so it was removed. Smooth now keeps the sample it picked at every size, and Faithful shares this output when it has no grid.
 
 **Paired dark details.** At reductions of 4× or greater on both axes, the raster path checks for a pair of small dark marks the ordinary selection missed. Each needs a consistent dark center inside an almost opaque, lighter ring. The two centers must have similar colors and lie on the same row, two to six output pixels apart. A nearby third mark can veto the pair even if it is too faint to restore. Each restored cell takes the lightest center sample from its own source region before palette selection. This rule also applies when other styles use the raster path. It recognizes geometry, so it can preserve paired decorations as well as eyes. Tilted or off-center marks can still disappear. See the [paired detail tests](../prototype/test/raster-detail.test.js).
@@ -147,13 +160,44 @@ Smooth can discard fine texture or simplify an intentional outline. Compare it w
 
 ### 6. Adaptive
 
-[`adaptiveToTarget`](../prototype/src/lib/core/adaptive.ts) starts from Smooth's result and keeps its palette and transparency. It then reassigns colors so that each pixel matches most of its own area (a truncated distance over its 4 × 4 working samples) and differs from a neighbor only where the source shows a real edge. Textured areas become calmer patches while outlines and highlights are protected. Below two source pixels per output pixel there is nothing to choose from, and it returns Smooth's result.
+[`adaptiveToTarget`](../prototype/src/lib/core/adaptive.ts) starts from Smooth's result and keeps its transparency. It builds its palette from Smooth's pixels, with at most 64 colors, so on exact pixel art it can have fewer colors than Smooth. It then reassigns colors so that each pixel matches most of its own area (a truncated distance over its 4 × 4 working samples) and differs from a neighbor only where the source shows a real edge. Textured areas become calmer patches while outlines and highlights are protected.
+
+**The steps in order** (CODE-DERIVED, constants at the top of the file):
+
+1. Build the palette from Smooth's pixels, with the same color options.
+2. Score every palette color for every pixel: the center-weighted distance to its opaque working samples, where no sample counts for more than .08. Outliers therefore have little weight.
+3. Charge .35 × .08 for each of the four neighbors with another color. The charge falls where the source has a color or transparency step between the two pixels, to half at a contrast of .05, or .15 inside texture. Texture means more than 20 ridge pixels in a 5 × 5 window.
+4. Lock Smooth's choice on ridges outside texture, on 3 × 3 checker dithers and on every transparent pixel.
+5. Run six passes in a checkerboard order. Each pixel picks the cheapest of its own color, its neighbors' colors and its best-scoring color, never further than .12 from Smooth's original pick, with hue and saturation counted twice.
+
+It returns Smooth's pixels, with a note in the report, below two source pixels per output pixel, without an opaque color, or above 2²⁴ scores.
 
 It is never recommended automatically. **OBSERVED, local-only, not rights-cleared:** it differs from Smooth in 0–15.8% of opaque pixels, median 5.2% ([decision D113](planning/prototype-algorithm-design.md#deviations), [experiment](reviews/adaptive-style.md)).
 
 ### Shared color processing
 
-[Palette construction](../prototype/src/lib/core/palette.ts) can retain up to 256 distinct colors on qualifying exact art with Auto. Otherwise it uses variance-based box splits, weighted cluster refinement, merging and representative colors. A supplied palette constrains output colors. See [Oklab by Björn Ottosson](https://bottosson.github.io/posts/oklab/), [color math](../prototype/src/lib/core/color.ts) and the [algorithm research survey](research-spikes/algorithms/state-of-the-art.md).
+[Palette construction](../prototype/src/lib/core/palette.ts) can retain up to 256 distinct colors on qualifying exact art with Auto. Otherwise it uses variance-based box splits, weighted cluster refinement, merging and representative colors. In order (CODE-DERIVED):
+
+1. Count the distinct 8-bit colors of the cells. If the grid is exact, or at least 95% of the cells are a single source color, and there are at most 256, keep them all.
+2. Split into at most 64 boxes by variance (Wu), then refine with up to 20 rounds of weighted k-means.
+3. Merge the pair that costs least while its colors are closer than .045. A color whose nearest neighbor is further than .12 is protected, so eye whites and glints survive.
+4. With a color limit, keep merging down to it, protected colors last. A limit above 64 is capped at 64, with a warning.
+5. Each entry becomes the cell color nearest to its group's center, so the palette itself adds no mixtures. Cell colors can already be averages. Without a grid, only Clean's 25-point pick takes every color directly from the source.
+
+Clean starts from 48 colors on its source-color path and 28 on large cutouts. For smooth enlargements with a clean kernel fit, close colors merge only when they look like one color (D48).
+
+Distances are in OKLab with a corrected lightness that spreads dark tones (`toeL`). A supplied palette constrains output colors. See [Oklab by Björn Ottosson](https://bottosson.github.io/posts/oklab/), [color math](../prototype/src/lib/core/color.ts) and the [algorithm research survey](research-spikes/algorithms/state-of-the-art.md).
+
+### Background removal
+
+Off unless chosen. All six styles follow the same switch (CODE-DERIVED, [cleanup.ts](../prototype/src/lib/core/cleanup.ts)).
+
+1. **Estimate.** The border pixels are grouped by color. One color on at least 60% of the opaque border is a solid background. Two light colors that alternate regularly are a painted checkerboard. Otherwise a smooth gradient is fitted to the border. If less than 40% of the border is opaque, there is nothing to remove.
+2. **Check.** On the cells, a solid color or gradient must match at least 90% of the border within .03, and a checkerboard 60% within .035. The subject may touch at most 2% of the border. If a check fails, the picture stays as it is and the report gives the reason.
+3. **Fill** from the border inwards, so a patch of background color enclosed by the subject stays. Shadows stay too.
+4. **Specks.** Tiny floating pieces close to the background color go with it.
+
+Faithful, Clean, Smooth and Adaptive do this on their cells, before the palette. Bilinear and Nearest first make the background transparent on the source, as described above (D114). A removal that would leave nothing is refused.
 
 ## Why a style is recommended
 

@@ -62,6 +62,6 @@ Details and the full backlog are in the [testing to-do](testing-todo.md).
 
 ## How to resume
 
-1. Read [AGENTS.md](../../AGENTS.md), this page, then the [testing to-do](testing-todo.md).
+1. Read [AGENTS.md](../../AGENTS.md), this page, then the [testing to-do](testing-todo.md). For new styles, read [Building a new style](../new-styles.md): building blocks, rules, every place to change, ideas already tried and open gaps.
 2. For engine work, compare with `main` using the [style judge](../reviews/style-judge.md) on the tuning, held-out and a fresh seed base, and add a Deviations row.
 3. Treat the third real-image batch (`live3`, group V) as validation only. Do not tune on it.
