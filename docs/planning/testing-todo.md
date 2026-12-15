@@ -36,7 +36,7 @@ If there is no hard fail, score the **recommended** candidate 1–5 on each crit
 
 ## 1. Setup
 
-- [ ] [Human] Install and start the prototype: `cd prototype && npm install && npm run dev`, then open the printed local URL.
+- [ ] [Human] Install and start the prototype: `cd prototype && npm ci && npm run dev`, then open the printed local URL.
 - [ ] [Human] Create the folder `.local/live/` for input images. `node scripts/live-batch.mjs` (run from `prototype/`) creates `.local/live-out/` with outputs, one contact sheet per image and a pre-filled `results-log.md`.
 - [ ] [Human] Confirm the baseline works: `cd prototype && npm test` passes with 0 failures.
 
@@ -105,7 +105,7 @@ Do these steps for each image.
 - [ ] [Human] A painted checkerboard "transparent" background: is it removed with background auto, without eating white or grey subject parts?
 - [ ] [Human] A sprite touching the image border: background auto should refuse, with the reason shown.
 - [ ] [Human] A 256×256 input and a 2048×2048 input: both convert in a few seconds, and nothing is cut off.
-- [ ] [Human] A huge target such as 1024, or an input over 16.7 MP: expect a clear typed error, not a hang.
+- [ ] [Human] A target above 1024, or an input over 16.7 MP: expect a clear typed error, not a hang. 1024 itself is valid and must convert.
 - [ ] [Human] An empty or fully transparent image with Trim on: expect "empty-visible-region".
 - [ ] [Human] An animated GIF/WebP: expect a first-frame warning.
 - [ ] [Human] A phone photo with EXIF rotation, saved as JPEG: is the output upright?
@@ -196,7 +196,7 @@ Each item is linked to the open questions in the [design](prototype-algorithm-de
 
 The app is live at <https://shilo.github.io/pixilate/>. Its measured state and known gaps are in the [app test results](../reviews/mvp-app-test-results.md). Live images and notes stay in `.local/` under opaque IDs, as above.
 
-- [ ] [Human] **Run it.** Open the live app, or run `cd prototype && npm install`, then `cd app && npm install && npm run dev`. On a phone, open it over HTTPS or on `localhost` (for example through a USB port forward). A plain-HTTP LAN address converts but cannot show the hash.
+- [ ] [Human] **Run it.** Open the live app, or run `cd prototype && npm ci`, then `cd ../app && npm ci && npm run dev`. On a phone, open it over HTTPS or on `localhost` (for example through a USB port forward). A plain-HTTP LAN address converts but cannot show the hash.
 - [ ] [Human] **Real phones and tablets,** in portrait and landscape. Check that Save stays reachable, the keyboard does not cover the size fields, and Share works.
 - [ ] [Human] **Your own AI images** from GPT Image, Gemini, Grok and PixelLab. Note when Best is not the style you would pick.
 - [ ] [Human] **The casual flow.** Drop an image, then Save, with no other step. Check whether the detected size is right.

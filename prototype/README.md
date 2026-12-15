@@ -2,7 +2,7 @@
 
 An exploratory research prototype (`OWN-002`) of Pixilate's conversion algorithm: it turns an image (often AI "pseudo-pixel art") into pixel art at an exact, user-chosen width and height, fully client-side and deterministically. It is not the product implementation, passes no gate, and selects no production default. The UI is a plain test harness for the algorithm.
 
-[Algorithm reference](../docs/algorithm-reference.md) covers all five styles, recommendation rules, research sources and reproducible comparisons.
+[Algorithm reference](../docs/algorithm-reference.md) covers all six styles, recommendation rules, research sources and reproducible comparisons.
 
 ## Run
 
@@ -39,17 +39,19 @@ The collapsed **Custom** section holds every other option: trim, fit, route, Cle
   - `targetW`, `targetH`: required integers 1..1024.
   - `trim = false`: size from alpha > 0 bounds.
   - `fit = 'contain' | 'stretch' | 'cover'`: contain by default, anchor center.
-  - `route = 'auto' | 'grid' | 'raster'`.
-  - `cleanup = false`: `true` selects the Clean profile `ai-sprite-crisp/1`, which reports changed cells per rule.
+  - `route = 'auto' | 'grid' | 'raster' | 'adaptive'`: `auto` by default. `adaptive` is the raster route with the Adaptive labeling.
+  - `cleanup = false`: `true` selects the Clean profile `ai-sprite-crisp/15`, which reports changed cells per rule.
   - `background = false | 'auto' | { key: [r, g, b], tolerance = 0.03, connectivity: 4 | 8 }`, and `halo = false`.
   - `colors = 'auto' | 1..256`, `palette?` (`[[r, g, b], ...]`), `manualPeriod?` (`[px, py]`).
 - `convertCandidates(img, opts, bytes?) -> { candidates, recommended, analysis, failed }`. It runs the shared analysis once, then sets route and cleanup per candidate:
   - `original`: identity, only when nothing would change.
-  - `grid`: grid route, no cleanup.
-  - `clean`: the Clean profile on the grid route, or on the raster route when no grid is found.
+  - `grid`: grid route, no cleanup. Left out when no grid is found.
+  - `clean`: the Clean profile. Exact grids use the grid route, pictures without a grid the raster route, and measured or weak grids the automatic route, which uses the raster route for large opaque reductions.
   - `smooth`: raster route, no cleanup.
+  - `nearest`: a plain nearest-neighbour resize, only when the size changes and trim, background, colours, palette and manual period are all at their defaults.
 
   Identical outputs are deduped. The recommendation follows a rule table on the grid class, not a quality score.
+- `editorCandidates(img, opts, bytes?)`: the same call for the app. It keeps every style under its own id, identical or not, and always adds `nearest`, `original` (shown as Bilinear) and `adaptive`. Without a grid, `grid` is a copy of `smooth`.
 - `analyze(img, opts?, bytes?) -> { grid, generator, suggestedSize }`: targets are optional here.
 - `canonicalHash(img)`: SHA-256 over `pixilate/canonical-rgba/v1`.
 
