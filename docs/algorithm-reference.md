@@ -1,6 +1,6 @@
 # Pixilate algorithm reference
 
-Engine 0.15.1 · Clean profile `ai-sprite-crisp/12` · December 14, 2026
+Engine 0.15.2 · Clean profile `ai-sprite-crisp/13` · December 14, 2026
 
 ## Which style should I use?
 
@@ -77,6 +77,10 @@ For an unmasked conversion without trimming, background removal or a manual peri
 ### 4. Clean
 
 Clean applies [indexed cleanup](../prototype/src/lib/core/cleanup.ts) to grid recovery or, without a grid, to raster conversion. It evaluates isolated colors, pinholes, small islands and staircase corners. Strong source evidence and texture checks protect some intentional details. An isolated eye or highlight can still resemble noise.
+
+**Heavy reductions of opaque pictures (D105).** When each output pixel spans more than 16 source pixels on both axes, Clean can pick a source color directly. It looks at 25 points within each footprint, estimates the local color and boosts contrast against neighboring footprints. It uses that estimate to select one of the 25 colors, favoring the center. Auto uses up to 48 colors and joins isolated, closely matching shades. This can preserve small colored features, though some fine textures still break into dots.
+
+This path requires an opaque image with more than 256 colors and more than 64 occupied four-bit-per-channel bins. It applies when no grid was found or when a weak grid would need shrinking along both axes. An explicit grid, manual period, background removal or trim excludes it. Supplied palettes and color limits still take precedence. See the [evaluation](reviews/raster-styles.md#heavy-opaque-reductions-december-14-2026).
 
 **Large continuous-tone reductions.** For the opaque images described under Smooth, Clean combines one part selected color with nine parts coverage-weighted mean, then runs paired detail recovery. Auto tries eight colors. If more than 5% of visible cells shift by over 0.10 OKLab during quantization, it rebuilds with up to sixteen colors. The test runs before cleanup and excludes transparent padding. This gives broad, flat regions and strong boundaries. A small face or a color used only for highlights can disappear. A supplied palette or color count takes precedence. When replacing an isolated shade, Clean minimizes squared toe-OKLab distance divided by the number of neighbors of that color. The orphan pass reads earlier replacements in row order so neighbors can pair up. This can favor the top or left side of a texture. It stops after this pass, keeping protected accents and dither cells. On large transparent cutouts, Clean uses the same outline rule as Smooth. Elsewhere it keeps highlights above .65 lightness, dark ink at or below .35, and strokes at least .15 darker than the mean lightness of covered samples in the cell. For other cells it moves the target lightness 80% toward the local mean and keeps the a and b coordinates of the selected color. Clean takes the covered sample nearest to that target in OKLab. It builds up to twenty-eight colors on Auto and only joins isolated shades below 0.18 toe-OKLab distance. This keeps a bright accent from taking on the surrounding shadow color. The grid route keeps its existing cleanup.
 

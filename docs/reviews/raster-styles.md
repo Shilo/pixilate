@@ -1,5 +1,32 @@
 # Raster style evaluation
 
+## Heavy opaque reductions, December 14, 2026
+
+**CODE-DERIVED.** Above 16× on both axes, D88 already skipped the extra mean blend on opaque pictures. The selector still worked from filtered samples, with priority for thin ridges. A weak grid could instead quantize at the recovered lattice and reduce again. D105 samples the original raster once for Clean when a weak grid would need shrinking on both axes, or when there is no grid. It excludes trim, background removal, explicit grids, manual periods, alpha and limited palettes. See the [implementation](../../prototype/src/lib/core/resample.ts) and [route selection](../../prototype/src/lib/core/pipeline.ts).
+
+In each footprint take the centers of 5 × 5 equal rectangles. Form an OKLab estimate with separable weights 1, 2, 3, 2, 1. Move it away from the mean of estimates in its clipped 3 × 3 neighborhood by half their difference. Choose the sample minimizing squared OKLab distance to that guide plus 0.001 times squared distance from center in sample steps. Ties take the first in row order. Quantize with up to 48 colors on Auto, then use the shading orphan pass. The guide never supplies an output color. Quantization can still move the chosen color.
+
+**OBSERVED, local-only, not rights-cleared.** Tune on L, then freeze before viewing M. Point sampling aliased single marks, while dominant samples lost small glints. The guided pick kept more structure in reflections and colored outlines. Compare the 44 weak or absent grid presets from the third lineup round at their original dimensions, Contain, Auto, no trim or background removal. Render the source beside a fresh four-way shuffle of ec16761 Clean, D105 Clean, Nearest and Smooth. All Clean outputs have binary alpha. Nearest retained partial alpha on 21 inputs. Smooth and Nearest were byte-identical between revisions. Clean changed on 5 of 15 L, 16 of 26 M, one gallery example and neither of the two additional cutouts. All 21 nonopaque inputs kept identical Clean pixels, including the three D96 regressions and the earlier silver armor case. The remaining unchanged input had a weak grid smaller than the requested size.
+
+Means below cover changed images only. Compare the fitted picture without padding to a linear-light area reduction. Error is mean Euclidean OKLab distance. Count an edge wherever horizontally or vertically adjacent colors differ by at least 0.10 OKLab. Match at the same boundary and average per-image recall and F1. Noise is the Q4 noise orphan count per image. These measures favor correctly located transitions and penalize spurious ones. They cannot decide visual preference.
+
+| Set | Output | Colors | Noise | Error | Edge recall | Edge F1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| L (5) | ec16761 Clean | 42.0 | 29.6 | .1204 | .583 | .576 |
+| L | D105 Clean | 45.2 | 191.6 | .0742 | .834 | .720 |
+| L | Nearest | 2378.0 | 718.4 | .1257 | .643 | .560 |
+| L | Smooth | 43.8 | 385.6 | .1140 | .790 | .666 |
+| M (16) | ec16761 Clean | 28.4 | 13.6 | .1032 | .607 | .575 |
+| M | D105 Clean | 35.0 | 120.1 | .0711 | .767 | .679 |
+| M | Nearest | 1599.9 | 394.3 | .1133 | .579 | .512 |
+| M | Smooth | 33.1 | 196.4 | .0946 | .761 | .647 |
+
+**OBSERVED, local-only, not rights-cleared.** D105 had lower error and higher edge F1 than Nearest on all 22 changed images. It produced more noise orphans than ec16761 Clean on all 22. Very small lettering and dense repeating textures still break up. **UNKNOWN** which output independent raters will prefer.
+
+**OBSERVED, procedural.** Extra coverage for this scale uses all four `noGrid` generators, ten consecutive seeds per base, Stretch with each dimension floored after division by 18. Mean area error for ec16761 Clean → D105 was .0645 → .0319 at base 1000 and .0681 → .0333 at base 3000. Edge F1 rose from .278 to .411 and .242 to .390 respectively, excluding images without detected or reference edges. These are diagnostic reductions without pixel-art ground truth.
+
+**OBSERVED, procedural and local-only, not rights-cleared.** Against ec16761, one bench seed at each of bases 1000 and 3000 gave zero D40 losses. Input and default output hashes, all candidate hashes and recommendation IDs matched on 906 cases per base (2,287 and 2,285 candidate outputs). All 390 comparison cases were present in the first matrix, with no engine errors. Only one comparison input cleared the size threshold for background-off Stretch and its Clean output also matched. The style judge tied on every style across 3,361 tuning and 2,244 held-out ground-truth cases plus 399 raster cases per split. Background removal excludes D105, so the judge measures collateral changes. **VERIFIED** both committed and showcase ratchets passed without baseline edits.
+
 ## Cutout accents, December 14, 2026
 
 **CODE-DERIVED.** D87 moved the selected lightness 80% toward the mean before D89 chose a covered sample near that lightness and the original chroma. A narrow dark stroke surrounded by bright fill could therefore turn into fill before quantization. D96 keeps the original selection for ink (L ≤ .35) and for a selection at least .15 below the covered mean. The latter catches colored marks that are lighter than the ink threshold. Supported outlines still take priority. Smooth, the palette budget and cleanup are unchanged.

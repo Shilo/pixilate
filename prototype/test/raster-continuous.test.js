@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { convert, editorCandidates, indexedToImage } from '../src/lib/core/pipeline.ts'
 import { buildPalette } from '../src/lib/core/palette.ts'
 import { cleanup } from '../src/lib/core/cleanup.ts'
-import { resampleToTarget } from '../src/lib/core/resample.ts'
+import { resampleToTarget, sampleHeavyOpaque } from '../src/lib/core/resample.ts'
 import { createImage, srgbToOklab } from '../src/lib/core/color.ts'
 import { noGrid } from './synth.js'
 
@@ -133,7 +133,41 @@ it('avoids a second opaque average once each subcell covers more than 4 by 4 pix
   const smooth = convert(image, settings)
   expect(smooth.report.grid.class).toBe('none')
   expect(smooth.image).toEqual(indexedToImage(palette))
-  expect(convert(image, { ...settings, cleanup: true }).image).toEqual(indexedToImage(cleanup(palette, cells)))
+  const picks = sampleHeavyOpaque(image, targetW, targetH)
+  const clean = convert(image, { ...settings, cleanup: true })
+  expect(clean.image).toEqual(indexedToImage(cleanup(buildPalette(picks, { colors: 48 }), picks, { continuous: 'shading' })))
+  expect(clean.report.output.colors).toBeLessThanOrEqual(48)
+  expect(convert(image, { ...settings, cleanup: true, colors: 8 }).report.output.colors).toBeLessThanOrEqual(8)
+})
+
+it('rejects point aliasing without mixing two source colors into a third', () => {
+  const image = createImage(60, 20)
+  for (let x = 0; x < 60; x++) for (let y = 0; y < 20; y++) {
+    const white = (x >= 20 && x < 40) !== (x % 20 === 10 && y === 10)
+    image.data.set(white ? [255,255,255,255] : [0,0,0,255], 4 * (60 * y + x))
+  }
+  const picks = sampleHeavyOpaque(image, 3, 1)
+  expect([...picks.alpha]).toEqual([255,255,255])
+  expect(picks.lab[0]).toBe(0)
+  expect(picks.lab[3]).toBeCloseTo(1, 5)
+  expect(picks.lab[6]).toBe(0)
+})
+
+it('bypasses a weak partial grid only for heavy automatic Clean reductions', () => {
+  const image = createImage(320, 320)
+  for (let y = 0; y < 320; y++) for (let x = 0; x < 320; x++) {
+    const patch = x < 60 && y < 60 ? (Math.floor(x / 6) + Math.floor(y / 7)) % 2 * 40 : 0
+    image.data.set([(x >> 1) + patch, (y >> 1) + patch, ((x + y) >> 2) + patch, 255], 4 * (320 * y + x))
+  }
+  const settings = { targetW: 16, targetH: 16, cleanup: true }
+  const clean = convert(image, settings)
+  expect(clean.report.grid.class).toBe('weak')
+  expect(clean.report.route).toBe('raster')
+  expect(convert(image, { ...settings, route: 'grid' }).report.route).toBe('grid')
+  expect(convert(image, { ...settings, targetW: 20, targetH: 20 }).report.route).toBe('grid')
+  const { candidates } = editorCandidates(image, settings)
+  expect(candidates.find(c => c.id === 'clean').image).toEqual(clean.image)
+  expect(candidates.find(c => c.id === 'grid').report.route).toBe('grid')
 })
 
 it('keeps dark ink, relative shadows and bright glints in mixed cutout cells', () => {
