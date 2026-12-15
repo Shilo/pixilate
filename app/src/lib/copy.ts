@@ -55,6 +55,9 @@ export function reason(rec: Pick<Recommendation, 'rule' | 'evidence'> | null, gr
     case 'smooth-upscale-off-target': return t('reasonUpscale')
     case 'light-touch-clean': return t('reasonLight')
     case 'noisy-grid-clean': return t('reasonNoisy')
+    case 'heavy-clean': return t('reasonHeavy')
+    case 'own-size-clean': return t('reasonOwnSize')
+    case 'weak-grid': return t('reasonWeakGrid')
     case 'grid':
       if (ev.includes('reduction')) return t('reasonSmall')
       if (ev.includes('Clean identical')) return t('reasonSame')

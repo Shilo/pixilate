@@ -6,7 +6,7 @@
 - **That defect is fixed (D100).** Faithful and Clean reductions left empty rows or columns on opaque pictures. They now fill the frame.
 - **Faithful for a faint grid at its own size: dropped.** It had five style-judge D40 losses. The diagnosis below finds no sampling bug and no principled gate.
 
-The recommendation rules are unchanged from 4449b09 (engine 0.15.0). A fresh blind line-up is ready for the raters to pick again.
+The recommendation rules are unchanged from 4449b09 (engine 0.15.0). A fresh blind line-up is ready for the raters to pick again. Those picks and the rules they led to are in [round three](recommend-round3.md).
 
 ## Evidence class
 

@@ -27,7 +27,7 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.5', constants: 77 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.6', constants: 77 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/14' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -420,8 +420,7 @@ function run(A: Analysis, o: NormalizedOptions) {
   const exact = grid.class === 'exact', hasGrid = grid.class !== 'none'
   // D105, D106: a lattice that itself needs reduction discards detail twice, however clear it is.
   // Respect a requested grid and keep exact art, native-size recovery and cutouts unchanged.
-  const heavy = o.cleanup && !o.background && !o.trim && !o.manualPeriod && o.route !== 'grid' &&
-    !exact && heavyOpaque(img, grid, o)
+  const heavy = o.cleanup && o.route !== 'grid' && heavyOpaque(img, grid, o)
   let route = o.route === 'auto' ? (hasGrid && !heavy ? 'grid' : 'raster') : o.route
   if (!hasGrid) warnings.push('no reliable source grid detected')
   if (route === 'grid' && !hasGrid) { warnings.push('grid route refused: used raster'); route = 'raster' }
@@ -928,6 +927,8 @@ const sameImage = (a: Image, b: Image) => a.width === b.width && a.height === b.
 const REC_RAMP = 0.15 // smooth-upscale evidence: rampShare threshold (same as the d2 fallback)
 const REC_OFF = 2 // lattice vs fitted target cells >= 2x off on an axis: the lattice disagrees with the target
 const REC_REDUCE = 1.25 // min(basis / resized) >= this is a reduction; Clean is never recommended there
+const REC_WEAK_CELL = 5 // D107: a weak lattice's cells must be at least this many px for Faithful
+const REC_WEAK_EDGE = 0.2 // D107: ...and an accepted drift reading or at least this edge support on both axes
 const REC_AGREE = 97 // percent of union-opaque output pixels on which grid and clean agree (light touch)
 const REC_SAME2 = 0.05 * 0.05 // squared raw OKLab distance for "same colour" in the agreement count
 const REC_COV = 0.03 // Clean may lower outline coverage by at most this
@@ -1010,7 +1011,9 @@ function rasterKind({ data }: Image) {
   return opaque ? 'opaque' : clear * 4 >= data.length * 0.05 && 'cutout'
 }
 
+/** D105, D106: the sizes, options and pictures on which Clean picks source colours. D104 recommends Clean there without a clear grid. */
 function heavyOpaque(img: Image, grid: Grid, o: NormalizedOptions) {
+  if (o.background || o.trim || o.manualPeriod || grid.class === 'exact') return false
   const { fw, fh, crop } = fitBox(img.width, img.height, o.targetW!, o.targetH!, o.fit)
   const w = crop ? crop[2] - crop[0] : img.width, h = crop ? crop[3] - crop[1] : img.height
   // Near its own size, or at half of it, a clear lattice still maps cells to pixels: keep that route (D106).
@@ -1034,17 +1037,33 @@ function limitedPalette(img: Image) {
 }
 
 /** Rule table -> { id, rule, evidence }; the first matching rule wins. */
-function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], alias: Record<string, string>, original: boolean, manual = false) {
+function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], alias: Record<string, string>, original: boolean, o: NormalizedOptions) {
   const r1 = (v: number) => Math.round(v * 10) / 10, r2 = (v: number|null) => Math.round(v! * 100) / 100
   if (original) return { id: 'original', rule: 'identity', evidence: 'recommended original: the target equals the source and no stage is requested' }
   // D66: a user-set grid (manualPeriod) on a none/weak lattice skips the no-grid and off-target smooth rules; the
   // grid/Clean choice below still runs, and convertCandidates reports it as rule 'manual-grid'
-  const vouched = manual && (cls === 'none' || cls === 'weak')
-  if (!vouched && (cls === 'none' || cls === 'weak')) return { id: 'smooth', rule: 'no-grid', evidence: `recommended smooth: grid class ${cls}` }
+  const trim = !!o.trim, vouched = !!o.manualPeriod && (cls === 'none' || cls === 'weak'), weak = !vouched && cls === 'weak'
+  // D104: above 16x on both axes Clean picks real source colours (D105), where Smooth's averages blur the detail. Not on
+  // a clear grid (D106), where the blind raters agreed on no style
+  if (alias.clean && (cls === 'none' || cls === 'weak') && heavyOpaque(A.img, A.grid, o))
+    return { id: 'clean', rule: 'heavy-clean', evidence: `recommended clean: an opaque picture reduced more than 16x on both axes (grid class ${cls})` }
+  if (!vouched && cls === 'none') return { id: 'smooth', rule: 'no-grid', evidence: `recommended smooth: grid class ${cls}` }
   if (cls === 'exact' && A.grid.confidence === 1) return { id: 'grid', rule: 'exact', evidence: 'recommended grid: exact grid' }
   const gc = candidates.find((c) => c.id === alias.grid)
+  if (!gc && weak) return { id: 'smooth', rule: 'no-grid', evidence: `recommended smooth: grid class ${cls}` }
   if (!gc) return { id: alias.clean ? 'clean' : 'smooth', rule: 'grid-failed', evidence: 'recommended fallback: the grid candidate failed' }
-  const [bw, bh] = gc.report.fit.basis, [fw, fh] = gc.report.fit.resized
+  const [bw, bh] = gc.report.fit.basis, [fw, fh] = gc.report.fit.resized, own = gc.report.path === 'grid-locked' && !trim // one cell per pixel: the lattice's own size or its lock window
+  // D107: a weak lattice gets Faithful only at exactly its own size (the suggested size; a weak count is not trusted
+  // within the lock window), on the untrimmed frame, with cells of at least REC_WEAK_CELL px and both axes confirmed
+  if (weak) {
+    const cell = Math.min(A.grid.x.period, A.grid.y.period), edge = Math.min(A.grid.x.support ?? 0, A.grid.y.support ?? 0)
+    const drift = A.grid.evidence.some((e) => e.startsWith('drift: accepted')) // D98 checked flat, even cells on both axes
+    const why = trim ? 'Trim is on' : !own || bw !== fw || bh !== fh ? `the ${fw}x${fh} target is not the ${bw}x${bh} lattice`
+      : cell < REC_WEAK_CELL ? `cells of ${r2(cell)} px < ${REC_WEAK_CELL}`
+      : !drift && edge < REC_WEAK_EDGE ? `edge support ${r2(edge)} < ${REC_WEAK_EDGE} without an accepted drift reading` : null
+    if (why) return { id: 'smooth', rule: 'no-grid', evidence: `recommended smooth: grid class weak and ${why}` }
+    return { id: 'grid', rule: 'weak-grid', evidence: `recommended grid: the weak ${bw}x${bh} lattice at its own size (cells ${r2(cell)} px)` }
+  }
   const off = Math.max(bw / fw, fw / bw, bh / fh, fh / bh), red = Math.min(bw / fw, bh / fh)
   const ramp = A.ramp ?? rampShare(A.img), d2 = A.grid.profile === 'd2'
   if (!vouched && ramp >= REC_RAMP && !d2 && off >= REC_OFF)
@@ -1060,6 +1079,10 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
     if (covOk && same * 100 >= REC_AGREE_NOISY * n) { const ix = indexImage(gc.image); noisePx = ix.opaque ? q4(ix).noise : 0; noise = ix.opaque ? noisePx / ix.opaque : 0 }
     if (noise! >= REC_NOISE && noisePx >= REC_NOISE_MIN) // null (not measured) never passes
       return { id: 'clean', rule: 'noisy-grid-clean', evidence: `recommended clean: noisy grid (noise orphans ${r1(100 * noise!)} % of opaque >= ${100 * REC_NOISE} %, ${noisePx} px >= ${REC_NOISE_MIN}, agreement ${r1(pct)} % >= ${REC_AGREE_NOISY} %, outline ${outline})` }
+    // D108: at a confident lattice's own size Clean, within the noisy-grid gates (outline coverage kept, agreement >=
+    // REC_AGREE_NOISY %, at least REC_NOISE_MIN noise-orphan pixels to tidy), so it does not delete content
+    if (own && cls === 'grid' && noise !== null && noisePx >= REC_NOISE_MIN)
+      return { id: 'clean', rule: 'own-size-clean', evidence: `recommended clean: the ${bw}x${bh} lattice at its own size (noise orphans ${noisePx} px >= ${REC_NOISE_MIN}, agreement ${r1(pct)} % >= ${REC_AGREE_NOISY} %, outline ${outline})` }
     const why = noise === null ? '' : noise >= REC_NOISE ? `; noise orphans ${r1(100 * noise)} % but ${noisePx} px < ${REC_NOISE_MIN}` : `; noise orphans ${r1(100 * noise)} % < ${100 * REC_NOISE} %`
     return { id: 'grid', rule: 'grid', evidence: `recommended grid: Clean declined (${!agreeOk ? `agreement ${r1(pct)} % < ${REC_AGREE} %` : `outline coverage ${r2(ccv)} < ${r2(cg)} - ${REC_COV}`}${why})` }
   }
@@ -1075,11 +1098,15 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
  * clean (automatic route, including D105 on weak grids), smooth (raster route, cleanup off).
  * Nearest is preferred for integer pixel-art enlargements and exact block recovery.
  * Identical outputs are deduped (the earlier id survives). Recommendation (recommend(), first match):
- * original when present; class none/weak -> smooth, unless the user set the grid (manualPeriod: rule manual-grid,
+ * original when present; an opaque picture with no or a weak grid on Clean's D105 path (above 16x on both axes) ->
+ * clean (D104); class none -> smooth, unless the user set the grid (manualPeriod: rule manual-grid,
  * the grid/Clean choice below without the off-target rule; D66); exact at confidence 1 -> grid; grid failed -> clean
- * else smooth; smooth-upscale evidence with a d1 lattice >= 2x off the target -> smooth; Clean when it
- * is a light touch (>= 97 % pixel agreement with grid, outline coverage kept; d1, no reduction), or when
- * the grid output is noisy (noise orphans >= 4 % of opaque pixels) and agreement >= 90 % (D55); else grid.
+ * else smooth (smooth when weak); a weak lattice -> grid at exactly its own size, untrimmed, cells >= 5 px, drift
+ * accepted or edge support >= 0.2 on both axes, else smooth (D107); smooth-upscale evidence with a d1 lattice >= 2x
+ * off the target -> smooth; Clean when it is a light touch (>= 97 % pixel agreement with grid, outline coverage kept;
+ * d1, no reduction), or when the grid output is noisy (noise orphans >= 4 % of opaque pixels) and agreement >= 90 %
+ * (D55), or at a grid-class lattice's own size (grid-locked), untrimmed, with outline coverage kept, agreement >= 90 %
+ * and >= 12 noise-orphan pixels (D108); else grid.
  */
 export function convertCandidates(img: Image, opts: Options = {}, bytes: Uint8Array | null = null) {
   return buildCandidates(img, opts, bytes)
@@ -1142,7 +1169,7 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
   if (!candidates.length) throw firstError
   let rule = recover ? { id: 'nearest', rule: 'exact-blocks', evidence: `recommended nearest: one pixel per uniform ${x.period}x${y.period} block` }
     : integerArt ? { id: 'nearest', rule: 'integer-scale', evidence: 'recommended nearest: integer enlargement of exact pixel art' }
-    : recommend(A, cls, candidates, alias, specs[0][0] === 'original', !!o.manualPeriod)
+    : recommend(A, cls, candidates, alias, specs[0][0] === 'original', o)
   if (o.manualPeriod && (cls === 'none' || cls === 'weak') && rule.rule !== 'identity' && rule.rule !== 'grid-failed') // D66
     rule = { id: rule.id, rule: 'manual-grid', evidence: `recommended ${rule.id}: your pixel grid (${A.grid.x.count}×${A.grid.y.count})` }
   if (styles) {

@@ -53,7 +53,7 @@ test('samples follow the real import path and help and theme controls work', asy
   const notes = page.locator('.style-info .notes')
   await expect(notes).toBeHidden()
   await page.locator('.style-info summary').click()
-  await expect(notes).toContainText('Redraws the whole picture at your size.')
+  await expect(notes).toContainText("You're making it much smaller, so Clean keeps the picture's own colors") // D104
   await expect(notes).toContainText('compatibility mode')
   expect(errors).toEqual([])
 })
