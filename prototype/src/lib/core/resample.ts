@@ -1,7 +1,55 @@
 import type { Image, Indexed, Numbers } from './types.ts'
 // Steps 5b and 8: illustration-path resampling and native -> target reduction (contract: algorithm-design.md).
-import { SRGB_TO_LINEAR, linearToOklab, toe } from './color.ts'
+import { SRGB_TO_LINEAR, linearToOklab, srgbToOklab, toe } from './color.ts'
 import { PixilateError } from './canonical.ts'
+
+/** D105: choose a real source colour in each large opaque footprint. A tent
+ * estimate suppresses aliasing, but is only a guide, never the output colour.
+ * Revisit the 25 samples to keep scratch space proportional to target size. */
+export function sampleHeavyOpaque({ data, width, height }: Image, w: number, h: number) {
+  const lab = new Float32Array(3 * w * h), means = new Float64Array(lab.length)
+  const samples = new Float64Array(75), goal = new Float64Array(3)
+  for (let pass = 0; pass < 2; pass++) for (let p = 0; p < w * h; p++) {
+    const x = p % w, y = Math.floor(p / w)
+    for (let i = 0; i < 25; i++) {
+      const u = i % 5, v = Math.floor(i / 5)
+      const sx = Math.floor((x + (u + 0.5) / 5) * width / w)
+      const sy = Math.floor((y + (v + 0.5) / 5) * height / h)
+      const off = 4 * (sy * width + sx)
+      srgbToOklab(data[off], data[off + 1], data[off + 2], samples, 3 * i)
+      if (!pass) {
+        const weight = (3 - Math.abs(u - 2)) * (3 - Math.abs(v - 2))
+        for (let c = 0; c < 3; c++) means[3 * p + c] += weight * samples[3 * i + c]
+      }
+    }
+    if (!pass) {
+      for (let c = 0; c < 3; c++) means[3 * p + c] /= 81
+      continue
+    }
+    // Restore half the local contrast in the guide. Prefer the centre when
+    // colours are similar so a distant edge cannot pull a line sideways.
+    goal.fill(0)
+    let n = 0
+    for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) {
+      for (let i = Math.max(0, x - 1); i <= Math.min(w - 1, x + 1); i++) {
+        for (let c = 0; c < 3; c++) goal[c] += means[3 * (j * w + i) + c]
+        n++
+      }
+    }
+    for (let c = 0; c < 3; c++) {
+      const mean = means[3 * p + c]
+      goal[c] = mean + 0.5 * (mean - goal[c] / n)
+    }
+    let best = Infinity, pick = 0
+    for (let i = 0; i < 25; i++) {
+      let cost = 0.001 * ((i % 5 - 2) ** 2 + (Math.floor(i / 5) - 2) ** 2)
+      for (let c = 0; c < 3; c++) cost += (samples[3 * i + c] - goal[c]) ** 2
+      if (cost < best) { best = cost; pick = i }
+    }
+    for (let c = 0; c < 3; c++) lab[3 * p + c] = samples[3 * pick + c]
+  }
+  return { w, h, lab, alpha: new Uint8Array(w * h).fill(255), dominance: new Float32Array(w * h) }
+}
 
 /** Exact box-filter taps (fractional coverage) mapping length `src` onto `dst` samples. */
 function boxTaps(src: number, dst: number) {
