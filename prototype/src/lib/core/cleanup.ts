@@ -238,7 +238,8 @@ function nativeOpening(src: Indexed, w: number, h: number, x: number, y: number,
  * (no 4-neighbour of its own colour) takes the neighbouring colour nearest to what the source shows in that cell,
  * when it lies within CALM_TAU (toe-OKLab, a and b differences times CALM_HUE). Only strays move, so areas keep
  * their colours, and a contrasting dot or a distinct hue is out of reach. Two passes: the first can leave a new
- * stray beside a cell it moved. Dither and pure cells stay. Pictures with fewer than CALM_AREA opaque cells per
+ * stray beside a cell it moved. Dither, pure cells and straight diagonals of at least three cells stay.
+ * Pictures with fewer than CALM_AREA opaque cells per
  * colour in use are left alone: there a single cell is as likely drawn as noise (small sprites).
  */
 export function calmStrays(indexed: Indexed, cells: { lab: Float32Array; pure?: Uint8Array }, area = CALM_AREA) {
@@ -255,6 +256,13 @@ export function calmStrays(indexed: Indexed, cells: { lab: Float32Array; pure?: 
       const p = y * w + x, v = old[p]
       if (v < 0 || dither[p] || cells.pure?.[p]) continue
       if ((x && old[p - 1] === v) || (x + 1 < w && old[p + 1] === v) || (y && old[p - w] === v) || (y + 1 < h && old[p + w] === v)) continue
+      const matches = (dx: number, dy: number) =>
+        x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h && old[p + dy * w + dx] === v
+      const diagonal = (dy: number) => {
+        const left = matches(-1, -dy), right = matches(1, dy)
+        return (left && (right || matches(-2, -2 * dy))) || (right && matches(2, 2 * dy))
+      }
+      if (diagonal(1) || diagonal(-1)) continue
       let best = v, dist = CALM_TAU * CALM_TAU
       for (const [dx, dy] of NB8) {
         const nx = x + dx, ny = y + dy

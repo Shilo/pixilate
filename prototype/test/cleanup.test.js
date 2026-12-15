@@ -294,6 +294,13 @@ describe('calmStrays (D117)', () => {
     expect(calm(field(9, 9, [[4, 4, 1]]), 1).recoloured).toBe(0)
   })
 
+  it('keeps a one-cell diagonal of near shades, including both endpoints', () => {
+    for (const slope of [1, -1]) {
+      const ix = field(24, 24, Array.from({ length: 5 }, (_, i) => [8 + i, 12 + slope * i, 1]))
+      expect(calmStrays(ix, cells(ix)).index).toEqual(ix.index)
+    }
+  })
+
   it('follows the source colour of the cell, not the colour it was given', () => {
     const ix = field(9, 9, [[4, 4, 1], [5, 4, 2], [5, 5, 2]]), c = cells(ix)
     c.lab.set(CP.subarray(6, 9), 40 * 3) // the source shows the green tint here

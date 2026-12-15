@@ -13,7 +13,7 @@ const TAU_MERGE = 0.045, TAU_PROTECT = 0.12, MAX_LLOYD = 20, K_MAX = 64
 // (MID_BAND .. 1 - MID_BAND) of the centroid axis (overlapping, not separable, clusters).
 const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10, MID_BAND = 1 / 3, MID_SHARE = 0.1
 // D116 area split (see splitAreas)
-const AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_KAPPA = 0.5, AREA_STEP = 0.4, AREA_SETTLE = 8
+const AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_KAPPA = 0.5, AREA_STEP = 0.6, AREA_SETTLE = 8
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
 const BINS = 32, S1 = BINS + 1, LO = [0, -0.25, -0.33], HI = [1, 0.28, 0.21]
 
@@ -83,7 +83,7 @@ function wu(U: Numbers, wt: Numbers, nu: number, k: number) {
 }
 
 /**
- * buildPalette(cells, { colors: 'auto' | number, palette?: Uint8Array (flat RGB), exact?: boolean, kernelRms?: number | null })
+ * buildPalette(cells, { colors, palette, exact, kernelRms })
  * -> Indexed { w, h, index, palette (OKLab), rgb (flat RGB8, the rendered bytes), warnings }.
  * Transparent cells get -1. `palette`: imported RGB entries, nearest-entry snap (rendered byte-exact).
  * `exact` (class 'exact', or ≥ 95% of cells `pure`; colors 'auto'; ≤ 256 unique colors, else Wu as
@@ -219,12 +219,18 @@ export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = f
   for (let q = 0; q < k; q++) if (alive[q]) slot[q] = K++
   for (let i = 0; i < nu; i++) uCluster[i] = slot[root(assign[i])]
   // D116: give back separately drawn areas that merging joined, where the picture has room for more colours
-  K = splitAreas(cells, cellU, uCluster, U, wt, K, Math.min(K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
+  const splitK = splitAreas(cells, cellU, uCluster, U, wt, K, Math.min(K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
+  K = splitK ?? K
   // entry = medoid (member nearest the cluster's centroid)
   const M = new Float64Array(K * 3), W = new Float64Array(K), bestD = new Float64Array(K).fill(Infinity), med = new Int32Array(K)
-  for (let i = 0; i < nu; i++) { const s = uCluster[i]; W[s] += wt[i]; for (let a = 0; a < 3; a++) M[s * 3 + a] += wt[i] * U[i * 3 + a] }
+  if (splitK === null) {
+    for (let q = 0; q < k; q++) if (alive[q]) M.set(C.subarray(q * 3, q * 3 + 3), slot[q] * 3)
+  } else {
+    for (let i = 0; i < nu; i++) { const s = uCluster[i]; W[s] += wt[i]; for (let a = 0; a < 3; a++) M[s * 3 + a] += wt[i] * U[i * 3 + a] }
+    for (let s = 0; s < K; s++) for (let a = 0; a < 3; a++) M[s * 3 + a] /= W[s]
+  }
   for (let i = 0; i < nu; i++) {
-    const s = uCluster[i], dL = U[i * 3] - M[s * 3] / W[s], da = U[i * 3 + 1] - M[s * 3 + 1] / W[s], db = U[i * 3 + 2] - M[s * 3 + 2] / W[s]
+    const s = uCluster[i], dL = U[i * 3] - M[s * 3], da = U[i * 3 + 1] - M[s * 3 + 1], db = U[i * 3 + 2] - M[s * 3 + 2]
     const dd = dL * dL + da * da + db * db
     if (dd < bestD[s]) { bestD[s] = dd; med[s] = i }
   }
@@ -284,23 +290,24 @@ function splitGate(cells: Cells, cellU: Int32Array, assign: Int32Array, U: Float
 }
 
 /**
- * D116: splitAreas(...) -> K. Merging compares colours only, so a chain of close shades can join areas that
+ * D116: splitAreas(...) returns the new palette size, or null when it makes no split.
+ * Merging compares colours only, so a chain of close shades can join areas that
  * were drawn apart: dark rock, roof and night sky, or grey stone and tan skin. This puts them back, judged by
  * where the colours lie in the picture. `label` (unique colour -> cluster, changed in place) and K are the merged
  * clusters; distances are toe-OKLab with the a and b differences times AREA_HUE.
  *  - Every cluster is cut in two at its mean along lightness, a and b, each refined by one 2-means step.
  *  - A cut counts when both sides hold AREA_MIN cells, their centres lie AREA_TAU apart, and neighbouring cells
- *    fall on the same side clearly more often than chance (Cohen's kappa >= AREA_KAPPA). Sampling noise and
- *    texture are scattered, so they never pass, however far apart their colours are.
+ *    fall on the same side clearly more often than chance (Cohen's kappa >= AREA_KAPPA), which rejects scattered
+ *    noise. Structured texture can still pass.
  *  - The border must also show a step: across it the colour changes by AREA_STEP of the distance between the
  *    centres on average. A gradient has no such border, and cutting it would only add bands and speckle.
- *  - The best cut goes first: squared centre distance x square root of the smaller side's weight x kappa^2. The root
+ *  - The best cut goes first: squared centre distance x the square root of the Ward weight x kappa^2. The root
  *    lets a small, clearly different material win over one more step of a large texture.
  *  - After the last cut every colour settles on its nearest centre (at most AREA_SETTLE k-means rounds).
  * With fewer than AREA_CELLS cells per colour, `max` <= K and nothing changes: small sprites keep their palette.
  */
 function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, toeU: Float64Array, wt: Float64Array, K: number, max: number) {
-  if (K >= max) return K
+  if (K >= max) return null
   const nu = wt.length, U = toeU.map((v, i) => (i % 3 ? v * AREA_HUE : v)), before = K
   /** Best cut of cluster q: { gain, side } with side 0 | 1 per unique colour (-1 outside q), or null. */
   const cut = (q: number) => {
@@ -352,7 +359,7 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, toeU:
     for (let i = 0; i < nu; i++) if (side[i] === 1) label[i] = K
     cuts[b] = cut(b); cuts[K] = cut(K); K++
   }
-  if (K === before) return K
+  if (K === before) return null
   for (let it = 0; it < AREA_SETTLE; it++) {
     const C = new Float64Array(K * 3), W = new Float64Array(K)
     for (let i = 0; i < nu; i++) { const q = label[i]; W[q] += wt[i]; for (let a = 0; a < 3; a++) C[q * 3 + a] += wt[i] * U[i * 3 + a] }

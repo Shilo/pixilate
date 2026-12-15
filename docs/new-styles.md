@@ -51,7 +51,7 @@ Bilinear and Nearest skip all of this. They work on RGBA and return through `dir
 | `reduceToTarget` | `resample.ts` | Shrinks indexed pixels by coverage while keeping outlines and small features. |
 | `upscaleInteger` | `resample.ts` | Whole-number enlargement. |
 | `buildPalette` | `palette.ts` | Palette from cells: automatic, limited or supplied. |
-| `tidyPalette`, `cleanup` | `cleanup.ts` | Clean's palette folding and stray-pixel rules. |
+| `calmStrays`, `cleanup` | `cleanup.ts` | Clean's near-shade stray replacement and other cleanup rules. |
 | `ditherMask` | `cleanup.ts` | Marks 3 × 3 checker dithers so that no pass destroys them. |
 | `removeBackground`, `peelBlends` | `cleanup.ts` | Background removal on cells and its soft rim. |
 | `repair` | `stroke.ts` | Reconnects broken thin lines, checked against the source. |
