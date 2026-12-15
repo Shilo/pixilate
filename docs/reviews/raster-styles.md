@@ -1,5 +1,29 @@
 # Raster style evaluation
 
+## Smooth without averaging, December 15, 2026 (D109)
+
+**OBSERVED, local-only, not rights-cleared** Every Smooth output that changed since `887e3e3` on the local AI images at 48, 96 and 128 px (63 pairs), shown as blind shuffled pairs beside the source. GPT 6.2 Sol and Claude Fable 5.2 voted independently. Cells are averaging better / tie / picked samples better.
+
+| Pictures | Sol | Fable |
+| --- | ---: | ---: |
+| Transparent cutouts (36) | 11 / 14 / 11 | 4 / 10 / 22 |
+| Opaque (27) | 14 / 0 / 13 | 7 / 0 / 20 |
+| All (63) | 25 / 14 / 24 | 11 / 10 / 42 |
+
+Fable's reasons were faded color, gray specks in lettering and softer outlines. With one rater even and the other clearly against, the averaging was removed. The sections below that describe it are history.
+
+## Clean without averaging, December 15, 2026 (D110)
+
+**OBSERVED, local-only, not rights-cleared** 28 blind sheets at 96 and 128 px: 16 opaque, 12 cutouts. Each shows the source beside shuffled columns of Smooth, Nearest, averaging Clean, source-color Clean and Clean from `887e3e3`; identical outputs share a column. The same two raters ranked them. Cells are source-color Clean ranked higher / tied / lower, opaque sheets only.
+
+| Source-color Clean against | Sol | Fable |
+| --- | ---: | ---: |
+| Averaging Clean | 15 / 1 / 0 | 15 / 1 / 0 |
+| Smooth | 8 / 0 / 8 | 12 / 0 / 4 |
+| Nearest | 4 / 0 / 12 | 6 / 0 / 10 |
+
+Averaging turned blue, red and gold details brown and gray. Nearest keeps thousands of colors, which breaks the clean palette the app promises, so Clean is recommended. Both raters preferred Smooth on two flat poster-like pictures. All cutout outputs are identical with and without the change.
+
 ## Heavy opaque reductions, December 14, 2026
 
 **CODE-DERIVED.** Above 16× on both axes, D88 already skipped the extra mean blend on opaque pictures. The selector still worked from filtered samples, with priority for thin ridges. A weak grid could instead quantize at the recovered lattice and reduce again. D105 samples the original raster once for Clean when a weak grid would need shrinking on both axes, or when there is no grid. It excludes trim, background removal, explicit grids, manual periods, alpha and limited palettes. See the [implementation](../../prototype/src/lib/core/resample.ts) and [route selection](../../prototype/src/lib/core/pipeline.ts).

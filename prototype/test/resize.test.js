@@ -31,8 +31,8 @@ describe('resizeImage', () => {
     const a = resizeImage(src, 40, 90), b = resizeImage(src, 40, 90)
     expect(a.data).toEqual(b.data)
     // Pinned hashes: a change here is an engine behaviour change (record it as a Deviations row).
-    expect(await canonicalHash(a)).toMatchInlineSnapshot(`"4e2c776db58b741becffad2ae5acb7a71736c784514e099121b639ed5c57c899"`)
-    expect(await canonicalHash(resizeImage(src, 13, 7))).toMatchInlineSnapshot(`"ffb2966f0c95662149a46310a7ed3b9794ad4577b10e1c87be6885dae1393e7b"`)
+    expect(await canonicalHash(a)).toMatchInlineSnapshot(`"7768a65bca015a84c01aee18c0042ec6285c9e168b0d072f8a99bd9a78adf36c"`)
+    expect(await canonicalHash(resizeImage(src, 13, 7))).toMatchInlineSnapshot(`"617c85663be7f5b2698fbdcf2ff50f88562a676a08e7ed964acbd8e7d7e11aeb"`)
     expect(await canonicalHash(resizeImage(src, 300, 200))).toMatchInlineSnapshot(`"2827cebf8f097fa7753964cad61204a8323730a12f9d5d4a4c804fe8ea07d337"`)
   })
 
@@ -59,8 +59,8 @@ describe('resizeImage', () => {
 
   test('a linear ramp is reproduced when reducing and when enlarging', () => {
     const ramp = make(256, 2, (x) => [x, 255 - x, x >> 1, 255])
-    const down = resizeImage(ramp, 64, 2) // area of 4 values: 4i + 1.5
-    for (let i = 0; i < 64; i++) expect(Math.abs(px(down, i, 0)[0] - (4 * i + 1.5))).toBeLessThanOrEqual(0.5)
+    const down = resizeImage(ramp, 64, 2) // symmetric triangle: 4i + 1.5 away from the clipped ends
+    for (let i = 1; i < 63; i++) expect(Math.abs(px(down, i, 0)[0] - (4 * i + 1.5))).toBeLessThanOrEqual(0.5)
     const small = make(16, 1, (x) => [16 * x, 0, 0, 255])
     const up = resizeImage(small, 64, 1) // bilinear: centre at (i + 0.5) / 4 - 0.5 source px, edges clamped
     for (let i = 0; i < 64; i++) {

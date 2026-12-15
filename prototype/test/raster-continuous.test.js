@@ -12,48 +12,42 @@ const opts = { targetW: 24, targetH: Math.round(24 * img.height / img.width), fi
 it('forms a same-shade pair instead of swapping neighboring isolated shades', () => {
   const source = {
     w: 2, h: 1, index: Int16Array.of(0, 1),
-    palette: Float32Array.of(0.4, 0, 0, 0.5, 0, 0),
+    palette: Float32Array.of(0.4, 0, 0, 0.45, 0, 0),
     rgb: Uint8Array.of(72, 72, 72, 99, 99, 99),
   }
-  const result = cleanup(source, { dominance: Float32Array.of(0.3, 0.3) }, { continuous: 'poster' })
+  const result = cleanup(source, { dominance: Float32Array.of(0.3, 0.3) }, { continuous: 'shading' })
   expect([...result.index]).toEqual([1, 1])
   expect(result.changed.orphan).toBe(1)
   expect([...source.index]).toEqual([0, 1])
 })
 
-it('joins only similar shades in Smooth and protects a high-contrast pupil in both styles', () => {
+it('joins only similar shades in shading mode and protects a high-contrast pupil in both modes', () => {
   const source = {
     w: 5, h: 3, index: Int16Array.of(1,0,0,0,2, 0,0,2,0,0, 0,0,0,0,0),
     palette: Float32Array.of(0.6,0,0, 0.62,0,0, 0.1,0,0),
     rgb: Uint8Array.of(128,128,128, 134,134,134, 3,3,3),
   }
-  for (const continuous of ['poster','shading']) {
+  for (const continuous of ['sprite','shading']) {
     const { index } = cleanup(source, { dominance: new Float32Array(15) }, { continuous })
     expect(index[0]).toBe(0)
-    expect(index[4]).toBe(continuous === 'poster' ? 0 : 2)
+    expect(index[4]).toBe(2)
     expect(index[7]).toBe(2)
   }
 })
 
-function sampled(source, continuous) {
-  const cells = resampleToTarget(source, opts.targetW, opts.targetH, continuous ? 0.5 : 0)
-  const ix = buildPalette(cells)
-  return indexedToImage(continuous ? cleanup(ix, cells, { continuous: 'shading' }) : ix)
-}
+const sampled = (source) => indexedToImage(buildPalette(resampleToTarget(source, opts.targetW, opts.targetH)))
 
-it('keeps Clean’s smaller automatic palette separate from Smooth and Faithful', () => {
-  const { candidates } = editorCandidates(img, opts)
+it('D110: Clean keeps source colours on an opaque picture without a grid, apart from Smooth and Faithful', () => {
+  const { candidates, recommended, recommendation } = editorCandidates(img, opts)
+  expect([recommended, recommendation.rule]).toEqual(['clean', 'heavy-clean'])
+  expect(editorCandidates(img, { ...opts, colors: 8 }).recommended).toBe('clean')
   const get = id => candidates.find(c => c.id === id)
   const smooth = get('smooth'), clean = get('clean')
   expect(smooth.report.grid.class).toBe('none')
-  expect(smooth.image).toEqual(sampled(img, true))
-  expect(smooth.image).not.toEqual(sampled(img, false))
+  expect(smooth.image).toEqual(sampled(img)) // D109: picked samples only, never an average
   expect(get('grid').image).toEqual(smooth.image)
-  expect(smooth.report.output.colors).toBeGreaterThan(24)
-  expect(clean.report.output.colors).toBeLessThanOrEqual(8)
-  const poster = resampleToTarget(img, opts.targetW, opts.targetH, 0.9)
-  const ix = buildPalette(poster, { colors: 8 })
-  expect(clean.image).toEqual(indexedToImage(cleanup(ix, poster, { continuous: 'poster' })))
+  const picks = sampleHeavyOpaque(img, opts.targetW, opts.targetH)
+  expect(clean.image).toEqual(indexedToImage(cleanup(buildPalette(picks, { colors: 48 }), picks, { continuous: 'shading' })))
   expect(convert(img, { ...opts, cleanup: true }).image).toEqual(clean.image)
   expect(convert(img, { ...opts, cleanup: true, colors: 8 }).report.output.colors).toBeLessThanOrEqual(8)
 })
@@ -61,25 +55,20 @@ it('keeps Clean’s smaller automatic palette separate from Smooth and Faithful'
 it('keeps the original selector for sparse alpha defects and explicit color keying', () => {
   const alpha = { ...img, data: img.data.slice() }
   alpha.data[3] = 0
-  expect(convert(alpha, opts).image).toEqual(sampled(alpha, false))
+  expect(convert(alpha, opts).image).toEqual(sampled(alpha))
   const background = { mode: 'key', key: [255,0,255], tolerance: 0 }
-  expect(convert(img, { ...opts, background }).image).toEqual(sampled(img, false))
+  expect(convert(img, { ...opts, background }).image).toEqual(sampled(img))
 })
 
-it('weights visible samples without mixing transparent padding into the subject', () => {
+it('D109: cutout Smooth keeps the picked samples', () => {
   const cutout = noGrid('texture', 1)
   for (let i = 0; i < cutout.width * cutout.height; i++) {
     if (i % cutout.width < cutout.width / 5) cutout.data[i * 4 + 3] = 0
   }
   const targetW = 16, targetH = Math.round(targetW * cutout.height / cutout.width)
-  const cells = resampleToTarget(cutout, targetW, targetH, 'sprite')
+  const cells = resampleToTarget(cutout, targetW, targetH)
   const result = convert(cutout, { targetW, targetH, fit: 'stretch' })
-  expect(result.image).toEqual(indexedToImage(cleanup(buildPalette(cells), cells, { continuous: 'shading' })))
-  const solid = { ...cutout, data: cutout.data.slice() }
-  for (let i = 0; i < solid.data.length; i += 4) solid.data.fill(255, i, i + 3)
-  const rim = resampleToTarget(solid, targetW, targetH, 0.9)
-  expect(rim.alpha[3]).toBe(255)
-  expect(rim.lab[9]).toBeCloseTo(1, 5)
+  expect(result.image).toEqual(indexedToImage(buildPalette(cells)))
 })
 
 it('retains more than sixteen shades on a broad cutout ramp and honors explicit limits', () => {
@@ -102,8 +91,8 @@ it('keeps a narrow dark rim against white without averaging it into gray', () =>
     const v = ink ? 12 : 252
     image.data.set([v, v, v, 255], 4 * (y * 84 + x))
   }
-  for (const mode of ['sprite', 'flat']) {
-    const cells = resampleToTarget(image, 7, 7, mode)
+  {
+    const cells = resampleToTarget(image, 7, 7, true)
     for (let p = 0; p < 49; p++) {
       const x = p % 7, y = Math.floor(p / 7)
       const depth = Math.min(x, y, 6 - x, 6 - y)
@@ -124,7 +113,7 @@ it('keeps a bright isolated material accent when its neighbors are dark', () => 
   expect([...index]).toEqual([0,1,0])
 })
 
-it('avoids a second opaque average once each subcell covers more than 4 by 4 pixels', () => {
+it('picks source colours for Clean above 16x', () => {
   const image = noGrid('texture', 3)
   const targetW = Math.floor(image.width / 18), targetH = Math.floor(image.height / 18)
   const settings = { targetW, targetH, fit: 'stretch' }
@@ -206,7 +195,7 @@ it('keeps dark ink, relative shadows and bright glints in mixed cutout cells', (
       image.data.set([v, v, v, 255], 4 * (y * 108 + x))
     }
     const selected = resampleToTarget(image, 9, 9)
-    const clean = resampleToTarget(image, 9, 9, 'flat')
+    const clean = resampleToTarget(image, 9, 9, true)
     const center = 4 * 9 + 4
     const L = selected.lab[3 * center]
     const expected = new Float64Array(3)

@@ -27,8 +27,8 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.6', constants: 77 }
-export const CLEAN_PROFILE = 'ai-sprite-crisp/14' // the named cleanup bundle `cleanup: true` selects
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.9', constants: 75 }
+export const CLEAN_PROFILE = 'ai-sprite-crisp/15' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
 
@@ -476,24 +476,22 @@ function run(A: Analysis, o: NormalizedOptions) {
   const changed: Record<string, number> = {}
   let reduce = null // D62: core reduction steps (reduceToTarget `steps`), never cleanup counts
   const add = (ch: Record<string, number>, prefix = "") => { for (const k in ch) { const key = prefix ? prefix + k[0].toUpperCase() + k.slice(1) : k; changed[key] = (changed[key] || 0) + ch[k] } }
-  const clean = (cells: Cells, continuous?: 'opaque' | 'cutout' | 'heavy', kept = true) => {
-    const cutout = continuous === 'cutout'
+  const clean = (cells: Cells, continuous?: 'cutout' | 'heavy', kept = true) => {
     // D48: deconvolved smooth-upscale cells pass the kernel residual (the palette may keep close colours apart)
     const kernelRms = grid.profile === 'd2' && route === 'grid' && A.kernel?.a != null ? A.kernel.rms : null
     // A smaller Auto palette joins nearby shades before Clean removes isolated pixels.
     // Keep it out of the shared cache so Smooth always sees its full palette.
-    let ix: Indexed = continuous && o.cleanup && o.colors === 'auto' && !o.palette
-      ? continuous === 'opaque' ? posterPalette(cells) : buildPalette(cells, { colors: cutout ? 28 : 48 })
+    let ix: Indexed = continuous && o.colors === 'auto' && !o.palette
+      ? buildPalette(cells, { colors: continuous === 'cutout' ? 28 : 48 })
       : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms }))
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
-    if ((continuous || o.cleanup) && !exact) {
+    if (o.cleanup && !exact) {
       // D92: on grid cells the Clean palette first folds scattered near-duplicate shades into their larger neighbours.
       // D97: only when the output keeps these cells (`kept`). Before a reduction the fold hides small highlights
       // from the reducer, which keeps a distinct colour and drops one merged into its surroundings.
-      if (kept && o.cleanup && route === 'grid' && !o.palette) { const t = tidyPalette(ix, cells); ix = t; add({ tidy: t.recoloured }) }
-      const mode = !o.cleanup || continuous === 'heavy' ? 'shading' : cutout ? 'sprite' : 'poster'
-      ix = cleanup(ix, cells, { continuous: continuous ? mode : undefined, lattice: route === 'grid' })
+      if (kept && route === 'grid' && !o.palette) { const t = tidyPalette(ix, cells); ix = t; add({ tidy: t.recoloured }) }
+      ix = cleanup(ix, cells, { continuous: continuous && (continuous === 'heavy' ? 'shading' : 'sprite'), lattice: route === 'grid' })
       add(ix.changed!)
       lap('cleanup')
     }
@@ -687,17 +685,13 @@ function run(A: Analysis, o: NormalizedOptions) {
     // Keying and trim need unmixed colors. Require a larger footprint for cutouts
     // so near-native sprite reductions retain their original selector.
     const large = src.width >= 12 * fw && src.height >= 12 * fh
-    const kind = !heavy && !hasGrid && !B && !o.trim && src.width >= 6 * fw && src.height >= 6 * fh &&
-      memo('continuous', () => !limitedPalette(src) && rasterKind(src))
-    // Beyond 4x4 source pixels per working sample the area pass already
-    // suppresses detail. A second average can erase small opaque features.
-    const opaque = kind === 'opaque' && !(src.width > 16 * fw && src.height > 16 * fh)
-    const continuous = opaque || (large && kind === 'cutout') ? kind : undefined
-    const blend = continuous === 'cutout' ? (o.cleanup ? 'flat' : 'sprite') : continuous ? (o.cleanup ? 0.9 : 0.5) : 0
+    // D109: Clean only. D110: cutouts only; opaque pictures take the source-colour path (heavyOpaque).
+    const cutout = o.cleanup && !hasGrid && !B && !o.trim && large &&
+      memo('cutout', () => !limitedPalette(src) && rasterKind(src) === 'cutout')
     const cells = heavy ? sampleHeavyOpaque(src, fw, fh)
-      : noteBg(memo(`raster ${box} ${fw}x${fh} ${blend}`, () => dropBg(resampleToTarget(src, fw, fh, blend), boxUV(box, fw, fh))))
+      : noteBg(memo(`raster ${box} ${fw}x${fh} ${cutout}`, () => dropBg(resampleToTarget(src, fw, fh, cutout), boxUV(box, fw, fh))))
     lap('sample')
-    out = clean(cells, heavy ? 'heavy' : continuous)
+    out = clean(cells, heavy ? 'heavy' : cutout ? 'cutout' : undefined)
   }
   if (geo.warning) warnings.push(geo.warning)
 
@@ -905,7 +899,7 @@ function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
  *       'cover' (anchor center; on the grid route contain fits a resampled lattice to the picture's shape and
  *       re-solves a lattice within its lock window at the target, D100), route = 'auto' | 'grid' | 'raster',
- *       cleanup = false (true = the Clean profile `ai-sprite-crisp/13`), background = false | 'auto' | { key: [r,g,b], tolerance
+ *       cleanup = false (true = the Clean profile `ai-sprite-crisp/15`), background = false | 'auto' | { key: [r,g,b], tolerance
  *       = 0.03, connectivity = 4 | 8 }, halo = false, colors = 'auto' | 1..256, palette? ([r,g,b]
  *       entries), manualPeriod? [px, py], format?/decode?/strict?/orientation?/warnings? (decodeImage
  *       passthrough: report.input, decode warnings lead report.warnings).
@@ -985,20 +979,6 @@ function outlineCoverage(img: Image) {
   return nb ? ol / nb : null
 }
 
-// Ignore transparent padding. Expand Auto if more than 5% of visible cells
-// shifted by over 0.1 OKLab before isolated-shade cleanup.
-function posterPalette(cells: Cells) {
-  const ix = buildPalette(cells, { colors: 8 })
-  let visible = 0, misses = 0
-  for (let p = 0; p < ix.index.length; p++) {
-    const i = ix.index[p]
-    if (i < 0) continue
-    visible++
-    if (dist2(cells.lab, 3 * p, ix.palette, 3 * i) > 0.1 * 0.1) misses++
-  }
-  return misses * 20 > visible ? buildPalette(cells, { colors: 16 }) : ix
-}
-
 function rasterKind({ data }: Image) {
   const bins = new Uint8Array(4096)
   let count = 0, clear = 0, opaque = true
@@ -1012,7 +992,7 @@ function rasterKind({ data }: Image) {
   return opaque ? 'opaque' : clear * 4 >= data.length * 0.05 && 'cutout'
 }
 
-/** D105, D106: the sizes, options and pictures on which Clean picks source colours. D104 recommends Clean there without a clear grid. */
+/** D105, D106, D110: the sizes, options and pictures on which Clean picks source colours: from 6x without a grid, above 16x with one. */
 function heavyOpaque(img: Image, grid: Grid, o: NormalizedOptions) {
   if (o.background || o.trim || o.manualPeriod || grid.class === 'exact') return false
   const { fw, fh, crop } = fitBox(img.width, img.height, o.targetW!, o.targetH!, o.fit)
@@ -1020,8 +1000,7 @@ function heavyOpaque(img: Image, grid: Grid, o: NormalizedOptions) {
   // Near its own size, or at half of it, a clear lattice still maps cells to pixels: keep that route (D106).
   const rows = [rowOf(grid.x.count, fw), rowOf(grid.y.count, fh)]
   const aligned = rows.every(r => r.kind === 'lock') || (grid.class === 'grid' && rows.every(r => r.kind === 'reduce' && r.k === 2))
-  return w > 16 * fw && h > 16 * fh &&
-    (grid.class === 'none' || (grid.x.count > fw && grid.y.count > fh && !aligned)) &&
+  return (grid.class === 'none' ? w >= 6 * fw && h >= 6 * fh : w > 16 * fw && h > 16 * fh && grid.x.count > fw && grid.y.count > fh && !aligned) &&
     !limitedPalette(img) && rasterKind(img) === 'opaque'
 }
 
@@ -1044,10 +1023,10 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
   // D66: a user-set grid (manualPeriod) on a none/weak lattice skips the no-grid and off-target smooth rules; the
   // grid/Clean choice below still runs, and convertCandidates reports it as rule 'manual-grid'
   const trim = !!o.trim, vouched = !!o.manualPeriod && (cls === 'none' || cls === 'weak'), weak = !vouched && cls === 'weak'
-  // D104: above 16x on both axes Clean picks real source colours (D105), where Smooth's averages blur the detail. Not on
+  // D104, D110: there Clean picks real source colours (D105), and blind raters preferred it to Smooth. Not on
   // a clear grid (D106), where the blind raters agreed on no style
   if (alias.clean && (cls === 'none' || cls === 'weak') && heavyOpaque(A.img, A.grid, o))
-    return { id: 'clean', rule: 'heavy-clean', evidence: `recommended clean: an opaque picture reduced more than 16x on both axes (grid class ${cls})` }
+    return { id: 'clean', rule: 'heavy-clean', evidence: `recommended clean: an opaque picture much larger than the target (grid class ${cls})` }
   if (!vouched && cls === 'none') return { id: 'smooth', rule: 'no-grid', evidence: `recommended smooth: grid class ${cls}` }
   if (cls === 'exact' && A.grid.confidence === 1) return { id: 'grid', rule: 'exact', evidence: 'recommended grid: exact grid' }
   const gc = candidates.find((c) => c.id === alias.grid)
@@ -1104,7 +1083,7 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
  * clean (automatic route, including D105 on weak grids), smooth (raster route, cleanup off).
  * Nearest is preferred for integer pixel-art enlargements and exact block recovery.
  * Identical outputs are deduped (the earlier id survives). Recommendation (recommend(), first match):
- * original when present; an opaque picture with no or a weak grid on Clean's D105 path (above 16x on both axes) ->
+ * original when present; an opaque picture with no or a weak grid on Clean's D105 path (from 6x without a grid, above 16x with a weak one) ->
  * clean (D104); class none -> smooth, unless the user set the grid (manualPeriod: rule manual-grid,
  * the grid/Clean choice below without the off-target rule; D66); exact at confidence 1 -> grid; grid failed -> clean
  * else smooth (smooth when weak); a weak lattice -> grid at exactly its own size, untrimmed, cells >= 5 px, drift

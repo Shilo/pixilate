@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import {
-  DEFAULT_TOOLS, detectedGrid, gridOfPeriod, manualPeriodOf, sizeAfterReset, sizeForGrid, sizeNote, validateGrid, applyPreset, baseName, chips, clampScale, deriveH, deriveW, fileName, needsCase, prefill, recipe, recoverJob, showsFit, toEngineOpts, typed, validate,
+  DEFAULT_TOOLS, detectedGrid, gridOfPeriod, manualPeriodOf, sizeAfterReset, sizeForGrid, sizeNote, squareGrid, startSize, validateGrid, applyPreset, baseName, chips, clampScale, deriveH, deriveW, fileName, recipe, recoverJob, showsFit, toEngineOpts, typed, validate,
 } from '../src/lib/opts.ts'
 import pkg from '../package.json'
+import { dims } from '../src/lib/copy.ts'
 import en from '../src/locales/en.json'
 
 const info = (cls, suggestedSize, extra = {}) => ({ width: 1024, height: 1024, grid: { class: cls, suggestedSize, ...extra } })
-const S = { w: 32, h: 32, lock: true, fit: 'contain', source: 'detected', chip: 'detected', derived: null }
+const S = { w: 32, h: 32, lock: true, fit: 'contain', source: 'detected', chip: 'grid', derived: null }
 
 describe('engine options', () => {
   test('stages are off unless chosen', () => {
@@ -30,10 +31,9 @@ describe('lock derivation (half-even)', () => {
     expect(deriveH(35, 2, 3)).toBe(52)
     expect(deriveH(1, 1000, 1)).toBe(1) // never below 1
   })
-  test('typing with the lock on derives and notes it', () => {
+  test('typing with the lock on derives the other side', () => {
     const s = typed(S, 'w', 48, 1024, 1536)
     expect([s.w, s.h, s.source, s.derived]).toEqual([48, 72, 'derived', 'h'])
-    expect(sizeNote(s, 1024, 1536)).toBe('Height 72 keeps the 1024 × 1536 shape.')
     const u = typed({ ...S, lock: false }, 'w', 48, 1024, 1536)
     expect([u.w, u.h, u.source, u.derived]).toEqual([48, 32, 'typed', null])
   })
@@ -57,26 +57,43 @@ describe('limits', () => {
   })
 })
 
-describe('prefill', () => {
-  test('only exact or grid within 1024', () => {
-    expect(prefill(info('exact', [32, 32]))).toMatchObject({ w: 32, h: 32, source: 'detected' })
-    expect(prefill(info('grid', [64, 48]))).toMatchObject({ w: 64, h: 48 })
-    expect(prefill(info('weak', [48, 48]))).toBeNull()
-    expect(prefill(info('none', null))).toBeNull()
-    expect(prefill(info('exact', [2048, 2048]))).toBeNull()
+const several = info('exact', null, { ambiguous: true, candidates: [{ sx: 32, sy: 64, countX: 32, countY: 16 }, { sx: 32, sy: 32, countX: 32, countY: 32 }, { sx: 64, sy: 64, countX: 16, countY: 16 }, { sx: 1, sy: 1, countX: 1024, countY: 1024 }] })
+
+describe('the size a picture opens with', () => {
+  test('follows a found or a faint grid', () => {
+    for (const cls of ['exact', 'grid', 'weak']) expect(startSize(info(cls, [64, 48]))).toMatchObject({ w: 64, h: 48, source: 'detected', chip: 'grid' })
   })
-  test('needs-size cases', () => {
-    expect(needsCase(info('exact', [32, 32]))).toBeNull()
-    expect(needsCase(info('weak', [48, 48]))).toBe('weak')
-    expect(needsCase(info('none', null))).toBe('none')
-    expect(needsCase(info('exact', [2048, 2048]))).toBe('over')
-    expect(needsCase(info('exact', null))).toBe('ambiguous')
+  test('several exact grids: the first one with square blocks', () => {
+    expect(startSize(several)).toMatchObject({ w: 32, h: 32, source: 'detected' })
   })
-  test('chips: detected, maybe, up to three square-block "also fits" without 1x1 or the prefilled size', () => {
-    const i = info('exact', [32, 32], { ambiguous: true, candidates: [{ sx: 32, sy: 32, countX: 32, countY: 32 }, { sx: 32, sy: 64, countX: 32, countY: 16 }, { sx: 64, sy: 64, countX: 16, countY: 16 }, { sx: 128, sy: 128, countX: 8, countY: 8 }, { sx: 256, sy: 256, countX: 4, countY: 4 }, { sx: 512, sy: 512, countX: 2, countY: 2 }, { sx: 1, sy: 1, countX: 1024, countY: 1024 }] })
-    const c = chips(i, prefill(i))
-    expect(c.map((x) => `${x.key}`)).toEqual(['detected', 'also-16x16', 'also-8x8', 'also-4x4'])
-    expect(chips(info('weak', [48, 48]), null).map((x) => [x.key, x.w, x.h])).toEqual([['maybe', 48, 48]])
+  test('no grid: 128 on the long side, in shape and never above the picture', () => {
+    expect(startSize({ ...info('none', null), width: 1200, height: 800 })).toMatchObject({ w: 128, h: 85, source: 'start', chip: 'preset-128' })
+    expect(startSize({ ...info('none', null), width: 40, height: 20 })).toMatchObject({ w: 40, h: 20, source: 'start' })
+    expect(startSize({ ...info('none', null), width: 1, height: 4000 })).toMatchObject({ w: 1, h: 128 })
+  })
+  test('a grid over 1024: the largest whole fraction that fits', () => {
+    expect(startSize(info('exact', [2048, 1024]))).toMatchObject({ w: 1024, h: 512, source: 'start', chip: null })
+    expect(startSize(info('exact', [2100, 2100]))).toMatchObject({ w: 700, h: 700 })
+  })
+  test('chips: the grid, half of it and other grids that fit', () => {
+    const keys = (i, g = null) => chips(i, g).map((c) => [c.key, c.w, c.h])
+    expect(keys(several)).toEqual([['grid', 32, 32], ['also', 16, 16]]) // never the same size twice
+    expect(keys(info('weak', [47, 47]))).toEqual([['grid', 47, 47], ['half', 24, 24]])
+    expect(keys(info('grid', [12, 40]))).toEqual([['grid', 12, 40]]) // half would be 6 wide
+    expect(keys(info('none', null))).toEqual([])
+    expect(keys(info('none', null), { cols: 20, rows: 30 })).toEqual([['grid', 20, 30], ['half', 10, 15]])
+  })
+  test('one line says how the size relates to the grid', () => {
+    const at = (w, h, more) => ({ ...S, w, h, ...more }), i = info('grid', [32, 32]), none = info('none', null)
+    expect(sizeNote(at(32, 32), i, null)).toBe(en.sizeSame)
+    expect(sizeNote(at(16, 16), i, null)).toBe(en.sizeSmaller)
+    expect(sizeNote(at(64, 64), i, null)).toBe(en.sizeLarger)
+    expect(sizeNote(at(32, 32), i, { cols: 40, rows: 40 })).toBe(en.sizeSmaller)
+    expect(sizeNote(at(32, 32), i, null, true)).toBeNull() // Crop to subject counts other blocks
+    expect(sizeNote(startSize(none), none, null)).toBe(en.sizeStart)
+    expect(sizeNote(at(64, 64, { source: 'preset' }), none, null)).toBeNull()
+    const over = info('exact', [2048, 2048])
+    expect(sizeNote(startSize(over), over, null)).toContain(dims(2048, 2048))
   })
 })
 
@@ -146,14 +163,19 @@ describe('pixel grid override (AUTO-008)', () => {
     expect(validateGrid({ cols: 400, rows: 30 }, 337, 2000)).toEqual({ cols: 'Use a whole number from 1 to 337.' })
     expect(validateGrid({ cols: 30, rows: 1025 }, 4096, 4096)).toEqual({ rows: 'Use a whole number from 1 to 1024.' })
   })
-  test('prefill from the detected lattice; none has no grid', () => {
-    expect(detectedGrid({ grid: { class: 'grid', native: [31, 36] } })).toEqual({ cols: 31, rows: 36 })
-    expect(detectedGrid({ grid: { class: 'none', native: [1, 1] } })).toBeNull()
+  test('the detected lattice; none or over 1024 has no usable grid', () => {
+    expect(detectedGrid({ grid: { class: 'grid', suggestedSize: [31, 36] } })).toEqual({ cols: 31, rows: 36 })
+    expect(detectedGrid({ grid: { class: 'none', suggestedSize: null } })).toBeNull()
+    expect(detectedGrid(info('exact', [2048, 2048]))).toBeNull()
   })
-  test('a detected or unset size follows the grid; a chosen size stays', () => {
+  test('Keep blocks square derives the other count from the shape of the picture', () => {
+    expect(squareGrid('cols', 48, 1024, 1536)).toEqual({ cols: 48, rows: 72 })
+    expect(squareGrid('rows', 72, 1024, 1536)).toEqual({ cols: 48, rows: 72 })
+  })
+  test('a detected or starting size follows the grid; a chosen size stays', () => {
     const g = { cols: 40, rows: 30 }
     expect(sizeForGrid(S, g)).toMatchObject({ w: 40, h: 30, source: 'grid' })
-    expect(sizeForGrid({ ...S, w: null, h: null, source: null }, g)).toMatchObject({ w: 40, h: 30, source: 'grid' })
+    expect(sizeForGrid({ ...S, w: 128, h: 96, source: 'start' }, g)).toMatchObject({ w: 40, h: 30, source: 'grid' })
     const typedSize = { ...S, w: 64, h: 48, source: 'typed' }
     expect(sizeForGrid(typedSize, g)).toBe(typedSize)
   })
@@ -162,14 +184,14 @@ describe('pixel grid override (AUTO-008)', () => {
     const grid = { cols: 40, rows: 30 }
     const overridden = sizeForGrid(crop, grid)
     expect(overridden).toMatchObject({ w: 40, h: 30, source: 'grid', auto: false })
-    expect(sizeAfterReset(overridden, S)).toBe(S)
+    expect(sizeAfterReset(overridden, S)).toMatchObject(S)
     const chosen = { ...crop, auto: false }
     expect(sizeForGrid(chosen, grid)).toBe(chosen)
   })
-  test('reset to detected: a grid-derived size returns to the detected one, or clears', () => {
+  test('reset to detected: a size that followed the grid returns to the opening one', () => {
     const fromGrid = sizeForGrid(S, { cols: 40, rows: 30 })
-    expect(sizeAfterReset(fromGrid, S)).toBe(S)
-    expect(sizeAfterReset(fromGrid, null)).toMatchObject({ w: null, h: null, source: null })
+    expect(sizeAfterReset(fromGrid, S)).toEqual({ ...S })
+    expect(sizeAfterReset({ ...fromGrid, lock: false }, S).lock).toBe(false)
     const preset = { ...S, w: 64, h: 64, source: 'preset' }
     expect(sizeAfterReset(preset, S)).toBe(preset)
   })

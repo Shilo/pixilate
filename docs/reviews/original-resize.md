@@ -2,6 +2,8 @@
 
 December 13, 2026 · Engine 0.14.13 · Node 24.22.1 · [D78](../planning/prototype-algorithm-design.md#deviations)
 
+> **Superseded on December 15, 2026 ([D111](../planning/prototype-algorithm-design.md#deviations), `OWN-011`).** The style is now called **Bilinear**, sits last in the picker and reduces with the antialiased bilinear filter, so its name says what it does. Option (b) below was chosen after all, without moving anything to the size picker. The measurements stay valid for the area average used from engine 0.14.13 to 0.15.8. The engine row of `resize-study.mjs` now measures the bilinear filter.
+
 ## Decision
 
 **INFERRED.** Keep the name **Original** and make it follow the chosen size and fit. It is the first style, so it should mean "your picture without a pixel-art look". Photo editors and filter strips use the same convention: the first choice applies no effect but keeps your crop. Without a size, the target is the source size, so Original stays the unchanged decoded image and can still be saved. **Before** still shows the true source at any size.

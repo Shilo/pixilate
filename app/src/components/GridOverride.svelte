@@ -1,16 +1,17 @@
 <script lang="ts">
   import icons from '../lib/icons.svg?no-inline'
   import { t } from '../lib/i18n.ts'
+  import { dims } from '../lib/copy.ts'
   import type { GridOverride } from '../lib/types.ts'
-  interface Props { derivation: string; label: string; editing: boolean; grid?: GridOverride | null; detected?: GridOverride | null; W: number; H: number; open?: boolean; ontoggle: () => void; onchange: (grid: GridOverride | null) => void }
+  interface Props { label: string; editing: boolean; grid?: GridOverride | null; detected?: GridOverride | null; W: number; H: number; open?: boolean; ontoggle: () => void; onchange: (grid: GridOverride | null) => void }
 // Pixel grid override (PRD AUTO-008): progressive disclosure inside Size. Columns x rows of the source's
   // pixel blocks; "Reset to detected" drops the override. Values commit on Enter, blur, or 400 ms after a
   // valid keystroke, like the size fields.
-  import { validateGrid } from '../lib/opts.ts'
+  import { squareGrid, validateGrid } from '../lib/opts.ts'
 
-  let { derivation, label, editing = $bindable(false), grid = null, detected = null, W, H, open = false, ontoggle, onchange }: Props = $props()
+  let { label, editing = $bindable(false), grid = null, detected = null, W, H, open = false, ontoggle, onchange }: Props = $props()
 
-  let dc = $state(''), dr = $state('')
+  let dc = $state(''), dr = $state(''), lock = $state(true)
   let timer: ReturnType<typeof setTimeout> | number = 0
   function resetDraft() {
     clearTimeout(timer)
@@ -29,8 +30,22 @@
   function input(k: string, raw: string) {
     editing = true
     if (k === 'cols') dc = raw; else dr = raw
+    square(k === 'cols' ? 'cols' : 'rows')
     clearTimeout(timer)
     if (!Object.keys(errors).length) timer = setTimeout(commit, 400)
+  }
+  function square(k: 'cols' | 'rows') {
+    const v = draft()[k]
+    if (!lock || !Number.isInteger(v) || v < 1) return
+    const g = squareGrid(k, v, W, H)
+    if (k === 'cols') dr = String(g.rows); else dc = String(g.cols)
+  }
+  function toggleLock() {
+    lock = !lock
+    if (!lock || !dc) return
+    editing = true
+    square('cols')
+    commit()
   }
   function commit() {
     clearTimeout(timer)
@@ -43,19 +58,23 @@
   }
 </script>
 
-<button aria-label={t('adjustGrid')} title={t('adjustGrid')} id="grid-toggle" class="grid-toggle" aria-expanded={open} aria-controls={open ? 'grid-override' : undefined}
+<button title={t('adjustGrid')} id="grid-toggle" class="grid-toggle" aria-expanded={open} aria-controls={open ? 'grid-override' : undefined}
   onclick={() => { resetDraft(); ontoggle() }}>
   <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="{icons}#grid-3x3" /></svg>
   <span>{label}</span>
   <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><use href="{icons}#chevron-right" /></svg>
 </button>
 {#if open}
-  <div class="grid-override" id="grid-override" role="group" aria-labelledby="grid-label">
-    <span class="lab" id="grid-label">{t('gridLabel')}</span>
-    <p class="small muted" id="grid-help">{derivation} {t('gridHelp')}</p>
+  <div class="grid-override" id="grid-override" role="group" aria-label={t('gridLabel')}>
+    <p class="small muted" id="grid-help">{t('gridHelp')}</p>
     <div class="fields">
       {#each [['cols', t('gridAcross'), dc], ['rows', t('gridDown'), dr]] as const as [k, lab, val], i (k)}
-        {#if i === 1}<span class="times" aria-hidden="true">×</span>{/if}
+        {#if i === 1}
+          <button class="keep icon-btn" aria-label={t('keepGridShape')} title={t('keepGridShape')} aria-pressed={lock}
+            onmousedown={(e) => e.preventDefault() /* keep the field focused: a commit on blur could move this button away */} onclick={toggleLock}>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="{icons}#{lock ? 'link' : 'unlink'}" /></svg>
+          </button>
+        {/if}
         <div class="glass-input-group field">
           <label class="glass-label" for="grid-{k}">{lab}</label>
           <input
@@ -71,18 +90,20 @@
       {/each}
     </div>
     {#if grid || editing}
-      <button class="pill-btn reset" onclick={() => { resetDraft(); if (grid) onchange(null) }}>{detected ? t('gridReset') : t('gridClear')}</button>
+      <button class="pill-btn reset" onclick={() => { resetDraft(); if (grid) onchange(null) }}>{detected ? t('gridReset', { size: dims(detected.cols, detected.rows) }) : t('gridClear')}</button>
     {/if}
   </div>
 {/if}
 
 <style>
   .grid-override { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px solid var(--gl-border-subtle); }
-  .lab { font-weight: 500; margin-top: 6px; }
-  .fields { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: start; }
+  .fields { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); gap: 8px; align-items: start; }
   .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .field input { font-size: 16px; }
-  .times { margin-top: 36px; color: var(--gl-color-text-muted); }
+  .field input { font-size: 16px; appearance: textfield; }
+  .field input::-webkit-inner-spin-button { appearance: none; }
+  .keep { margin-top: 22px; }
+  .keep[aria-pressed] { background: transparent; }
+  .keep .icon { width: 18px; height: 18px; }
   .reset { align-self: flex-start; }
   .grid-toggle {
     display: inline-flex; align-items: center; gap: 7px; min-height: 28px; border: none; padding: 0;

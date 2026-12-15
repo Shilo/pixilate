@@ -12,7 +12,7 @@ async function openDetails(page: Page) {
   await page.getByRole('menuitem', { name: 'Details' }).click()
 }
 
-// A continuous ramp for blank size fields, or exact blocks for auto-sized replacements.
+// A continuous ramp without a grid (it opens at a starting size), or exact blocks for auto-sized replacements.
 function gradient(name: string, block = 1) {
   const width = 64, height = 64, data = new Uint8ClampedArray(width * height * 4)
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -31,9 +31,9 @@ async function openRaster(page: Page) {
   const width = page.getByRole('spinbutton', { name: 'Width' })
   const height = page.getByRole('spinbutton', { name: 'Height' })
   const save = page.locator('#save')
-  await expect(width).toHaveValue('')
-  await expect(height).toHaveValue('')
-  await expect(save).toBeDisabled()
+  await expect(width).toHaveValue('64') // never above the picture
+  await expect(height).toHaveValue('64')
+  await expect(save).toBeEnabled()
   return { width, height, save }
 }
 
@@ -48,12 +48,11 @@ async function saveImage(page: Page, width: number, height: number) {
   return { name: download.suggestedFilename(), img }
 }
 
-test('unlinked dimensions start blank and an invalid edit blocks stale PNG and recipe saves', async ({ page }) => {
+test('unlinked dimensions change on their own and an invalid edit blocks stale PNG and recipe saves', async ({ page }) => {
   const { width, height, save } = await openRaster(page)
   await page.getByRole('button', { name: 'Keep shape' }).click()
   await width.fill('37')
-  await expect(height).toHaveValue('')
-  await expect(save).toBeDisabled()
+  await expect(height).toHaveValue('64')
   await height.fill('53')
   await height.press('Enter')
   await expect(page.getByRole('img', { name: /^Pixel art, 37 by 53 pixels/ })).toBeVisible()
@@ -76,12 +75,15 @@ test('unlinked dimensions start blank and an invalid edit blocks stale PNG and r
   expect(downloads).toEqual([name])
 })
 
-test('clearing the only grid discards its result and requires a new size', async ({ page }) => {
+test('a manual grid sets the size, and dropping it returns to the starting size', async ({ page }) => {
   const { width, height, save } = await openRaster(page)
-  await page.getByRole('button', { name: 'Adjust pixel grid' }).click()
+  await expect(page.locator('#size-note')).toContainText('No pixel grid found')
+  await page.getByRole('button', { name: 'Pixel grid: none found' }).click()
   const across = page.getByRole('spinbutton', { name: 'Across' })
   const down = page.getByRole('spinbutton', { name: 'Down' })
   await across.fill('16')
+  await expect(down).toHaveValue('16') // blocks stay square
+  await page.getByRole('button', { name: 'Keep blocks square' }).click()
   await down.fill('8')
   await down.press('Enter')
   await expect(page.getByRole('img', { name: /^Pixel art, 16 by 8 pixels/ })).toBeVisible()
@@ -101,12 +103,11 @@ test('clearing the only grid discards its result and requires a new size', async
   await across.fill('65')
   await expect(across).toHaveAttribute('aria-invalid', 'true')
   await expect(save).toBeDisabled()
-  await page.getByRole('button', { name: 'Clear manual grid' }).click()
-  await expect(width).toHaveValue('')
-  await expect(height).toHaveValue('')
-  await expect(page.getByRole('img', { name: /^Pixel art,/ })).toHaveCount(0)
-  await expect(save).toBeDisabled()
-  await expect(save).toHaveAccessibleName('Choose a size first')
+  await page.getByRole('button', { name: 'Stop using this grid' }).click()
+  await expect(width).toHaveValue('64')
+  await expect(height).toHaveValue('64')
+  await expect(page.getByRole('img', { name: /^Pixel art, 64 by 64 pixels/ })).toBeVisible()
+  await expect(save).toBeEnabled()
 })
 
 test('failed replacement keeps enlargement and the newest successful file wins at 1×', async ({ page }) => {
@@ -242,7 +243,7 @@ test('animated input uses the same still for comparison and conversion', async (
 
 async function showStyles(page: Page) {
   if (!await page.locator('.styles').isVisible()) await page.getByRole('button', { name: 'Style', exact: true }).click()
-  await expect(page.locator('.styles .name')).toHaveText(['Original', 'Nearest', 'Faithful', 'Clean', 'Smooth'])
+  await expect(page.locator('.styles .name')).toHaveText(['Clean', 'Faithful', 'Smooth', 'Nearest', 'Bilinear'])
 }
 
 test('five styles remain selectable for identical outputs and save the selected pixels', async ({ page }) => {
@@ -252,7 +253,11 @@ test('five styles remain selectable for identical outputs and save the selected 
   const tiles = page.locator('.styles .swatch')
   await expect(tiles.locator('canvas')).toHaveCount(5)
   const sizes = await tiles.evaluateAll(nodes => nodes.map(n => [n.clientWidth, n.clientHeight]))
-  expect(sizes.every(([w, h]) => w === sizes[0][0] && h === sizes[0][1])).toBe(true)
+  // the plain resizes sit in a smaller second row
+  expect(new Set(sizes.slice(0, 3).map(String)).size).toBe(1)
+  expect(new Set(sizes.slice(3).map(String)).size).toBe(1)
+  expect(sizes[3][0]).toBeLessThan(sizes[0][0])
+  await expect(page.locator('.styles .plain .name')).toHaveText(['Nearest', 'Bilinear'])
   await expect(page.locator('.styles .on .best')).toBeVisible()
   const description = page.locator('.descriptions .on')
   await expect(page.locator('.export-bar')).toHaveClass(/primary/)
@@ -263,7 +268,7 @@ test('five styles remain selectable for identical outputs and save the selected 
   const best = page.getByRole('radio', { name: /^Faithful, best match/ })
   await original.locator('..').click()
   await expect(original).toBeChecked()
-  await expect(description).toContainText('without turning it into pixel art')
+  await expect(description).toContainText('bilinear resize')
   await expect(best).not.toBeChecked()
   // D78: Original follows the chosen size (the detected 144 × 96), not the 576 × 384 source.
   await expect(page.locator('#save')).toHaveAccessibleName(/144\s*×\s*96/)
@@ -278,14 +283,14 @@ test('five styles remain selectable for identical outputs and save the selected 
   await expect(page.locator('#save')).toHaveAccessibleName(/16\s*×\s*16/)
   await showStyles(page)
   const stage = page.getByRole('group', { name: 'Preview', exact: true })
-  for (const [i, id] of ['original', 'nearest', 'grid', 'clean', 'smooth'].entries()) {
+  for (const [i, id] of ['clean', 'grid', 'smooth', 'nearest', 'original'].entries()) {
     await stage.press(String(i + 1))
     await expect(page.locator('.styles input').nth(i)).toBeChecked()
-    expect(await savePng(page, 16, 16)).toContain('-' + (id === 'grid' ? 'faithful' : id) + '-')
+    expect(await savePng(page, 16, 16)).toContain('-' + ({ grid: 'faithful', original: 'bilinear' }[id] ?? id) + '-')
   }
 })
 
-test('Original resizes to the chosen size when shrinking, enlarging and filling', async ({ page }) => {
+test('Bilinear resizes to the chosen size when shrinking, enlarging and filling', async ({ page }) => {
   const { width, height } = await openRaster(page)
   const source = gradient('ramp.png')
   const { img: src } = await decodeImage(new Uint8Array(source.buffer), 'image/png')
@@ -295,9 +300,9 @@ test('Original resizes to the chosen size when shrinking, enlarging and filling'
     await expect(page.locator('.styles input[value=original]')).toBeChecked()
   }
   const showSize = async () => { if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click() }
-  // No size yet: Original is the source at its own size.
+  // The starting size is the size of this small picture.
   await pickOriginal()
-  expect(await savePng(page, 64, 64)).toContain('-original-64x64')
+  expect(await savePng(page, 64, 64)).toContain('-bilinear-64x64')
   for (const n of [24, 300]) {
     await showSize()
     await width.fill(String(n))
@@ -306,7 +311,7 @@ test('Original resizes to the chosen size when shrinking, enlarging and filling'
     await expect(page.locator('#save')).toHaveAccessibleName(new RegExp(`${n}\\s*×\\s*${n}`))
     await pickOriginal()
     const { name, img } = await saveImage(page, n, n)
-    expect(name).toContain(`-original-${n}x${n}`)
+    expect(name).toContain(`-bilinear-${n}x${n}`)
     expect(Buffer.from(img.data).equals(Buffer.from(originalStyle(src, { targetW: n, targetH: n }).image.data))).toBe(true)
   }
   await showSize()
@@ -324,11 +329,10 @@ test('Original resizes to the chosen size when shrinking, enlarging and filling'
 test('direct styles bypass a manual grid without clearing it or changing the recommendation', async ({ page }) => {
   const { width } = await openRaster(page)
   if (!await page.locator('.styles').isVisible()) await page.getByRole('button', { name: 'Style', exact: true }).click()
-  await expect(page.locator('.styles .name')).toHaveText(['Original'])
   await page.locator('.styles input[value=original]').locator('..').click()
-  expect(await savePng(page, 64, 64)).toContain('-original-')
+  expect(await savePng(page, 64, 64)).toContain('-bilinear-')
   if (!await width.isVisible()) await page.locator('.mobile-tools button').first().click()
-  await page.getByRole('button', { name: 'Adjust pixel grid' }).click()
+  await page.getByRole('button', { name: 'Pixel grid: none found' }).click()
   const across = page.getByRole('spinbutton', { name: 'Across' })
   const down = page.getByRole('spinbutton', { name: 'Down' })
   await across.fill('16')
@@ -390,14 +394,14 @@ test('Clean exports a continuous antenna and respects an intentional source cut'
   }
 })
 
-test('clearing the only grid keeps the selected colour limit on Original', async ({ page }) => {
+test('dropping a manual grid keeps the selected colour limit on Bilinear', async ({ page }) => {
   const { save } = await openRaster(page)
-  await page.getByRole('button', { name: 'Adjust pixel grid' }).click()
+  await page.getByRole('button', { name: 'Pixel grid: none found' }).click()
   await page.getByRole('spinbutton', { name: 'Across' }).fill('16')
   const down = page.getByRole('spinbutton', { name: 'Down' })
-  await down.fill('8')
+  await expect(down).toHaveValue('16')
   await down.press('Enter')
-  await expect(save).toBeEnabled()
+  await expect(page.locator('#save')).toHaveAccessibleName(/16\s*×\s*16/)
   const section = async (id: string) => {
     if (!await page.locator('#panel-' + id).isVisible()) await page.locator('[aria-controls=panel-' + id + ']').click()
   }
@@ -408,8 +412,9 @@ test('clearing the only grid keeps the selected colour limit on Original', async
   await section('style')
   await page.locator('.styles input[value=original]').locator('..').click()
   await section('size')
-  await page.getByRole('button', { name: 'Clear manual grid' }).click()
-  await expect(page.getByRole('spinbutton', { name: 'Width' })).toHaveValue('')
+  await page.getByRole('button', { name: 'Stop using this grid' }).click()
+  await expect(page.getByRole('spinbutton', { name: 'Width' })).toHaveValue('64')
+  await expect(page.locator('#save')).toHaveAccessibleName(/64\s*×\s*64/)
   await expect(page.locator('#panel-colours button[aria-pressed=true]')).toHaveText('4')
   const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
   const { img } = await decodeImage(await readFile(await download.path()), 'image/png')
