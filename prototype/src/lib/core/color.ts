@@ -176,6 +176,6 @@ export function toeL(L: number) {
 /** Float64 copy of flat OKLab triplets with L replaced by toeL (distance working copy). */
 export function toe(A: Numbers) {
   const out = new Float64Array(A)
-  for (let i = 0; i < out.length; i += 3) out[i] = toeL(out[i])
+  for (let i = 0; i < A.length; i += 3) out[i] = toeL(A[i])
   return out
 }

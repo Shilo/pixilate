@@ -98,6 +98,8 @@ export function sampleCells(img: Image, grid: Grid, { mask = null }: { mask?: Ui
       if (m === 0 || m * 2 < total) { dominance[c] = 1; pure[c] = m === 0 ? 1 : 0; continue } // transparent cell
       alpha[c] = 255
       pure[c] = same && m === total ? 1 : 0
+      // Identical opaque input pixels form one cluster with full dominance.
+      if (pure[c]) { dominance[c] = 1; rgbOf[c] = first; lab[c * 3] = trueL[0]; lab[c * 3 + 1] = px[1]; lab[c * 3 + 2] = px[2]; continue }
       // leader clustering in visit order
       let k = 0
       for (let i = 0; i < m; i++) {
@@ -113,7 +115,6 @@ export function sampleCells(img: Image, grid: Grid, { mask = null }: { mask?: Ui
       let win = 0
       for (let q = 1; q < k; q++) if (count[q] > count[win]) win = q
       dominance[c] = count[win] / m
-      if (pure[c]) { rgbOf[c] = first; lab[c * 3] = trueL[0]; lab[c * 3 + 1] = px[1]; lab[c * 3 + 2] = px[2]; continue }
       let mL = 0, ma = 0, mb = 0, cnt = 0
       for (let i = 0; i < m; i++) if (label[i] === win) order[cnt++] = i
       // by (toe L, index): a total order, so insertion sort (small cells) and the library sort agree

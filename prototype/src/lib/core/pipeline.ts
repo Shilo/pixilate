@@ -17,7 +17,7 @@ import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lock
 import { sampleCells } from './sample.ts'
 import { buildPalette, nearest as nearestEntry } from './palette.ts'
 import { analyzeBackground, calmStrays, cleanup, peelBlends, removeBackground, surfaceAt } from './cleanup.ts'
-import { areaCells, sampleHeavyOpaque, smoothCells, workingImage, reduceToTarget, upscaleInteger } from './resample.ts'
+import { areaCells, ridges, sampleHeavyOpaque, smoothCells, workingImage, reduceToTarget, upscaleInteger } from './resample.ts'
 import { detectGenerator } from './detect.ts'
 import { outlineCells } from './outline.ts'
 import { deconvolveCells, fitKernel } from './fitcells.ts'
@@ -752,12 +752,21 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
     // D109: Clean only. D110: cutouts only; opaque pictures take the source-colour path (heavyOpaque).
     const cutout = o.cleanup && !hasGrid && !B && !o.trim && large &&
       memo('cutout', () => !limitedPalette(src) && rasterKind(src) === 'cutout')
-    // Smooth and Outline share one working image and one selection; past 256 x 256 it is too large to keep.
+    // Smooth and Outline share one working image and one selection.
+    // Past 256 x 256 the working image is too large to keep between styles.
     const area = () => workingImage(src, fw, fh)
     const working = () => fw * fh <= 65536 ? memo(`working ${box} ${fw}x${fh}`, area) : area()
-    const smooth = () => memo(`raster ${box} ${fw}x${fh} ${cutout}`, () => dropBg(smoothCells(working(), src, fw, fh, cutout), boxUV(box, fw, fh)))
+    const ridgeOf = ({ lab, A }: ReturnType<typeof workingImage>) => memo(`ridges ${box} ${fw}x${fh}`, () => ridges(lab, A, fw, fh))
+    const smooth = (work?: ReturnType<typeof workingImage>) => memo(`raster ${box} ${fw}x${fh} ${cutout}`, () => {
+      const input = work ?? working()
+      return dropBg(smoothCells(input, src, fw, fh, cutout, ridgeOf(input)), boxUV(box, fw, fh))
+    })
+    const outline = () => {
+      const work = working()
+      return outlineCells(src, work, smooth(work), fw, fh)
+    }
     const cells = heavy ? sampleHeavyOpaque(src, fw, fh)
-      : noteBg(route === 'outline' ? memo(`outline ${box} ${fw}x${fh}`, () => outlineCells(src, working(), smooth(), fw, fh)) : smooth())
+      : noteBg(route === 'outline' ? memo(`outline ${box} ${fw}x${fh}`, () => outline()) : smooth())
     const fallback = (cells as Cells & { fallback?: string }).fallback
     if (fallback) warnings.push(`outline drawing skipped (${fallback}): used the Smooth selection`)
     lap('sample')
