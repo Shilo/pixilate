@@ -4,6 +4,12 @@ type Spectrum = ReturnType<typeof spectrum>
 type AxisSetup = ReturnType<typeof setupAxis>
 export interface EdgeState { pr: EdgeProfile; axes: AxisSetup[] }
 export interface GridOptions { targetW?: number; targetH?: number; mask?: Uint8Array | null; preset?: { jpegStrict?: boolean }; profile?: string; noRefine?: boolean; edges?: Map<string, EdgeState> | null; noDrift?: boolean }
+
+/** Uniform integer scaling, including an unchanged lattice. */
+export function cellScale(cols: number, rows: number, width: number, height: number) {
+  const scale = width / cols
+  return Number.isInteger(scale) && scale >= 1 && height === scale * rows ? scale : 0
+}
 // Grid detection (contract Step 3): recover the fake-pixel lattice per axis — period, phase and
 // (optionally drifting) cut positions — plus a gridded/illustration verdict with evidence.
 // Deterministic: + - * / sqrt floor round abs only; twiddles come from color.js sinDet/cosDet;
@@ -662,7 +668,7 @@ function regularAxis(len: number, p: number) {
   return { period: len / n, phase: 0, cuts, count: n, elastic: false, prominence: Infinity, coherence: 1 }
 }
 
-const gcd = (a: number, b: number) => { while (b) [a, b] = [b, a % b]; return a }
+export const gcd = (a: number, b: number) => { while (b) [a, b] = [b, a % b]; return a }
 
 // Exact constant-block factorization (canonical-rgba-geometry-spike.md "Exact factorization and
 // ambiguity"). Serialized policy: cuts at phase + k*scale with partial edge cells kept as cells; a
@@ -925,14 +931,19 @@ function spectralGrid(img: Image, opts: GridOptions = {}, halve = true): Grid {
   if (cls !== 'grid' && profile === 'd1' && !noDrift) { // D98: a drifting AI lattice the spectral gates miss
     const dev: string[] = [], D = driftGrid(img, pr, axes, mask, dev, [X.period, Y.period])
     let ok = D && driftAccepted(pr, D, dev)
-    // a requested size is the user's count: the drift lattice serves only a request that takes its count 1:1
-    if (D && ok && targetW && targetH && (D.X.count !== targetW || D.Y.count !== targetH)) {
-      dev.push(`drift: the requested ${targetW}x${targetH} is not the drift lattice ${D.X.count}x${D.Y.count}; the spectral reading stays`)
-      ok = null
+    if (D && ok && targetW && targetH) {
+      const scale = cellScale(D.X.count, D.Y.count, targetW, targetH)
+      if (!scale) {
+        dev.push(`drift: the requested ${targetW}x${targetH} is not a whole multiple of the drift lattice ${D.X.count}x${D.Y.count}; the spectral reading stays`)
+        ok = null
+      } else if (scale > 1 && finerDriftReading(img, D.X, D.Y, scale, opts)) {
+        dev.push('drift: a finer second-difference lattice supports the requested count; the spectral reading stays')
+        ok = null
+      }
     }
     ev.push(...dev)
     if (D && ok) {
-      // the spectral reading, for a Trim whose request does not take the drift count 1:1 (pipeline)
+      // the spectral reading, for requests outside whole multiples of the trimmed drift basis
       const base: Grid = { x: X, y: Y, class: cls, confidence, evidence: ev.slice(), alternatives, profile }
       // where drift only agrees with the spectral reading (both its periods, or a weak lattice within one cell of its
       // counts) that reading stands whole: its cuts, class and so the recommendation.
@@ -950,6 +961,15 @@ function spectralGrid(img: Image, opts: GridOptions = {}, halve = true): Grid {
     }
   }
   return { x: X, y: Y, class: cls, confidence, evidence: ev, alternatives, profile }
+}
+
+/** Thin lines on soft alpha can bypass the RGB ramp guard and give drift half the real count. */
+export function finerDriftReading(img: Image, x: Axis, y: Axis, scale: number, opts: GridOptions) {
+  const targetW = x.count * scale, targetH = y.count * scale
+  const finer = spectralGrid(img, { ...opts, targetW, targetH, profile: 'd2' })
+  const coherence = Math.min(finer.x.coherence, finer.y.coherence)
+  return finer.class !== 'none' && finer.x.count === targetW && finer.y.count === targetH &&
+    coherence >= Math.max(0.3, Math.min(x.coherence, y.coherence) + 0.05)
 }
 
 /**

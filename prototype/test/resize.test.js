@@ -149,8 +149,22 @@ describe('Original style', () => {
     const original = styles.find((c) => c.id === 'original')
     expect(original.image.data).toEqual(originalStyle(img, opts).image.data)
     expect(styles.filter((c) => c.id !== 'original').every((c) => c.image.width === 16 && c.image.height === 16)).toBe(true)
-    // Grid and tools do not change Original (the colour limit is a separate concern).
-    const tooled = editorCandidates(img, { ...opts, trim: true, background: 'auto', manualPeriod: [3, 3] }).candidates.find((c) => c.id === 'original')
+    // Background and manual grid affect Original only when used to determine a trim rectangle.
+    const tooled = editorCandidates(img, { ...opts, background: 'auto', manualPeriod: [3, 3] }).candidates.find((c) => c.id === 'original')
     expect(tooled.image.data).toEqual(original.image.data)
+  })
+
+  test('all editor styles report the pixel trim box when no lattice is detected', () => {
+    const subject = noise(5, 4, 11)
+    const img = make(9, 8, (x, y) => x >= 1 && x < 6 && y >= 2 && y < 6 ? px(subject, x - 1, y - 2) : [0, 0, 0, 0])
+    const opts = { targetW: 10, targetH: 8 }
+    const expected = editorCandidates(subject, opts).candidates
+    const { candidates } = editorCandidates(img, { ...opts, trim: true })
+    expect(candidates).toHaveLength(5)
+    for (const c of candidates) {
+      expect(c.report.trim.box).toEqual([1, 2, 6, 6])
+      expect(c.report.trim.cells).toBeUndefined()
+      if (c.id === 'original' || c.id === 'nearest') expect(c.image.data).toEqual(expected.find(e => e.id === c.id).image.data)
+    }
   })
 })

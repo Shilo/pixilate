@@ -3,6 +3,8 @@ import { detectGrid } from '../src/lib/core/grid.ts'
 import { sampleCells, cellRanges } from '../src/lib/core/sample.ts'
 import { convert, convertCandidates } from '../src/lib/core/pipeline.ts'
 import { srgbToOklab } from '../src/lib/core/color.ts'
+import { degrade, PRESETS } from './synth.js'
+import { normalizeGT } from './fixtures.js'
 
 // D98: a drifting AI-style lattice. N x M logical cells of size c whose cut phase slides across the other
 // axis (x cuts shift by +-slip c from top to bottom, y cuts from left to right: a shear no single set of
@@ -103,7 +105,7 @@ it('D98: a warp whose bands all equal the global cuts samples exactly like the s
   expect(Array.from(cellRanges(flat, img.width, img.height))).toEqual(Array.from(cellRanges({ ...g, warp: null }, img.width, img.height)))
 })
 
-it('D98: a request that is not the drift count keeps the spectral reading', () => {
+it('D112: an off-multiple request keeps the spectral reading', () => {
   const { img, N, M } = drifting(1)
   const g = detectGrid(img, { targetW: N - 1, targetH: M })
   expect(g.evidence.some((e) => e.includes('the spectral reading stays'))).toBe(true)
@@ -111,17 +113,34 @@ it('D98: a request that is not the drift count keeps the spectral reading', () =
   expect(detectGrid(img, { targetW: N, targetH: M }).warp).toBeTruthy()
 })
 
-it('D98: Trim keeps the band-local cuts only for a request that takes the trimmed drift basis 1:1 (deterministic)', () => {
+it('D112: a supported finer lattice prevents doubling a false drift octave on soft alpha', () => {
+  const width = 40, height = 24, data = new Uint8ClampedArray(width * height * 4)
+  const put = (x, y, ink) => data.set([...ink, 255], (y * width + x) * 4)
+  const rule = [216, 186, 151], post = [255, 255, 227]
+  for (const [y, gap] of [[4, 32], [20, 22]]) for (let x = 2; x < 38; x++) if (x !== gap) put(x, y, rule)
+  for (const [x, gap] of [[6, 18], [33, 10]]) for (let y = 2; y < 22; y++) if (y !== gap) put(x, y, post)
+  for (let i = 0; i < 6; i++) if (i !== 4) put(3 + i, 18 - i, rule)
+  for (const [x, y] of [[6, 9], [7, 9], [30, 12]]) put(x, y, post)
+  const { img, truth } = degrade(normalizeGT({ width, height, data }), PRESETS['bilinear-x8'], 109)
+  expect(detectGrid(img).warp).toBeTruthy()
+  const requested = detectGrid(img, { targetW: truth.cellsX, targetH: truth.cellsY })
+  expect(requested.warp).toBeFalsy()
+  expect(requested.evidence).toContain('drift: a finer second-difference lattice supports the requested count; the spectral reading stays')
+})
+
+it('D112: Trim reports the drift basis even when rendering falls back to spectral cuts', () => {
   // jittered edges: the pipeline keeps the drift fallback off smooth-upscale ramps, and a plain 3 x 3 box blur on
   // 11 px cells reads as one (ramp share 0.18; the real AI images measured <= 0.07). A strong shear (1.6 cells
   // across) widens the trimmed drift basis (its global cuts) to 31 x 31 cells around the 28 x 28 subject
   const { img, N, M } = drifting(6, { margin: 6, slip: 0.8, blur: 'jitter' })
   const a = convert(img, { targetW: N - 12, targetH: M - 12, trim: true }), b = convert(img, { targetW: N - 12, targetH: M - 12, trim: true })
-  expect(a.report.grid.evidence.some((e) => e.includes('requested trimmed 28x28 is not the drift lattice'))).toBe(true)
+  expect(a.report.grid.evidence.some((e) => e.includes('requested trimmed 28x28 is not a whole multiple'))).toBe(true)
   expect(a.report.grid.warp ?? null).toBe(null)
   expect([a.image.width, a.image.height]).toEqual([N - 12, M - 12])
   expect(Buffer.from(a.image.data).equals(Buffer.from(b.image.data))).toBe(true)
   const c = convert(img, { targetW: 31, targetH: 31, trim: true })
+  expect(a.report.trim.cells).toEqual([31, 31])
+  expect(a.report.trim.box).toEqual(c.report.trim.box)
   expect(c.report.route).toBe('grid')
   expect(c.report.grid.warp).toBeTruthy()
   expect([c.image.width, c.image.height]).toEqual([31, 31])

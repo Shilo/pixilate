@@ -6,10 +6,11 @@
   import { sourceAlt, splitValue } from '../lib/copy.ts'
 
   interface Point { x: number; y: number }
-  interface Props { candidate?: Candidate | null; source: { url: string; width: number; height: number }; thumbnail?: string; report?: Report | null; gridReport?: Report | null; mode?: string; showGrid?: boolean; zoom?: number | null; fitz?: number; dpr?: number; dim?: boolean; faded?: boolean; label?: string; onpeek: (peek: boolean) => void; onzoom: Zoom; onfit: () => void; onstyle: (index: number) => void; ontoggle: () => void; ongrid: () => void }
+  type Lines = { x: number[]; y: number[]; warp: NonNullable<Report['grid']>['warp'] }
+  interface Props { candidate?: Candidate | null; source: { url: string; width: number; height: number }; thumbnail?: string; report?: Report | null; cuts?: Lines | null; measure?: boolean; mode?: string; showGrid?: boolean; zoom?: number | null; fitz?: number; dpr?: number; dim?: boolean; faded?: boolean; label?: string; onpeek: (peek: boolean) => void; onzoom: Zoom; onfit: () => void; onstyle: (index: number) => void; ontoggle: () => void; ongrid: () => void }
 
   let {
-    candidate = null, source, thumbnail = '', report = null, gridReport = null, mode = 'after', showGrid = false,
+    candidate = null, source, thumbnail = '', report = null, cuts = null, measure = false, mode = 'after', showGrid = false,
     zoom = null, fitz = $bindable(1), dpr = $bindable(1), dim = false, faded = false, label = '',
     onpeek, onzoom, onfit, onstyle, ontoggle, ongrid,
   }: Props = $props()
@@ -63,7 +64,18 @@
     const my = Math.max(0, ((height - 2 * padding) / p - h) / 2)
     return [Math.min(-mx, l), Math.min(-my, t), Math.max(w + mx, l + iw), Math.max(h + my, t + ih)]
   })
-  const cuts = $derived(before && gridReport?.route === 'grid' ? gridReport.grid.cuts : null)
+  // One path of grid lines over the source. Uneven squares have cuts per band: a line steps through its bands.
+  const lines = $derived.by(() => {
+    if (!cuts) return ''
+    const { x, y, warp } = cuts, r = (v: number) => Math.round(v * 10) / 10
+    const along = (straight: number[], bands: { at: number[]; cuts: number[][] } | undefined, from: number, to: number, down: boolean) => straight.map((v, i) => {
+      const at = (a: number, b: number) => down ? `${r(a)} ${r(b)}` : `${r(b)} ${r(a)}`
+      if (!bands) return `M${at(v, from)}L${at(v, to)}`
+      const points = bands.at.map((c, b) => at(bands.cuts[b][i], c))
+      return `M${[at(bands.cuts[0][i], from), ...points, at(bands.cuts.at(-1)![i], to)].join('L')}`
+    }).join('')
+    return along(x, warp?.x, y[0], y.at(-1)!, true) + along(y, warp?.y, x[0], x.at(-1)!, false)
+  })
 
   // Fit: recomputed on stage resize and on a DPR change.
   $effect(() => {
@@ -347,15 +359,17 @@
                 >
                   <img class="src" class:shared={original} class:sharp={geo.img[2] * z >= source.width && geo.img[3] * z >= source.height}
                     src={source.url} alt={sourceAlt(source.width, source.height)} draggable="false" />
-                  {#if showGrid && cuts}
+                  {#if before && showGrid && lines}
                     <svg class="cuts" aria-hidden="true" viewBox="0 0 {source.width} {source.height}" preserveAspectRatio="none">
-                      {#each cuts.x as x (x)}<line x1={x} x2={x} y1={cuts.y[0]} y2={cuts.y[cuts.y.length - 1]} />{/each}
-                      {#each cuts.y as y (y)}<line y1={y} y2={y} x1={cuts.x[0]} x2={cuts.x[cuts.x.length - 1]} />{/each}
+                      <path class="edge" d={lines} /><path d={lines} />
                     </svg>
                   {/if}
                 </div>
               </div>
             </div>
+          {/if}
+          {#if measure && !before}
+            <div class="measure" aria-hidden="true"><span class="small num">{w} × {h} px</span></div>
           {/if}
           {#if split}
             <div
@@ -424,7 +438,13 @@
   }
   .src, .cuts { display: block; width: 100%; height: 100%; max-width: none; }
   .cuts { overflow: visible; }
-  .cuts line { stroke: color-mix(in srgb, CanvasText 35%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .cuts path { fill: none; stroke: #fff; stroke-opacity: .75; stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .cuts .edge { stroke: #000; stroke-opacity: .4; stroke-width: 3; }
+  .measure { position: absolute; inset: -3px; border: 2px solid var(--ring); pointer-events: none; }
+  .measure span {
+    position: absolute; left: 50%; top: 6px; transform: translateX(-50%); padding: 2px 8px; border-radius: 6px; white-space: nowrap;
+    background: var(--floating); color: var(--gl-color-text); border: 1px solid var(--gl-border-subtle);
+  }
   .outline::after { content: ''; position: absolute; inset: 0; outline: 2px dashed #fff; box-shadow: 0 0 0 2px #000; }
   .whole {
     display: block; width: min(100cqw - 2 * var(--padding), (100cqh - 2 * var(--padding)) * var(--aspect)); height: auto;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  DEFAULT_TOOLS, detectedGrid, gridOfPeriod, manualPeriodOf, sizeAfterReset, sizeForGrid, sizeNote, squareGrid, startSize, validateGrid, applyPreset, baseName, chips, clampScale, deriveH, deriveW, fileName, recipe, recoverJob, showsFit, toEngineOpts, typed, validate,
+  DEFAULT_TOOLS, detectedGrid, gridOfPeriod, manualPeriodOf, sizeAfterReset, sizeForGrid, gridState, otherGrids, uncropSize, squareGrid, startSize, validateGrid, applyPreset, baseName, cropSize, clampScale, deriveH, deriveW, fileName, recipe, recoverJob, showsFit, toEngineOpts, typed, validate,
 } from '../src/lib/opts.ts'
 import pkg from '../package.json'
 import { dims } from '../src/lib/copy.ts'
@@ -75,25 +75,53 @@ describe('the size a picture opens with', () => {
     expect(startSize(info('exact', [2048, 1024]))).toMatchObject({ w: 1024, h: 512, source: 'start', chip: null })
     expect(startSize(info('exact', [2100, 2100]))).toMatchObject({ w: 700, h: 700 })
   })
-  test('chips: the grid, half of it and other grids that fit', () => {
-    const keys = (i, g = null) => chips(i, g).map((c) => [c.key, c.w, c.h])
-    expect(keys(several)).toEqual([['grid', 32, 32], ['also', 16, 16]]) // never the same size twice
-    expect(keys(info('weak', [47, 47]))).toEqual([['grid', 47, 47], ['half', 24, 24]])
-    expect(keys(info('grid', [12, 40]))).toEqual([['grid', 12, 40]]) // half would be 6 wide
-    expect(keys(info('none', null))).toEqual([])
-    expect(keys(info('none', null), { cols: 20, rows: 30 })).toEqual([['grid', 20, 30], ['half', 10, 15]])
+  test('other grids that fit: never the opening one twice, none without several', () => {
+    expect(otherGrids(several)).toEqual([{ cols: 16, rows: 16 }])
+    expect(otherGrids(info('weak', [47, 47]))).toEqual([])
+    expect(otherGrids(info('none', null))).toEqual([])
   })
   test('one line says how the size relates to the grid', () => {
-    const at = (w, h, more) => ({ ...S, w, h, ...more }), i = info('grid', [32, 32]), none = info('none', null)
-    expect(sizeNote(at(32, 32), i, null)).toBe(en.sizeSame)
-    expect(sizeNote(at(16, 16), i, null)).toBe(en.sizeSmaller)
-    expect(sizeNote(at(64, 64), i, null)).toBe(en.sizeLarger)
-    expect(sizeNote(at(32, 32), i, { cols: 40, rows: 40 })).toBe(en.sizeSmaller)
-    expect(sizeNote(at(32, 32), i, null, true)).toBeNull() // Crop to subject counts other blocks
-    expect(sizeNote(startSize(none), none, null)).toBe(en.sizeStart)
-    expect(sizeNote(at(64, 64, { source: 'preset' }), none, null)).toBeNull()
+    const at = (w, h, more) => ({ ...S, w, h, ...more }), i = info('grid', [32, 32]), g = { cols: 32, rows: 32 }
+    const none = { ...info('none', null), width: 512, height: 512 }
+    expect(gridState(at(32, 32), i, g)).toBe('gridSame')
+    expect(gridState(at(96, 96), i, g)).toBe('gridTimes')
+    expect(gridState(at(16, 16), i, g)).toBe('gridBelow')
+    expect(gridState(at(48, 48), i, g)).toBe('gridOff')
+    expect(gridState(at(64, 96), i, g)).toBe('gridOff') // twice one way, three times the other
+    expect(gridState(at(33, 33), i, g, false, { cols: 33, rows: 33 })).toBe('gridNear')
+    expect(gridState(at(32, 32), info('weak', [32, 32]), g)).toBe('gridGuess')
+    expect(gridState(at(32, 32), info('weak', [32, 32]), g, true)).toBe('gridSame') // the user's own count is no guess
+    expect(gridState(at(16, 16), several, g)).toBe('gridSame')
+    expect(gridState(startSize(none), none, null)).toBe('gridStart')
+    expect(gridState(at(96, 96, { source: 'preset' }), none, null)).toBe('gridNone')
+    expect(gridState(at(64, 64, { source: 'preset' }), none, null)).toBe('gridSmall')
+    expect(gridState(at(64, 64, { source: 'preset' }), none, null, false, { cols: 64, rows: 64 })).toBe('gridSame')
     const over = info('exact', [2048, 2048])
-    expect(sizeNote(startSize(over), over, null)).toContain(dims(2048, 2048))
+    expect(gridState(startSize(over), over, null)).toBe('gridOver')
+    expect(gridState(at(null, 4), i, g)).toBeNull()
+  })
+  describe('Crop empty space only cuts', () => {
+    const picture = [1254, 1254], g = { cols: 58, rows: 58 }, i = { ...info('grid', [58, 58]), width: 1254, height: 1254 }
+    const trim = { enabled: true, box: [155, 105, 937, 1163], cells: [36, 49] }
+    test('on the grid, or a whole multiple of it, the drawing keeps its own squares', () => {
+      expect(cropSize([58, 58], picture, g, trim)).toEqual([36, 49])
+      expect(cropSize([116, 116], picture, g, trim)).toEqual([72, 98])
+    })
+    test('at other sizes it keeps its scale and shape', () => {
+      expect(cropSize([128, 128], picture, g, trim)).toEqual([80, 108])
+      expect(cropSize([128, 128], picture, null, { ...trim, cells: undefined })).toEqual([80, 108])
+    })
+    test('nothing to cut leaves the size alone', () => {
+      expect(cropSize([58, 58], picture, g, { ...trim, box: null })).toEqual([58, 58])
+    })
+    test('turning it off after an edit goes back to the whole picture at that scale', () => {
+      const at = (w, h) => ({ ...S, w, h, source: 'typed' })
+      expect(uncropSize(at(72, 98), i, g, trim)).toMatchObject({ w: 116, h: 116 })
+      expect(uncropSize(at(80, 108), i, g, trim)).toMatchObject({ w: 128, h: 128, source: 'typed' })
+      const free = { ...at(50, 50), lock: false }
+      expect(uncropSize(free, i, g, trim)).toBe(free)
+      expect(uncropSize(at(1024, 1024), i, g, trim).w).toBe(1024) // never over the limit
+    })
   })
 })
 
@@ -118,7 +146,7 @@ describe('files and recipe', () => {
     const result = { recommended: 'grid', recommendation: { rule: 'exact', evidence: 'ev' }, candidates: [{ id: 'grid', width: 32, height: 32, hash: 'abc', report }, { id: 'smooth', width: 32, height: 32, hash: 'def', report }] }
     const r = recipe({ result, shown: 'smooth', size: S, derivation: 'Found…', info: { width: 1024, height: 1024, format: 'png', decode: 'js' } })
     expect(r.schema).toBe('pixilate-app-recipe/1')
-    expect(r.size).toEqual({ w: 32, h: 32, source: 'detected', derivation: 'Found…', note: null })
+    expect(r.size).toEqual({ w: 32, h: 32, source: 'detected', derivation: 'Found…' })
     expect(r.style).toEqual({ chosen: 'smooth', recommended: 'grid', rule: 'exact', evidence: 'ev' })
     expect(r.output).toEqual({ width: 32, height: 32, colors: 5, hash: 'def' })
     expect(JSON.stringify(r)).not.toMatch(/\.png/)
@@ -178,15 +206,6 @@ describe('pixel grid override (AUTO-008)', () => {
     expect(sizeForGrid({ ...S, w: 128, h: 96, source: 'start' }, g)).toMatchObject({ w: 40, h: 30, source: 'grid' })
     const typedSize = { ...S, w: 64, h: 48, source: 'typed' }
     expect(sizeForGrid(typedSize, g)).toBe(typedSize)
-  })
-  test('a new grid replaces an automatic crop size but preserves an explicit Match subject choice', () => {
-    const crop = { ...S, w: 12, h: 18, source: 'sprite', chip: 'sprite', auto: true }
-    const grid = { cols: 40, rows: 30 }
-    const overridden = sizeForGrid(crop, grid)
-    expect(overridden).toMatchObject({ w: 40, h: 30, source: 'grid', auto: false })
-    expect(sizeAfterReset(overridden, S)).toMatchObject(S)
-    const chosen = { ...crop, auto: false }
-    expect(sizeForGrid(chosen, grid)).toBe(chosen)
   })
   test('reset to detected: a size that followed the grid returns to the opening one', () => {
     const fromGrid = sizeForGrid(S, { cols: 40, rows: 30 })

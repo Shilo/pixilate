@@ -62,11 +62,10 @@ function uiStrings() {
   }
   const g = (cls, suggestedSize, period = [16, 16]) => ({ width: 512, height: 512, grid: { class: cls, suggestedSize, period } })
   for (const i of [g('exact', [32, 32]), g('exact', [512, 512], [1, 1]), g('grid', [64, 64], [15.9, 15.9]), g('weak', null), g('none', null), g('exact', [2048, 2048]), g('exact', null)]) out.push(C.derivation(i))
-  const rep = (route, fallback) => ({ route, input: { width: 64, height: 64 }, fit: { offset: [0, 2] }, trim: { enabled: true, basis: 'cells', box: [4, 4, 20, 30], fallback } })
-  out.push(C.trimCaption(rep('grid')), C.trimCaption(rep('raster')), C.trimCaption(rep('grid', {})), C.trimCaption({ ...rep('grid'), trim: { enabled: true, box: [0, 0, 64, 64] } }))
+  for (const i of [g('exact', [32, 32]), g('weak', [47, 47]), g('none', null)]) out.push(C.gridLine(i, null), C.gridLine(i, { cols: 20, rows: 20 }))
   out.push(C.cleanLine({ cleanup: { changed: { a: 3 } } }), C.cleanLine({ cleanup: { changed: {} } }), C.readyStatus(32, 32, 'grid', true), C.artLabel(32, 32, 5, 'clean', 8), C.failedStyle('grid', 'invalid-input'))
   for (const code of ['decode-unsupported', 'decode-too-large', 'decode-damaged']) out.push(C.fileError(code, 'notes.txt'), C.fileError(code, null))
-  out.push(C.saveLabel(64, 64, 4), C.bestIs('Clean', 'x'), C.derivedTooBig('h', 1536), C.coloursUsed(12, 16), C.metaClaim('Gemini'))
+  out.push(C.saveLabel(64, 64, 4), C.bestIs('Clean', 'x'), C.derivedTooBig('h', 1536), C.coloursUsed(12, 16), C.makerName('gemini'))
   return out
 }
 
@@ -85,19 +84,18 @@ test('American spelling and thin-spaced dimensions', () => {
   expect(C.srDims(32, 16)).toBe('32 by 16')
 })
 
-test('the grid sentence shows the real fractional block size and no rounded division', () => {
-  const s = C.derivation({ width: 1254, height: 1154, grid: { class: 'grid', suggestedSize: [126, 116], period: [9.95, 9.95] } })
-  expect(s).toBe('Found a pixel grid of about 9.95 px blocks, 126 wide and 116 high.')
+test('the opening sentence names the grid and nothing else', () => {
+  const at = (cls, size) => C.derivation({ width: 1254, height: 1154, grid: { class: cls, suggestedSize: size, period: [9.95, 9.95] } })
+  expect(at('grid', [126, 116])).toBe('Found a pixel grid of ' + C.dims(126, 116) + '.')
+  expect(at('weak', [126, 116])).toBe('The pixel grid is a guess: ' + C.dims(126, 116) + '.')
 })
 
-test('the pixel grid row always shows a value and how sure it is', () => {
-  const row = (cls, size, own = null, used = null) => C.gridRow({ grid: { class: cls, suggestedSize: size } }, own, used)
-  const g = (cols, rows) => ({ cols, rows })
-  expect(row('grid', [58, 58], null, g(58, 58))).toBe('Pixel grid: ' + C.dims(58, 58))
-  expect(row('weak', [47, 47])).toBe('Pixel grid: about ' + C.dims(47, 47))
-  expect(row('none', null)).toBe('Pixel grid: none found')
-  expect(row('none', null, null, g(64, 64))).toBe('Pixel grid: ' + C.dims(64, 64) + ', from your size')
-  expect(row('weak', [47, 47], g(50, 50), g(50, 50))).toBe('Your pixel grid: ' + C.dims(50, 50))
+test('Details says what the grid is and where it came from', () => {
+  const row = (cls, size, own = null) => C.gridLine({ width: 1254, height: 1254, grid: { class: cls, suggestedSize: size, period: size ? [1254 / size[0], 1254 / size[1]] : null } }, own)
+  expect(row('grid', [58, 58])).toBe(C.dims(58, 58) + ' squares, each about 22 px wide')
+  expect(row('weak', [47, 47])).toBe('Our guess: ' + C.dims(47, 47) + ' squares, each about 27 px wide')
+  expect(row('none', null)).toBe('None found')
+  expect(row('weak', [47, 47], { cols: 50, rows: 50 })).toBe(C.dims(50, 50) + ' squares, set by you')
 })
 
 test('stroke recovery is reported separately from other cleanup', () => {

@@ -1,10 +1,11 @@
 import type { Options } from '$engine/core/types.ts'
-import type { Size, Tools, Info, GridOverride, Result } from './types.ts'
+import type { Size, Tools, Info, GridOverride, Report, Result } from './types.ts'
 // Size logic (GEO-002), engine options and the recipe (spec §8.1, §8.7). Pure; tested in test/opts.test.js.
 import { roundHalfEven } from '$engine/core/canonical.ts'
-import { MAX, dims, derivedTooBig, gridError, subjectNote } from './copy.ts'
+import { MAX, derivedTooBig, gridError } from './copy.ts'
 import { t } from './i18n.ts'
 import { exportScales } from './geometry.ts'
+import { gridTimes } from './crop.ts'
 import { version } from '../../package.json'
 
 export const PRESETS = [16, 32, 48, 64, 96, 128]
@@ -49,16 +50,10 @@ export function startSize(info: Info): Size & { w: number; h: number } {
   return { ...p, w: p.w!, h: p.h!, source: 'start' }
 }
 
-/** Size chips next to the presets: the grid in use, other exact grids that fit, half of it. Each: { key, w, h, source }. */
-export function chips(info: Info | null, grid: GridOverride | null) {
-  const out: { key: 'grid' | 'half' | 'also'; w: number; h: number; source: string }[] = []
-  const g = grid ?? detectedGrid(info)
-  if (!info || !g || g.cols > MAX || g.rows > MAX) return out
-  out.push({ key: 'grid', w: g.cols, h: g.rows, source: grid ? 'grid' : 'detected' })
-  if (!grid) for (const a of alternatives(info).slice(0, 4)) if (a.cols !== g.cols || a.rows !== g.rows) out.push({ key: 'also', w: a.cols, h: a.rows, source: 'preset' })
-  const w = roundHalfEven(g.cols, 2), h = roundHalfEven(g.rows, 2)
-  if (Math.min(g.cols, g.rows) >= 16 && !out.some((c) => c.w === w && c.h === h)) out.push({ key: 'half', w, h, source: 'preset' })
-  return out
+/** Other exact grids that also fit the whole picture. */
+export function otherGrids(info: Info) {
+  const g = detectedGrid(info)
+  return alternatives(info).slice(0, 4).filter((a) => a.cols !== g?.cols || a.rows !== g?.rows)
 }
 
 /** Preset N: the long side, the other derived (lock on), or N x N (lock off). */
@@ -79,17 +74,45 @@ export function typed(size: Size, field: "w" | "h", value: number, W: number, H:
   return s
 }
 
-/** How the output relates to the pixel grid, in the current language. With Crop to subject on only the subject's note applies. */
-export function sizeNote(size: Size, info: Info | null, own: GridOverride | null, trim = false) {
-  const grid = own ?? detectedGrid(info)
-  if (!size.w || !size.h) return null
-  if (size.source === 'sprite' && size.auto) return subjectNote(size.w, size.h)
-  if (trim) return null
-  const over = info?.grid?.suggestedSize
-  if (!grid && size.source === 'start') return over ? t('sizeOver', { size: dims(over[0], over[1]) }) : t('sizeStart')
-  if (!grid) return null
-  if (size.w === grid.cols && size.h === grid.rows) return t('sizeSame')
-  return t(size.w < grid.cols || size.h < grid.rows ? 'sizeSmaller' : 'sizeLarger')
+/** How the size relates to the pixel grid of what it covers (the cropped part with Crop empty space on): the one line
+ * under Size. `used`: the grid behind the result, which can be the chosen size itself. */
+export function gridState(size: Size, info: Info, grid: GridOverride | null, own = false, used: GridOverride | null = null) {
+  const { w, h } = size
+  if (!w || !h) return null
+  const follows = used?.cols === w && used.rows === h
+  if (!grid) {
+    if (info.grid.class !== 'none' && info.grid.suggestedSize && !fits(info.grid.suggestedSize)) return 'gridOver'
+    if (follows) return 'gridSame'
+    if (Math.max(w, h) <= 64 && Math.max(info.width, info.height) > START) return 'gridSmall'
+    return size.source === 'start' ? 'gridStart' : 'gridNone'
+  }
+  const k = w / grid.cols
+  if (k === 1 && h === grid.rows) return info.grid.class === 'weak' && !own ? 'gridGuess' : 'gridSame'
+  if (Number.isInteger(k) && h === k * grid.rows) return 'gridTimes'
+  if (otherGrids(info).some((a) => a.cols === w && a.rows === h)) return 'gridSame'
+  if (follows) return 'gridNear'
+  return w < grid.cols || h < grid.rows ? 'gridBelow' : 'gridOff'
+}
+
+/** For a drawing too faint to cut (crop.ts): its share of a whole-picture size. On the pixel grid, or a whole multiple
+ * of it, that is its own squares, so its pixels stay the same. */
+export function cropSize(whole: number[], picture: number[], grid: GridOverride | null, trim: Report['trim']) {
+  const { box, cells } = trim
+  if (!box) return whole
+  const k = gridTimes(whole, grid)
+  if (cells && k) return [cells[0] * k, cells[1] * k]
+  const bw = box[2] - box[0], bh = box[3] - box[1], scale = Math.min(whole[0] / picture[0], whole[1] / picture[1])
+  const long = Math.max(1, Math.round(Math.max(bw, bh) * scale))
+  return bw >= bh ? [long, deriveH(long, bw, bh)] : [deriveW(long, bw, bh), long]
+}
+
+/** Crop off after the size was edited: the whole picture at the same scale. */
+export function uncropSize(size: Size, info: Info, grid: GridOverride | null, trim: Report['trim'] | null): Size {
+  if (!size.lock || !trim?.box || !isValid(size)) return size
+  const { box, cells } = trim, k = cells ? size.w / cells[0] : 0
+  if (grid && Number.isInteger(k) && size.h === k * cells![1] && fits([grid.cols * k, grid.rows * k])) return { ...size, w: grid.cols * k, h: grid.rows * k }
+  const scale = Math.max(size.w / (box[2] - box[0]), size.h / (box[3] - box[1])), { width: W, height: H } = info
+  return { ...applyPreset(size, Math.max(1, Math.min(MAX, Math.round(Math.max(W, H) * scale))), W, H), source: size.source, chip: null }
 }
 
 /** Field errors { w?, h? }; an empty object means valid. */
@@ -145,9 +168,9 @@ export const gridOfPeriod = (period: number[] | null, W: number, H: number) => (
 
 /** An automatic, detected or grid-derived size follows the grid. A size the user chose stays. */
 export function sizeForGrid(size: Size, grid: GridOverride) {
-  const follows = size.auto || ['detected', 'start', 'grid'].includes(size.source!)
+  const follows = ['detected', 'start', 'grid'].includes(size.source!)
   if (!follows || grid.cols > MAX || grid.rows > MAX) return size
-  return { ...size, w: grid.cols, h: grid.rows, source: 'grid', chip: 'grid', derived: null, auto: false }
+  return { ...size, w: grid.cols, h: grid.rows, source: 'grid', chip: 'grid', derived: null }
 }
 
 /** Dropping the grid override returns a size that followed it to the one the picture opened with. */
@@ -173,7 +196,8 @@ export function recipe({ result, shown, size, derivation, info, grid = null }: {
     app: { name: 'pixilate-app', version },
     engine: r.recipe.engine, profile: r.recipe.profile, alphaPolicy: r.recipe.alphaPolicy,
     options: r.recipe.options,
-    size: c.report.path === 'noop' && (c.width !== size.w || c.height !== size.h) ? { w: c.width, h: c.height, source: 'original', derivation: null, note: null } : { w: size.w, h: size.h, source: size.source, derivation, note: sizeNote(size, info, grid, !!r.recipe.options.trim) },
+    size: c.report.path === 'noop' && (c.width !== size.w || c.height !== size.h) ? { w: c.width, h: c.height, source: 'original', derivation: null } : { w: size.w, h: size.h, source: size.source, derivation },
+    crop: result.cut && size.whole ? { whole: [size.whole.w, size.whole.h], box: result.cut } : null, // the options describe the whole picture
     grid: grid && shown !== 'nearest' && shown !== 'original' ? { cols: grid.cols, rows: grid.rows, source: 'override' } : null, // options.manualPeriod holds the engine form
     style: { chosen: shown, recommended: result.recommended, rule: result.recommendation.rule, evidence: result.recommendation.evidence },
     input: { width: info.width, height: info.height, format: info.format, decode: info.decode },

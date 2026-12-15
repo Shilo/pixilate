@@ -11,10 +11,13 @@ export interface Size {
   source: string | null
   chip: string | null
   derived: 'w' | 'h' | null
-  auto?: boolean
+  /** Crop empty space is on and nothing was edited since: w x h is the cropped part of this whole-picture size. */
+  whole?: { w: number; h: number; source: string | null; chip: string | null; fixed?: boolean } | null // fixed: w x h was chosen itself, so it must come out exactly
 }
 export interface Tools { background: boolean; trim: boolean; colors: 'auto' | number }
 export interface GridOverride { cols: number; rows: number }
+/** The target in the options is for the whole picture: convert it and cut its empty space off. */
+export interface CropJob { grid: GridOverride | null; exact?: number[] | null }
 export interface Settings { size: Size; tools: Tools; grid: GridOverride | null; key: string }
 export interface OpenFile { sample: string | null; name: string | null; base: string; bytes: ArrayBuffer; mime: string; url: string }
 export interface Candidate {
@@ -41,6 +44,8 @@ export interface Info extends ReturnType<typeof analyze> {
 export interface ResultReply extends Omit<ReturnType<typeof convertCandidates>, 'candidates'> {
   type: 'result'
   jobId: number
+  size?: number[] // the cropped size, when the job asked for a whole-picture size
+  cut?: number[] // [x0, y0, x1, y1] of that crop in the whole picture's output pixels
   candidates: Candidate[]
 }
 export interface Result extends ResultReply { settings: Settings }
@@ -49,7 +54,7 @@ export interface PngReply { type: 'png'; jobId: number; png: Uint8Array<ArrayBuf
 export type Reply = Info | ResultReply | ErrorReply | PngReply
 export type Job =
   | { type: 'open'; jobId: number; bytes: ArrayBuffer; mime: string; analyze: boolean }
-  | { type: 'convert'; jobId: number; opts: Options }
+  | { type: 'convert'; jobId: number; opts: Options; crop?: CropJob }
   | { type: 'export'; jobId: number; rgba: Uint8ClampedArray; width: number; height: number; scale: number }
 export type Status = 'empty' | 'analysing' | 'needs' | 'converting' | 'result' | 'failed'
 export interface Previous {

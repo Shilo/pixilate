@@ -8,11 +8,12 @@ interface NormalizedOptions extends Omit<Options, 'trim' | 'palette' | 'backgrou
 type Analysis = ReturnType<typeof analysis> & { kernel?: Kernel }
 type Candidate = ReturnType<typeof convert> & { id: string }
 type UV = [(i: number) => number, (j: number) => number]
+type NativeTrim = { box: Box | null; cells: Pair }
 // Conversion pipeline (contract Steps 1-10): input validation and alpha-0 canonicalization, shared
 // analysis (generator report, background estimate, grid), route (grid | raster), explicit background
 // stage, Trim, Stretch/Contain/Cover, palette, optional Clean profile, placement, final validator, report.
 // Pure and synchronous; the worker calls convert() or convertCandidates().
-import { alignRequestedGrid, detectGrid, lockGrid } from './grid.ts'
+import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lockGrid } from './grid.ts'
 import { sampleCells } from './sample.ts'
 import { buildPalette, nearest as nearestEntry } from './palette.ts'
 import { analyzeBackground, cleanup, removeBackground, surfaceAt, tidyPalette } from './cleanup.ts'
@@ -27,7 +28,7 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.9', constants: 75 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.15.11', constants: 77 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/15' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -129,46 +130,61 @@ function analysis(img0: Image, o: NormalizedOptions, bytes: Uint8Array | null) {
   // DRIFT_NOISY. OBSERVED: tuning AI images <= 0.07 and <= 0.18; smooth-upscale bench cases the drift lattice
   // mis-sampled >= 0.33 or >= 0.23 (local-only, not rights-cleared, plus procedural).
   const ramp = rampShare(img), noisy = ramp >= 0.15 ? null : rampShareNoisy(img) // noisy: D57, only when the exact share fails
-  let grid
-  let solveD2 // the second-difference lattice for the smooth-upscale fallback, detected or (manual period) locked
-  if (o.manualPeriod) {
-    // D65: only the period is imposed; the profile choice (d1 vs d2), phase and cell deconvolution stay the engine's
-    const [px, py] = o.manualPeriod, nx = Math.max(1, Math.round(W / px)), ny = Math.max(1, Math.round(H / py))
-    grid = lockGrid(img, nx, ny, { mask, preset: gen.preset, edges })
-    solveD2 = () => lockGrid(img, nx, ny, { mask, preset: gen.preset, profile: 'd2', edges })
-  } else {
-    // with Trim the target sizes the trimmed basis, so it is no prior for the full canvas, and the canvas
-    // count is not refined over its margins (D52)
-    const dopts = { targetW: o.trim ? undefined : o.targetW ?? undefined, targetH: o.trim ? undefined : o.targetH ?? undefined, mask, preset: gen.preset, noRefine: o.trim, edges, noDrift: ramp >= 0.15 || noisy! >= DRIFT_NOISY }
-    grid = detectGrid(img, dopts)
-    solveD2 = () => detectGrid(img, { ...dopts, profile: 'd2' })
-  }
-  // Smooth-upscale fallback: no pure grid, but many pixels sit on straight ramps (a bilinear/bicubic
-  // upscale of pixel art) -> re-detect on second differences; adopt only a coherent pure grid. A
-  // first-difference lattice (weak or grid) is replaced only by a more coherent one, or by one with
-  // >= 4x the cells at >= 0.9x its coherence (a smooth upscale's d1 profile often locks onto a multiple).
-  // Ramp share (OBSERVED, procedural + local-only samples): natives 0-0.03, gridded AI 0.03-0.06,
-  // smooth upscales 0.25-0.89; noisy smooth upscales fall to ~0.06 and pass on rampShareNoisy (D57).
-  if (grid.class === 'none' || grid.class === 'weak' || grid.class === 'grid' || (grid.class === 'exact' && grid.confidence < 1)) {
-    if (ramp >= 0.15 || noisy! >= RAMP_NOISY) {
-      const g2 = solveD2(), c2 = minCoherence(g2), lattice = grid.class === 'weak' || grid.class === 'grid'
-      const c1 = lattice ? minCoherence(grid) : 0
-      const finer = lattice && g2.x.count * g2.y.count >= 4 * grid.x.count * grid.y.count && c2 >= 0.9 * c1
-      // a manual period vouches for the lattice, so its d2 lock need not classify as 'grid' (D65)
-      if ((g2.class === 'grid' || o.manualPeriod) && c2 >= 0.3 && (!lattice || c2 >= c1 + 0.05 || finer)) {
-        g2.evidence.unshift(`smooth-upscale fallback: second-difference lattice ${g2.x.count}x${g2.y.count} (${noisy === null ? `ramp share ${r3(ramp)} >= 0.15` : `noisy ramp share ${r3(noisy)} >= ${RAMP_NOISY}`}, min coherence ${r3(c2)} >= 0.3) replaces ${grid.class}${lattice ? ` ${grid.x.count}x${grid.y.count} (min coherence ${r3(c1)}${finer && c2 < c1 + 0.05 ? ', >= 4x the cells at >= 0.9x its coherence' : ''})` : ''}`)
-        grid = g2
+  const grids = new Map<string, Grid>()
+  const readGrid = (targetW?: number, targetH?: number) => {
+    const key = `${targetW}x${targetH}`
+    const cached = grids.get(key)
+    if (cached) return cached
+    let grid
+    let solveD2 // the second-difference lattice for the smooth-upscale fallback, detected or (manual period) locked
+    if (o.manualPeriod) {
+      // D65: only the period is imposed; the profile choice (d1 vs d2), phase and cell deconvolution stay the engine's
+      const [px, py] = o.manualPeriod, nx = Math.max(1, Math.round(W / px)), ny = Math.max(1, Math.round(H / py))
+      grid = lockGrid(img, nx, ny, { mask, preset: gen.preset, edges })
+      solveD2 = () => lockGrid(img, nx, ny, { mask, preset: gen.preset, profile: 'd2', edges })
+    } else {
+      // with Trim the target sizes the trimmed basis, so it is no prior for the full canvas, and the canvas
+      // count is not refined over its margins (D52)
+      const dopts = { targetW: targetW, targetH: targetH, mask, preset: gen.preset, noRefine: o.trim, edges, noDrift: ramp >= 0.15 || noisy! >= DRIFT_NOISY }
+      grid = detectGrid(img, dopts)
+      solveD2 = () => detectGrid(img, { ...dopts, profile: 'd2' })
+    }
+    // Smooth-upscale fallback: no pure grid, but many pixels sit on straight ramps (a bilinear/bicubic
+    // upscale of pixel art) -> re-detect on second differences; adopt only a coherent pure grid. A
+    // first-difference lattice (weak or grid) is replaced only by a more coherent one, or by one with
+    // >= 4x the cells at >= 0.9x its coherence (a smooth upscale's d1 profile often locks onto a multiple).
+    // Ramp share (OBSERVED, procedural + local-only samples): natives 0-0.03, gridded AI 0.03-0.06,
+    // smooth upscales 0.25-0.89; noisy smooth upscales fall to ~0.06 and pass on rampShareNoisy (D57).
+    if (grid.class === 'none' || grid.class === 'weak' || grid.class === 'grid' || (grid.class === 'exact' && grid.confidence < 1)) {
+      if (ramp >= 0.15 || noisy! >= RAMP_NOISY) {
+        const g2 = solveD2(), c2 = minCoherence(g2), lattice = grid.class === 'weak' || grid.class === 'grid'
+        const c1 = lattice ? minCoherence(grid) : 0
+        const finer = lattice && g2.x.count * g2.y.count >= 4 * grid.x.count * grid.y.count && c2 >= 0.9 * c1
+        // a manual period vouches for the lattice, so its d2 lock need not classify as 'grid' (D65)
+        if ((g2.class === 'grid' || o.manualPeriod) && c2 >= 0.3 && (!lattice || c2 >= c1 + 0.05 || finer)) {
+          g2.evidence.unshift(`smooth-upscale fallback: second-difference lattice ${g2.x.count}x${g2.y.count} (${noisy === null ? `ramp share ${r3(ramp)} >= 0.15` : `noisy ramp share ${r3(noisy)} >= ${RAMP_NOISY}`}, min coherence ${r3(c2)} >= 0.3) replaces ${grid.class}${lattice ? ` ${grid.x.count}x${grid.y.count} (min coherence ${r3(c1)}${finer && c2 < c1 + 0.05 ? ', >= 4x the cells at >= 0.9x its coherence' : ''})` : ''}`)
+          grid = g2
+        }
       }
     }
+    if (o.manualPeriod) {
+      grid.evidence.unshift(`manual period ${o.manualPeriod[0]} x ${o.manualPeriod[1]}`)
+      if (grid.class === 'none') grid.class = 'weak' // the user vouches for the grid
+    }
+    grids.set(key, grid)
+    return grid
   }
-  if (o.manualPeriod) {
-    grid.evidence.unshift(`manual period ${o.manualPeriod[0]} x ${o.manualPeriod[1]}`)
-    if (grid.class === 'none') grid.class = 'weak' // the user vouches for the grid
-  } else if (o.targetW && o.targetH && !o.trim && !o.background && !mask) {
-    grid = alignRequestedGrid(img, grid, o.targetW, o.targetH) ?? grid
+  let grid = readGrid(o.trim ? undefined : o.targetW ?? undefined, o.trim ? undefined : o.targetH ?? undefined)
+  // The direct and raster resizes use the same picture fit when a whole multiple enables drift recovery.
+  let fitGrid = grid.base && o.targetW && o.targetH && !o.trim &&
+    cellScale(grid.x.count, grid.y.count, o.targetW, o.targetH) > 1 ? grid.base : grid
+  if (!o.manualPeriod && o.targetW && o.targetH && !o.trim && !o.background && !mask) {
+    const shared = fitGrid === grid
+    fitGrid = alignRequestedGrid(img, fitGrid, o.targetW, o.targetH) ?? fitGrid
+    if (shared) grid = fitGrid
   }
   lap('grid')
-  return { img, gen, wm, bg, mask, grid, ramp, timingsMs, edges, memo: new Map<unknown, unknown>() }
+  return { img, gen, wm, bg, mask, grid, fitGrid, ramp, timingsMs, edges, readGrid, memo: new Map<unknown, unknown>() }
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000
@@ -235,8 +251,7 @@ const generatorReport = (gen: ReturnType<typeof detectGenerator>) => ({ family: 
  */
 export function analyze(img: Image, opts: Options = {}, bytes: Uint8Array | null = null) {
   const A = analysis(img, normalize(opts, false), bytes)
-  const { cuts, ...grid } = gridReport(A.grid, A.grid, [0, 0])
-  return { grid, generator: generatorReport(A.gen), suggestedSize: suggestedSizeOf(A.grid) }
+  return { grid: gridReport(A.grid, A.grid, [0, 0]), generator: generatorReport(A.gen), suggestedSize: suggestedSizeOf(A.grid) }
 }
 
 /** Per-pixel cell index (cell holding the pixel centre) along one axis. */
@@ -265,11 +280,16 @@ function fitBox(bw: number, bh: number, Tx: number, Ty: number, mode: Options["f
   return { fw: Tx, fh: Ty, crop: [x0, y0, x0 + cw, y0 + ch], warning: `cover crop: kept ${cw}x${ch} of ${bw}x${bh}` }
 }
 
-/** Crop image, grid, cells and masks to a cell box (pixel crop rounded outward to the box's cuts). */
-function cropTo(img: Image, grid: Grid, cells: Cells, wm: Uint8Array | null, gmask: Uint8Array | null, box: { x0: number; y0: number; x1: number; y1: number }) {
+/** Round the cell box outward to source pixels. */
+function cellPixelBox(grid: Grid, [x0, y0, x1, y1]: Box): Box {
+  return [Math.floor(grid.x.cuts[x0]), Math.floor(grid.y.cuts[y0]), Math.ceil(grid.x.cuts[x1]), Math.ceil(grid.y.cuts[y1])]
+}
+
+/** Crop image, grid, cells and masks to a cell box. */
+function cropTo(img: Image, grid: Grid, cells: Cells, wm: Uint8Array | null, gmask: Uint8Array | null, box: Box) {
+  const [x0, y0, x1, y1] = box
   const W = img.width
-  const px0 = Math.floor(grid.x.cuts[box.x0]), px1 = Math.ceil(grid.x.cuts[box.x1])
-  const py0 = Math.floor(grid.y.cuts[box.y0]), py1 = Math.ceil(grid.y.cuts[box.y1])
+  const [px0, py0, px1, py1] = cellPixelBox(grid, box)
   const cw = px1 - px0, ch = py1 - py0, src = cropImage(img, px0, py0, px1, py1)
   const cropMask = (m: Uint8Array | null) => {
     if (!m) return null
@@ -287,20 +307,20 @@ function cropTo(img: Image, grid: Grid, cells: Cells, wm: Uint8Array | null, gma
     at: Float64Array.from(w.at, (t) => t - offAt),
     cuts: w.cuts.map((c) => { const s = Float64Array.from(c.subarray(i0, i1 + 1), (v) => Math.min(len, Math.max(0, v - off))); s[0] = 0; s[s.length - 1] = len; return s }),
   })
-  const warp = grid.warp ? { x: subWarp(grid.warp.x, box.x0, box.x1, px0, cw, py0), y: subWarp(grid.warp.y, box.y0, box.y1, py0, ch, px0) } : null
-  const bw = box.x1 - box.x0, bh = box.y1 - box.y0, n = bw * bh
+  const warp = grid.warp ? { x: subWarp(grid.warp.x, x0, x1, px0, cw, py0), y: subWarp(grid.warp.y, y0, y1, py0, ch, px0) } : null
+  const bw = x1 - x0, bh = y1 - y0, n = bw * bh
   const c: Cells = { w: bw, h: bh, lab: new Float32Array(n * 3), alpha: new Uint8Array(n), dominance: new Float32Array(n) }
   for (const k of ['masked', 'pure'] as const) if (cells[k]) c[k] = new Uint8Array(n)
   if (cells.rgb) c.rgb = new Int32Array(n)
   for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
-    const s = (y + box.y0) * cells.w + x + box.x0, d = y * bw + x
+    const s = (y + y0) * cells.w + x + x0, d = y * bw + x
     c.lab.set(cells.lab.subarray(s * 3, s * 3 + 3), d * 3)
     c.alpha[d] = cells.alpha[s]; c.dominance[d] = cells.dominance[s]
     for (const k of ['masked', 'pure', 'rgb'] as const) if (c[k]) c[k]![d] = cells[k]![s]
   }
   return {
     src, cells: c, wm: cropMask(wm), gmask: cropMask(gmask), off: [px0, py0],
-    g: { ...grid, x: sub(grid.x, box.x0, box.x1, px0, cw), y: sub(grid.y, box.y0, box.y1, py0, ch), warp },
+    g: { ...grid, x: sub(grid.x, x0, x1, px0, cw), y: sub(grid.y, y0, y1, py0, ch), warp },
   }
 }
 
@@ -410,7 +430,7 @@ function sourceSummary(d: Uint8Array | Uint8ClampedArray) {
 }
 
 /** One route on a shared analysis. */
-function run(A: Analysis, o: NormalizedOptions) {
+function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGrid?: (grid: Grid) => void) {
   const { img, gen, wm, mask } = A, W = img.width, H = img.height, Tx = o.targetW!, Ty = o.targetH!, d = img.data
   const warnings = [...(o.warnings ?? [])], timingsMs = { ...A.timingsMs } // decode warnings first
   const gridNotes = [] // extra grid evidence lines from path selection
@@ -460,8 +480,8 @@ function run(A: Analysis, o: NormalizedOptions) {
     bgReport.halo.changed = c.background.haloChanged
     return c
   }
-  const sample = (src: Image, g: Grid, m: Uint8Array | null, key: string) => {
-    const c = noteBg(memo(key, () => {
+  const sample = (src: Image, g: Grid, m: Uint8Array | null, key: string, report = true) => {
+    const c = memo(key, () => {
       let c: Cells = sampleCells(src, g, { mask: m })
       if (grid.profile === 'd2') { // smooth upscale: deconvolve the cell colours with the image's own kernel
         // the first sample is always the native one (img, grid); later re-samples reuse its kernel
@@ -469,9 +489,9 @@ function run(A: Analysis, o: NormalizedOptions) {
         c = deconvolveCells(src, g, c, A.kernel)
       }
       return dropBg(c, gridUV(g))
-    }))
+    })
     lap('sample')
-    return c
+    return report ? noteBg(c) : c
   }
   const changed: Record<string, number> = {}
   let reduce = null // D62: core reduction steps (reduceToTarget `steps`), never cleanup counts
@@ -499,15 +519,15 @@ function run(A: Analysis, o: NormalizedOptions) {
   }
   // D50: basis 'cells' (explicit option) = opaque cells on the grid route, alpha > 127 on the raster route
   const cellBasis = o.trim && o.trimBasis === 'cells'
-  const trim: { enabled: boolean; tau: number; comparison: string; box: Box | null; basis?: string; fallback?: { basis: string; tau: number; reason: string } } = { enabled: o.trim, tau: cellBasis && route !== 'grid' ? 127 : 0, comparison: '>', box: null }
+  const trim: { enabled: boolean; tau: number; comparison: string; box: Box | null; cells?: Pair; basis?: string; fallback?: { basis: string; tau: number; reason: string } } = { enabled: o.trim, tau: cellBasis && route !== 'grid' ? 127 : 0, comparison: '>', box: null }
   if (cellBasis) trim.basis = 'cells'
   // smallest half-open box of alpha > tau source pixels; `pixels` = the default basis's visibility
+  const scan = (tau: number, vis: (x: number, y: number) => boolean) => {
+    let x0 = W, y0 = H, x1 = -1, y1 = -1
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > tau && vis(x, y)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+    return x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1] as Box
+  }
   const visibleBox = (visible: (x: number, y: number) => boolean, pixels = visible) => {
-    const scan = (tau: number, vis: (x: number, y: number) => boolean) => {
-      let x0 = W, y0 = H, x1 = -1, y1 = -1
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > tau && vis(x, y)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
-      return x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1] as Box
-    }
     trim.box = scan(trim.tau, visible)
     if (!trim.box && cellBasis) { // D55: a faint subject leaves no opaque cell; fall back to the default alpha > 0 basis
       trim.box = scan(0, pixels)
@@ -521,6 +541,24 @@ function run(A: Analysis, o: NormalizedOptions) {
     if (!trim.box) throw new PixilateError('empty-visible-region', `Trim found no ${cellBasis ? 'opaque cell or ' : ''}pixel with alpha > ${cellBasis ? 0 : trim.tau}`)
     return trim.box
   }
+  const nativeTrim = (nc: Cells) => {
+    const col = cellIndex(grid.x, W), row = cellIndex(grid.y, H), gone = nc.removed
+    const index = (x: number, y: number) => row[y] * nc.w + col[x]
+    const pixels = gone ? (x: number, y: number) => !gone[index(x, y)] : () => true
+    const visible = cellBasis ? (x: number, y: number) => nc.alpha[index(x, y)] > 0 : pixels
+    const toCells = ([x0, y0, x1, y1]: Box): Box => [col[x0], row[y0], col[x1 - 1] + 1, row[y1 - 1] + 1]
+    return { pixels, visible, toCells }
+  }
+
+  const describeTrim = (box: Box): NativeTrim => ({ box: cellPixelBox(grid, box), cells: [box[2] - box[0], box[3] - box[1]] })
+  if (o.trim && hasGrid && route === 'raster' && !subject) {
+    subject = memo('trim native', () => {
+      const nc = sample(img, grid, wm, 'cells native', false)
+      const { pixels, visible, toCells } = nativeTrim(nc)
+      const found = scan(0, visible) ?? (cellBasis ? scan(0, pixels) : null)
+      return found ? describeTrim(toCells(found)) : { box: null, cells: [0, 0] }
+    })
+  }
 
   let path, out, g = grid, off = [0, 0], geo, basis, fw: number, fh: number
   if (route === 'grid') {
@@ -529,13 +567,11 @@ function run(A: Analysis, o: NormalizedOptions) {
     let nat: Cells | null = null
     const native = () => (nat ??= sample(img, grid, wm, 'cells native'))
     if (grid.profile === 'd2') native() // the deconvolution kernel is fitted on the native sample
-    let box = [0, 0, N0, M0] // cell box
+    let box: Box = [0, 0, N0, M0]
     if (o.trim) { // pixels in background-removed cells are not visible
-      const nc = native(), col = cellIndex(grid.x, W), row = cellIndex(grid.y, H), gone = nc.removed
-      // basis 'cells': only cells left opaque by sampling (Binary(128) majority) and background removal
-      const pixels = gone ? (x: number, y: number) => !gone[row[y] * N0 + col[x]] : () => true
-      const [x0, y0, x1, y1] = visibleBox(cellBasis ? (x: number, y: number) => nc.alpha[row[y] * N0 + col[x]] > 0 : pixels, pixels)
-      box = [col[x0], row[y0], col[x1 - 1] + 1, row[y1 - 1] + 1]
+      const { pixels, visible, toCells } = nativeTrim(native())
+      box = toCells(visibleBox(visible, pixels))
+      subject ??= memo('trim native', () => describeTrim(box))
     }
     basis = [box[2] - box[0], box[3] - box[1]]
     geo = fitBox(basis[0], basis[1], Tx, Ty, o.fit)
@@ -556,15 +592,21 @@ function run(A: Analysis, o: NormalizedOptions) {
         geo = pic
       }
     }
-    // D98: under Trim the request sizes the trimmed basis; a drift lattice serves it only 1:1, else the spectral reading
-    if (grid.base && (geo.fw !== basis[0] || geo.fh !== basis[1])) {
-      const ev = [...grid.base.evidence, `drift: the requested trimmed ${geo.fw}x${geo.fh} is not the drift lattice's ${basis[0]}x${basis[1]}; the spectral reading stays`]
-      return run({ ...A, grid: { ...grid.base, evidence: ev }, memo: new Map() }, o)
+    // D112: keep the native drift cells at uniform whole multiples of the fitted basis.
+    const driftScale = grid.base ? cellScale(basis[0], basis[1], Tx, Ty) : 0
+    const ownDriftSize = geo.fw === basis[0] && geo.fh === basis[1]
+    const finer = o.trim && driftScale >= 2 && memo('trim drift octave', () =>
+      finerDriftReading(img, grid.x, grid.y, driftScale, { mask, preset: gen.preset, edges: A.edges }))
+    if (grid.base && !ownDriftSize && (driftScale < 2 || finer)) {
+      const reason = finer ? 'a finer second-difference lattice supports the requested count'
+        : `the requested trimmed ${geo.fw}x${geo.fh} is not a whole multiple of the drift lattice's ${basis[0]}x${basis[1]}`
+      const ev = [...grid.base.evidence, `drift: ${reason}; the spectral reading stays`]
+      return run({ ...A, grid: { ...grid.base, evidence: ev }, memo: new Map() }, o, subject, observeGrid)
     }
     if (geo.crop) box = [box[0] + geo.crop[0], box[1] + geo.crop[1], box[0] + geo.crop[2], box[1] + geo.crop[3]]
     let src = img, cells: Cells | null = null, m = wm, gmask = mask // cells: the crop's or a relock's; else native()
     if (box[0] || box[1] || box[2] < N0 || box[3] < M0) {
-      ({ src, g, cells, wm: m, gmask, off } = cropTo(img, grid, native(), wm, mask, { x0: box[0], y0: box[1], x1: box[2], y1: box[3] }))
+      ({ src, g, cells, wm: m, gmask, off } = cropTo(img, grid, native(), wm, mask, box))
       // the full canvas decided the background; a crop's border is mostly sprite, so re-samples
       // of it (lock/relock) must not re-run the floating-subject guard
       if (bgMode === 'auto' && bgReport.applied) bgMode = true
@@ -587,12 +629,13 @@ function run(A: Analysis, o: NormalizedOptions) {
       path = 'exact'
       out = clean(base())
     } else {
-      const rx = rowOf(N, fw), ry = rowOf(M, fh)
+      const scale = driftScale >= 2 ? { kind: 'up', k: driftScale } : null
+      const rx = scale ?? rowOf(N, fw), ry = scale ?? rowOf(M, fh)
       let kind = rx.kind === ry.kind ? rx.kind : 'nonint', locked = null
       // exact cells are the art itself: a fractional period (lock, or upscale relock) would drop or double rows
       if (exact && (kind === 'lock' || (kind === 'up' && (fw / rx.k !== N || fh / ry.k !== M)))) kind = 'nonint'
       // Also try T when the free count is about half of it (octave error: 2-px art read at 2x cell size).
-      else if (!exact && kind !== 'lock' && ((Math.abs(N - fw) <= LOCK_WINDOW * fw && Math.abs(M - fh) <= LOCK_WINDOW * fh) ||
+      else if (!exact && driftScale < 2 && kind !== 'lock' && ((Math.abs(N - fw) <= LOCK_WINDOW * fw && Math.abs(M - fh) <= LOCK_WINDOW * fh) ||
         (Math.abs(2 * N - fw) <= LOCK_WINDOW * fw && Math.abs(2 * M - fh) <= LOCK_WINDOW * fh))) {
         // Judge the lock on edge capture of its elastic cuts vs the free count's elastic lattice on the
         // same image: a drifting source makes a regular T lattice look bad even when T is right.
@@ -678,7 +721,7 @@ function run(A: Analysis, o: NormalizedOptions) {
       if (bgMode === 'auto' && (box[0] || box[1] || box[2] < W || box[3] < H)) bgMode = true
     }
     basis = [box[2] - box[0], box[3] - box[1]]
-    geo = fitPicture(grid, basis[0], basis[1], o)
+    geo = fitPicture(A.fitGrid, basis[0], basis[1], o)
     if (geo.crop) box = [box[0] + geo.crop[0], box[1] + geo.crop[1], box[0] + geo.crop[2], box[1] + geo.crop[3]]
     const src = box[0] || box[1] || box[2] < W || box[3] < H ? cropImage(img, ...box as Box) : img
     fw = geo.fw; fh = geo.fh
@@ -701,6 +744,10 @@ function run(A: Analysis, o: NormalizedOptions) {
   const image = indexedToImage(out)
   const allowed = o.palette ? o.palette.length / 3 : o.colors === 'auto' ? null : o.colors
   const colors = validate(image, out, allowed)
+  if (subject) {
+    trim.box = subject.box ?? trim.box
+    trim.cells = subject.cells
+  }
   lap('render')
   const report = {
     input: inputReport(W, H, o),
@@ -716,6 +763,7 @@ function run(A: Analysis, o: NormalizedOptions) {
     recipe: recipeOf(o),
     warnings, timingsMs,
   }
+  if (route === 'grid') observeGrid?.(g)
   return { image, indexed: out, report }
 }
 
@@ -750,9 +798,9 @@ function identity(img: Image, o: NormalizedOptions) {
 
 // Aseprite convention: map from the origin, multiplying by the source step
 // before flooring. Do not add a half-pixel offset or blend neighbouring samples.
-function nearest(img: Image, o: NormalizedOptions, lattice: Grid, grid?: Grid) {
+function nearest(img: Image, o: NormalizedOptions, lattice?: Grid, grid?: Grid) {
   const width = o.targetW!, height = o.targetH!, data = new Uint8ClampedArray(width * height * 4)
-  const geo = fitPicture(lattice, img.width, img.height, o)
+  const geo = lattice ? fitPicture(lattice, img.width, img.height, o) : fitBox(img.width, img.height, width, height, o.fit)
   const { fw, fh } = geo, [x0, y0, x1, y1] = geo.crop ?? [0, 0, img.width, img.height]
   const ox = (width - fw) >> 1, oy = (height - fh) >> 1
   const dx = (x1 - x0) / fw, dy = (y1 - y0) / fh
@@ -894,6 +942,64 @@ function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run
   return r
 }
 
+/** Use the same locks, palette and cleanup as the 1× request before duplicating its output. */
+function renderStyle(A: Analysis, o: NormalizedOptions): ReturnType<typeof run> {
+  let enlargedGrid: Grid | undefined
+  const render = () => keepSubject(A, o, run(A, o, undefined, g => { enlargedGrid = g }))
+  const { grid } = A
+  if (o.route === 'raster' || o.manualPeriod || grid.class === 'exact' || grid.class === 'none' || grid.warp) return render()
+  const targetW = o.targetW!, targetH = o.targetH!
+  if (gcd(targetW, targetH) < 2 || (!o.trim && targetW === A.img.width && targetH === A.img.height)) return render()
+  let rendered: ReturnType<typeof run> | undefined, ownGrid = grid, nativeW: number, nativeH: number
+  if (o.trim) {
+    rendered = render()
+    const cells = rendered.report.trim.cells
+    if (!cells) return rendered
+    nativeW = cells[0]; nativeH = cells[1]
+  } else {
+    // A clear lattice at the requested (finer) count must keep its own cells.
+    if (grid.class === 'grid' && grid.profile !== 'aligned' && grid.x.count === targetW && grid.y.count === targetH) return render()
+    const free = A.readGrid()
+    if (free.class === 'exact' || free.class === 'none' || free.warp) return render()
+    nativeW = free.x.count; nativeH = free.y.count
+    ownGrid = free
+  }
+  const scale = cellScale(nativeW, nativeH, targetW, targetH)
+  if (scale < 2) return rendered ?? render()
+  rendered ??= render()
+  // The existing octave lock can recover real detail at the requested count.
+  if (rendered.report.path === 'grid-locked') return rendered
+  const { img, mask, gen, edges } = A
+  // A soft matte can shift the lock on the subject's crop and erase source details at its border.
+  if (o.trim && grid.class === 'grid' && img.data.some((v, p) => (p & 3) === 3 && v > 0 && v < 255)) return rendered
+  const read = o.trim ? A.readGrid(grid.x.count * scale, grid.y.count * scale) : grid
+  if ((read.class === 'grid' && read.profile !== 'aligned' && read.x.count === ownGrid.x.count * scale && read.y.count === ownGrid.y.count * scale) ||
+      finerDriftReading(img, ownGrid.x, ownGrid.y, scale, { mask, preset: gen.preset, edges })) return rendered
+  const nativeOpts = { ...o, targetW: nativeW, targetH: nativeH }
+  if (!o.trim) {
+    ownGrid = A.readGrid(nativeW, nativeH)
+    if (!o.background && !mask) ownGrid = alignRequestedGrid(img, ownGrid, nativeW, nativeH) ?? ownGrid
+  }
+  const native = { ...A, grid: ownGrid, fitGrid: ownGrid, kernel: undefined, memo: new Map() }
+  let lockedGrid: Grid | undefined
+  const r = keepSubject(native, nativeOpts, run(native, nativeOpts, undefined, g => { lockedGrid = g }))
+  if (r.report.route !== 'grid' || !r.report.output.colors) return rendered
+  // A full-canvas lock can lose edge capture when it replaces partial border cells.
+  if (!o.trim && enlargedGrid && lockedGrid &&
+      (lockedGrid.x.coherence < 0.9 * enlargedGrid.x.coherence || lockedGrid.y.coherence < 0.9 * enlargedGrid.y.coherence)) return rendered
+  const indexed = upscaleInteger(r.indexed, scale, scale)
+  return {
+    indexed, image: indexedToImage(indexed),
+    report: {
+      ...r.report,
+      path: 'grid-upscale-k',
+      fit: { ...r.report.fit, resized: r.report.fit.resized.map(v => v * scale), offset: r.report.fit.offset.map(v => v * scale) },
+      output: { ...r.report.output, width: targetW, height: targetH },
+      recipe: recipeOf(o), warnings: [...r.report.warnings, 'target exceeds native resolution'],
+    },
+  }
+}
+
 /**
  * convert(img, opts, bytes?) -> { image, indexed, report }.
  * opts: targetW, targetH (required integers 1..1024), trim = false, fit = 'contain' | 'stretch' |
@@ -911,7 +1017,7 @@ export function convert(img: Image, opts: Options = {}, bytes: Uint8Array | null
   const o = normalize(opts)
   if (isNoop(img, o)) return identity(img, o)
   const A = analysis(img, o, bytes)
-  return keepSubject(A, o, run(A, o))
+  return renderStyle(A, o)
 }
 
 const sameImage = (a: Image, b: Image) => a.width === b.width && a.height === b.height && a.data.every((v, i) => v === b.data[i])
@@ -1133,8 +1239,8 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
   for (const [id, over] of specs) {
     let r
     try {
-      r = id === 'nearest' ? nearest(A.img, o, A.grid, recover ? A.grid : undefined)
-        : over ? keepSubject(A, { ...o, ...over }, run(A, { ...o, ...over })) : identity(img, o)
+      r = id === 'nearest' ? nearest(A.img, o, A.fitGrid, recover ? A.grid : undefined)
+        : over ? renderStyle(A, { ...o, ...over }) : identity(img, o)
     } catch (e) {
       if (!(e instanceof PixilateError)) throw e
       failed.push({ id, code: e.code, message: e.message }); firstError ??= e
@@ -1158,21 +1264,26 @@ function buildCandidates(img: Image, opts: Options, bytes: Uint8Array | null, st
   if (o.manualPeriod && (cls === 'none' || cls === 'weak') && rule.rule !== 'identity' && rule.rule !== 'grid-failed') // D66
     rule = { id: rule.id, rule: 'manual-grid', evidence: `recommended ${rule.id}: your pixel grid (${A.grid.x.count}×${A.grid.y.count})` }
   if (styles) {
-    if (!alias.nearest) {
-      const direct = nearest(A.img, { ...o, trim: false, trimBasis: 'pixels', background: false,
-        palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' }, A.grid)
+    const smooth = styles.find(c => c.id === 'smooth')
+    const faithful = styles.find(c => c.id === 'grid') ?? smooth
+    const trim = o.trim ? faithful?.report.trim : undefined
+    const box = trim?.box
+    const source = box ? cropImage(A.img, ...box) : A.img
+    const lattice = box ? undefined : A.fitGrid
+    const directOptions = { ...o, trim: false, background: false, palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' } as const
+    const addDirect = (id: string, direct: ReturnType<typeof directResult>) => {
       const dup = candidates.find(c => sameImage(c.image, direct.image))
-      styles.push({ id: 'nearest', ...direct, image: dup?.image ?? direct.image })
+      const report = trim ? { ...direct.report, trim, input: inputReport(img.width, img.height, o) } : direct.report
+      styles.push({ id, ...direct, report, image: dup?.image ?? direct.image })
+    }
+    if (!alias.nearest) {
+      addDirect('nearest', nearest(source, directOptions, lattice))
     }
     // D78: Original follows the size, fit and colour limit (D76/D77) unless the identity spec above already holds it.
     if (!alias.original) {
-      const direct = resized(img, { ...o, trim: false, trimBasis: 'pixels', background: false,
-        palette: null, manualPeriod: null, cleanup: false, halo: false, route: 'auto' }, A.grid)
-      const dup = candidates.find(c => sameImage(c.image, direct.image))
-      styles.push({ id: 'original', ...direct, image: dup?.image ?? direct.image })
+      addDirect('original', resized(box ? source : img, directOptions, lattice))
     }
     // With no detected grid, Faithful uses the engine's uncleaned raster fallback.
-    const smooth = styles.find(c => c.id === 'smooth')
     if (cls === 'none' && smooth) styles.push({ ...smooth, id: 'grid' })
     // Editor only, plain reductions. A single ink on transparency can still be a complete silhouette.
     if (resize && o.targetW! < img.width && o.targetH! < img.height && (rule.id === 'grid' || rule.id === 'clean')) {
