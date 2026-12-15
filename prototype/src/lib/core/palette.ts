@@ -14,8 +14,8 @@ const TAU_MERGE = 0.045, TAU_PROTECT = 0.12, MAX_LLOYD = 20, K_MAX = 64
 // (MID_BAND .. 1 - MID_BAND) of the centroid axis (overlapping, not separable, clusters).
 const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10, MID_BAND = 1 / 3, MID_SHARE = 0.1
 // D116 area split (see splitAreas)
-// D125 shades: the same cuts without the border step, on pictures that already earned more than K_MAX colours
-const SHADE_MIN = 60, SHADE_TAU = 0.025, SHADE_KAPPA = 0.6
+// D125 shades: the same cuts without the border step, on pictures that already earned more than SHADE_FROM colours
+const SHADE_FROM = 48, SHADE_MIN = 60, SHADE_TAU = 0.025, SHADE_KAPPA = 0.6
 const WHITE_MIN = 246, WHITE_TINT = 0.015, WHITE_CELLS = 3 // D127
 const AREA_MAX = 256, AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_DARK = 0.25, AREA_KAPPA = 0.5, AREA_STEP = 0.5, AREA_NEAR = 2, AREA_SETTLE = 8
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
@@ -403,7 +403,7 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
   while (K < max) {
     let b = -1
     for (let q = 0; q < K; q++) if (cuts[q] && (b < 0 || cuts[q]!.gain > cuts[b]!.gain)) b = q
-    if (b < 0) { if (smooth || K <= K_MAX) break; smooth = true; cuts = Array.from({ length: K }, (_, q) => cut(q)); continue }
+    if (b < 0) { if (smooth || K <= SHADE_FROM) break; smooth = true; cuts = Array.from({ length: K }, (_, q) => cut(q)); continue }
     const { side } = cuts[b]!
     for (let i = 0; i < nu; i++) if (side[i] === 1) label[i] = K
     cuts[b] = cut(b); cuts[K] = cut(K); K++
