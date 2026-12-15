@@ -1183,3 +1183,21 @@ describe('Clean accent keep (D58)', () => {
     })
   }
 })
+
+it('offers the source count of a rotated low-color sprite', () => {
+  const { img } = proceduralSprites(1).find(({ id }) => id === 'proc-blob')
+  const data = Uint8ClampedArray.from(img.data)
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) data.set([245, 245, 245, 255], i)
+  }
+  const input = degrade({ ...img, data }, {
+    ...PRESETS['clean-nn-integer'], marginFrac: 0,
+    rotationDeg: 2.5, driftAmp: 0.55, driftWavelength: 12, supersample: 4,
+  }, 1).img
+  const { suggestedSize, grid } = analyze(input)
+  expect(suggestedSize).toEqual([img.width, img.height])
+  expect(grid.class).toBe('weak')
+  expect(grid.cuts.x).toHaveLength(img.width + 1)
+  expect(grid.cuts.y).toHaveLength(img.height + 1)
+  expect(grid.evidence.some(line => line.startsWith('strip lattice') && line.endsWith('accepted as weak'))).toBe(true)
+})

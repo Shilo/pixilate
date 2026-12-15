@@ -13,7 +13,7 @@ type NativeTrim = { box: Box | null; cells: Pair }
 // analysis (generator report, background estimate, grid), route (grid | raster), explicit background
 // stage, Trim, Stretch/Contain/Cover, palette, optional Clean profile, placement, final validator, report.
 // Pure and synchronous; the worker calls convert() or convertCandidates().
-import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lockGrid } from './grid.ts'
+import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lockGrid, secondOpinion } from './grid.ts'
 import { sampleCells } from './sample.ts'
 import { buildPalette, nearest as nearestEntry } from './palette.ts'
 import { analyzeBackground, calmStrays, cleanup, peelBlends, removeBackground, surfaceAt } from './cleanup.ts'
@@ -251,8 +251,10 @@ const generatorReport = (gen: ReturnType<typeof detectGenerator>) => ({ family: 
  * to offer the detected native size before the user fixes W x H (targets optional here).
  */
 export function analyze(img: Image, opts: Options = {}, bytes: Uint8Array | null = null) {
-  const A = analysis(img, normalize(opts, false), bytes)
-  return { grid: gridReport(A.grid, A.grid, [0, 0]), generator: generatorReport(A.gen), suggestedSize: suggestedSizeOf(A.grid) }
+  const o = normalize(opts, false)
+  const A = analysis(img, o, bytes)
+  const grid = o.manualPeriod || o.targetW || o.targetH ? A.grid : secondOpinion(A.img, A.grid, { mask: A.mask, edges: A.edges })
+  return { grid: gridReport(grid, grid, [0, 0]), generator: generatorReport(A.gen), suggestedSize: suggestedSizeOf(grid) }
 }
 
 /** Per-pixel cell index (cell holding the pixel centre) along one axis. */

@@ -1462,3 +1462,154 @@ export function alignRequestedGrid(img: Image, grid: Grid, w: number, h: number)
   return { ...grid, x, y, class: 'weak', profile: 'aligned', suggestedSize,
     evidence: [...grid.evidence, 'requested grid: phase aligned by alpha and OKLab edges'] }
 }
+/** Compare the fundamental phase across strips with a bounded shear in either direction. */
+function stripFits(A: AxisSetup, fine: Float64Array[], other: number, denoise: boolean) {
+  const bands = fine.map(F => {
+    const v = Float64Array.from(F, (e, i) => e * (0.5 - 0.5 * cosDet(TWO_PI * i / A.len)))
+    return { v, mass: v.reduce((a, b) => a + b, 0) }
+  })
+  const mass = bands.reduce((a, b) => a + b.mass, 0)
+  const px = new Float64Array(A.len), py = new Float64Array(A.len)
+  const out = []
+  for (let n = 8; n <= Math.min(128, A.len / 3.5); n++) {
+    const p = A.len / n
+    const c = cosDet(TWO_PI / p), s = sinDet(TWO_PI / p)
+    const re = new Float64Array(FINE), im = new Float64Array(FINE)
+    let x = 1, y = 0
+    for (let i = 1; i < A.len; i++) {
+      const next = x * c - y * s
+      y = x * s + y * c
+      x = next
+      px[i] = x
+      py[i] = y
+    }
+    for (let b = 0; b < FINE; b++) {
+      const edge = bands[b].v
+      let rx = 0, ry = 0
+      for (let i = 1; i < A.len; i++) {
+        rx += edge[i] * px[i]
+        ry += edge[i] * py[i]
+      }
+      re[b] = rx
+      im[b] = ry
+    }
+    let score = 0, slope = 0, center = 0
+    for (let skew = -8; skew <= 8; skew++) {
+      const a = -TWO_PI * (skew * 0.008) * other / (p * FINE)
+      const cs = cosDet(a), sn = sinDet(a)
+      let u = cosDet(-a * (FINE - 1) / 2), v = sinDet(-a * (FINE - 1) / 2), rx = 0, ry = 0
+      for (let b = 0; b < FINE; b++) {
+        rx += re[b] * u - im[b] * v
+        ry += re[b] * v + im[b] * u
+        const next = u * cs - v * sn
+        v = v * cs + u * sn
+        u = next
+      }
+      const fit = Math.sqrt(rx * rx + ry * ry) / Math.max(1, mass)
+      if (fit > score) { score = fit; slope = skew * 0.008; center = rx / Math.max(1e-12, fit * mass) }
+    }
+    out.push({ n, p, score, slope, center })
+  }
+  out.sort((a, b) => b.score - a.score)
+  const best = out[0]
+  // A sharp seam also fits a finer harmonic. Prefer the coarsest divisor when it explains the same mass.
+  const divides = (a: number, b: number) => b === 2 * a || b === 3 * a || b === 4 * a
+  const fit = denoise && best
+    ? out.reduce((a, b) => divides(b.n, best.n) && b.score >= best.score - 0.025 && b.n < a.n ? b : a, best)
+    : best
+  const runner = fit && out.find(b => b !== fit && !(denoise && divides(fit.n, b.n) && b.score <= fit.score + 0.025))
+  return fit ? { ...fit, margin: fit.score - (runner?.score ?? 0) } : null
+}
+
+/** Pool signed steps along the seam before measuring contrast so grain does not add up like a real edge. */
+function denoisedStrips(pr: EdgeProfile, mask: GridOptions['mask'], axis: number) {
+  const { W, H, pm } = pr, len = axis ? H : W, other = axis ? W : H
+  const stride = axis ? W : 1, cross = axis ? 1 : W
+  const profiles = Array.from({ length: FINE }, () => new Float64Array(len + 1))
+  const lines = Math.min(4 * FINE, other - 6)
+  for (let k = 0; k < lines; k++) {
+    const t = 3 + Math.floor((k + 0.5) * (other - 6) / lines)
+    const profile = profiles[Math.floor(t * FINE / other)]
+    for (let i = 1; i < len; i++) {
+      const pos = i * stride + t * cross
+      let r = 0, g = 0, b = 0, a = 0, n = 0
+      for (let d = -3; d <= 3; d++) {
+        const p = pos + d * cross, q = p - stride
+        if (mask && (mask[p] || mask[q])) continue
+        const u = 4 * p, v = 4 * q
+        r += pm[u] - pm[v]
+        g += pm[u + 1] - pm[v + 1]
+        b += pm[u + 2] - pm[v + 2]
+        a += pm[u + 3] - pm[v + 3]
+        n++
+      }
+      if (!n) continue
+      const edge = (Math.abs(r) + Math.abs(g) + Math.abs(b) + Math.abs(a)) / n
+      const v = Math.min(120, Math.max(0, edge - 23))
+      profile[i] += v * v
+    }
+  }
+  return profiles
+}
+
+function denseSmallSteps(pr: EdgeProfile) {
+  const { W, H, pm } = pr
+  let count = 0
+  for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) {
+    const p = 4 * (Math.floor((y + 0.5) * H / 24) * W + Math.max(1, Math.floor((x + 0.5) * W / 24)))
+    const d = Math.abs(pm[p] - pm[p - 4]) + Math.abs(pm[p + 1] - pm[p - 3]) + Math.abs(pm[p + 2] - pm[p - 2])
+    if (pm[p + 3] === 255 && pm[p - 1] === 255 && d >= 12 && d <= 90) count++
+  }
+  return count >= 0.6 * 24 * 24
+}
+
+/** Lock the accepted count while centering the global cuts on the deskewed profile. */
+function stripAxis(A: AxisSetup, fine: Float64Array[], other: number, n: number, slope: number): Axis {
+  const period = A.len / n, deskewed = new Float64Array(A.len + 1)
+  for (let b = 0; b < FINE; b++) {
+    const offset = slope * other * ((b + 0.5) / FINE - 0.5)
+    for (let i = 1; i < A.len; i++) {
+      const pos = i + offset
+      if (pos > 0 && pos < A.len) deskewed[i] += interp(fine[b], pos)
+    }
+  }
+  const phase = phaseOf(deskewed, A.len, period)
+  const solved = countCuts(edgeSignal(deskewed), A.len, n, phase)
+  const cuts = solved ? Float64Array.from(solved) : regularAxis(A.len, period).cuts
+  return {
+    period, phase, cuts, count: n, elastic: false, countDP: !!solved,
+    prominence: linePeak(A.sp, 1 / period) / Math.max(1e-12, A.med),
+    coherence: coherence(A.x, cuts), support: edgeSupport(A, cuts, period),
+    agreement: agreement(A.bands, A.len, period),
+  }
+}
+
+/** Recover a canvas-spanning count when neither the spectral nor drift reading is conclusive. */
+export function secondOpinion(img: Image, prior: Grid, opts: GridOptions): Grid {
+  if (prior.class === 'grid' || prior.confidence === 1 || prior.candidates?.length === 0 || img.width < 32 || img.height < 32) return prior
+  const { pr, axes } = edgeSetup(img, opts.mask, 'd1', opts.edges)
+  const denoise = denseSmallSteps(pr)
+  const profiles = denoise ? [denoisedStrips(pr, opts.mask, 0), denoisedStrips(pr, opts.mask, 1)] : [pr.fx, pr.fy]
+  const [x, y] = axes.map((A, axis) => stripFits(A, profiles[axis], axes[1 - axis].len, denoise))
+  if (!x || !y) return prior
+  const margin = Math.min(x.margin, y.margin)
+  const rotates = x.slope * y.slope < 0 && Math.abs(x.slope + y.slope) <= 0.016
+  const score = Math.min(x.score, y.score)
+  const center = Math.min(x.center, y.center)
+  const evidence = `strip lattice ${x.n}x${y.n}: scores ${f2(x.score)}/${f2(y.score)}, margin ${f2(margin)}, shear ${f2(x.slope)}/${f2(y.slope)}, canvas phase ${f2(center)}${denoise ? ', grain suppressed' : ''}`
+  // Opposite, similar shears corroborate rotation independently of the phase score.
+  if (score < (rotates ? 0.27 : 0.45) || margin < 0.012 || center < 0.45 ||
+      Math.max(x.p / y.p, y.p / x.p) > 1.45) {
+    return { ...prior, evidence: [...prior.evidence, `${evidence}; rejected`] }
+  }
+  if (prior.suggestedSize?.[0] === x.n && prior.suggestedSize[1] === y.n) return prior
+  const X = stripAxis(axes[0], profiles[0], pr.H, x.n, x.slope)
+  const Y = stripAxis(axes[1], profiles[1], pr.W, y.n, y.slope)
+  const wx = bandCuts(pr.fx, pr.W, pr.H, X.cuts, X.period, Y.period)
+  const wy = bandCuts(pr.fy, pr.H, pr.W, Y.cuts, Y.period, X.period)
+  return {
+    ...prior, x: X, y: Y, class: 'weak', confidence: score, suggestedSize: [x.n, y.n],
+    evidence: [...prior.evidence, `${evidence}; accepted as weak`],
+    warp: wx && wy ? { x: wx, y: wy } : null,
+  }
+}
