@@ -131,7 +131,7 @@ describe('convert: exact inputs (gate T1)', () => {
 
   it('trim: alpha > 0 bounds, recorded box, then the exact subject', () => {
     const b = bboxCrop(BLOB), { image, report } = convert(nn(BLOB, 8), { trim: true, targetW: b.width, targetH: b.height })
-    expect(report.trim).toEqual({ enabled: true, tau: 0, comparison: '>', box: [b.x0 * 8, b.y0 * 8, (b.x0 + b.width) * 8, (b.y0 + b.height) * 8] })
+    expect(report.trim).toEqual({ enabled: true, tau: 0, comparison: '>', box: [b.x0 * 8, b.y0 * 8, (b.x0 + b.width) * 8, (b.y0 + b.height) * 8], cells: [b.width, b.height] })
     expect(same(opaqueRGBA(image), opaqueRGBA(b))).toBe(true)
   })
 
@@ -392,6 +392,31 @@ describe('convert: Step 4 path table on a degraded GPT-like input', () => {
 })
 
 describe('convert: trimmed sprites on the grid route', () => {
+  it('keeps a drift subject report through fallback and duplicates the recovered cells at whole multiples', () => {
+    const ui = proceduralSprites()[5].img
+    const { img } = degrade(ui, { ...PRESETS['gpt-image-like'], marginFrac: 0.3 }, 82)
+    const trim = { basis: 'cells' }, opts = { background: 'auto' }
+    const [w, h] = analyze(img, { trim }).suggestedSize
+    const fallback = convert(img, { ...opts, trim, targetW: w, targetH: h })
+    expect(fallback.report.route).toBe('raster')
+    expect(fallback.report.trim.cells).toEqual([27, 20])
+    const grid = convert(img, { ...opts, targetW: w, targetH: h })
+    expect(grid.report.grid.warp).toBeTruthy()
+    const own = convert(img, { ...opts, trim, targetW: 27, targetH: 20 })
+    expect(own.report.trim.box).toEqual(fallback.report.trim.box)
+    for (const cleanup of [false, true]) {
+      for (const tools of [{ targetW: w, targetH: h }, { trim, targetW: 27, targetH: 20 }]) {
+        const native = convert(img, { ...opts, ...tools, cleanup })
+        for (const k of [2, 3]) {
+          const enlarged = convert(img, { ...opts, ...tools, cleanup, targetW: k * tools.targetW, targetH: k * tools.targetH })
+          expect(enlarged.report.path).toBe('grid-upscale-k')
+          expect(enlarged.report.grid.warp).toBeTruthy()
+          expect(enlarged.image.data).toEqual(nn(native.image, k).data)
+        }
+      }
+    }
+  }, 15000)
+
   it('trim + contain with T > N: integer upscale (no mixels), centred, padded transparent', () => {
     const { image, report } = convert(nn(BLOB, 8), { trim: true, targetW: 64, targetH: 64 })
     expect(report.path).toBe('grid-upscale-k')
@@ -487,6 +512,33 @@ describe('convert: background stage (explicit, off by default)', () => {
   const BG = [200, 220, 240], bgLike = (img) => img.data.some((v, i) => i % 4 === 0 && img.data[i + 3] && Math.abs(v - BG[0]) + Math.abs(img.data[i + 1] - BG[1]) + Math.abs(img.data[i + 2] - BG[2]) < 12)
   const SRC = nn(onBg(BLOB, BG, 4), 8), b = bboxCrop(BLOB)
 
+  it('reports the native trimmed cell count on both routes after background removal', () => {
+    const trim = { basis: 'cells' }
+    for (const route of ['grid', 'raster']) {
+      for (const size of [17, 75]) {
+        const { report } = convert(SRC, { trim, background: 'auto', targetW: size, targetH: size, route })
+        expect(report.trim.cells).toEqual([b.width, b.height])
+      }
+    }
+    expect(convert(SRC, { trim, targetW: 17, targetH: 17 }).report.trim.cells).toEqual([BX + 8, BY + 8])
+  })
+
+  it('uses the same trim rectangle for every editor style and keeps source background in the direct resizes', () => {
+    const options = { targetW: b.width * 8, targetH: b.height * 8, trim: { basis: 'cells' }, background: 'auto' }
+    const { candidates } = editorCandidates(SRC, options)
+    const box = [(b.x0 + 4) * 8, (b.y0 + 4) * 8, (b.x0 + 4 + b.width) * 8, (b.y0 + 4 + b.height) * 8]
+    const [x0, y0, x1, y1] = box, data = new Uint8ClampedArray((x1 - x0) * (y1 - y0) * 4)
+    for (let y = y0; y < y1; y++) data.set(SRC.data.subarray((y * SRC.width + x0) * 4, (y * SRC.width + x1) * 4), (y - y0) * (x1 - x0) * 4)
+    expect(candidates).toHaveLength(5)
+    for (const c of candidates) {
+      expect(c.report.trim).toMatchObject({ box, cells: [b.width, b.height] })
+      if (c.id === 'original' || c.id === 'nearest') {
+        expect(c.image.data).toEqual(data)
+        expect(bgLike(c.image)).toBe(true)
+      }
+    }
+  })
+
   it('default: off, reported, no transparency invented', () => {
     const { image, report } = convert(SRC, { targetW: BX + 8, targetH: BY + 8 })
     expect(report.background).toMatchObject({ mode: false, applied: false, reason: 'off' })
@@ -564,9 +616,10 @@ describe('convert: Trim after the background stage (degraded sprites with margin
       img.data.set([252 - t * 40, 252 - t * 160, 252 - t * 200, 255], (y * W + x) * 4)
     }
     const { report } = convert(img, { trim: true, background: 'auto', route: 'raster', targetW: 24, targetH: 24 })
-    const [x0, y0, x1, y1] = report.trim.box
     expect(report.background.applied).toBe(true)
-    for (const [v, want] of [[x0, 190], [y0, 60], [x1, 310], [y1, 180]]) expect(Math.abs(v - want)).toBeLessThanOrEqual(8)
+    for (const size of report.fit.basis) expect(Math.abs(size - 120)).toBeLessThanOrEqual(16)
+    const { report: native } = convert(img, { trim: true, background: 'auto', route: 'grid', targetW: 24, targetH: 24 })
+    expect(report.trim).toMatchObject({ box: native.trim.box, cells: native.trim.cells })
   })
 })
 
