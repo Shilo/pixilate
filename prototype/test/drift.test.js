@@ -3,8 +3,8 @@ import { detectGrid } from '../src/lib/core/grid.ts'
 import { sampleCells, cellRanges } from '../src/lib/core/sample.ts'
 import { convert, convertCandidates } from '../src/lib/core/pipeline.ts'
 import { srgbToOklab } from '../src/lib/core/color.ts'
-import { degrade, PRESETS } from './synth.js'
-import { normalizeGT } from './fixtures.js'
+import { degrade, NO_GRID, noGrid, PRESETS } from './synth.js'
+import { normalizeGT, proceduralSprites } from './fixtures.js'
 
 // D98: a drifting AI-style lattice. N x M logical cells of size c whose cut phase slides across the other
 // axis (x cuts shift by +-slip c from top to bottom, y cuts from left to right: a shear no single set of
@@ -212,4 +212,13 @@ it('D98: under Trim a drift lattice at its own count keeps the full canvas backg
   expect(r.report.grid.warp).toBeTruthy()
   expect(r.report.background.applied).toBe(true)
   expect(r.image.data[3]).toBe(0) // the ground between the panel and the spark is removed
+})
+
+it('D134: a drift lattice that narrowly misses the D98 gates is offered as a weak grid of the right size', () => {
+  const sprite = proceduralSprites(0).find((s) => s.id === 'proc-ui').img
+  const { img, truth } = degrade(sprite, PRESETS['soft-alpha-matte'], 7000), g = detectGrid(img)
+  expect(g.evidence.some((e) => e.startsWith('drift: faint'))).toBe(true)
+  expect(g.class).toBe('weak')
+  expect([g.x.count, g.y.count]).toEqual([truth.sprite.width, truth.sprite.height])
+  for (const kind of Object.keys(NO_GRID)) for (let seed = 1; seed <= 4; seed++) expect(detectGrid(noGrid(kind, seed)).evidence.some((e) => e.startsWith('drift: faint')), kind + seed).toBe(false)
 })
