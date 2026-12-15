@@ -1,10 +1,11 @@
 // Palette fidelity (D116): how well the palette of a converted picture keeps the colours and the drawn edges of
-// its own grid cells, this engine against --base. Every picture is converted at its detected size; the reference is
-// the median source colour of the inner half of each cell, so the numbers show what the palette step changes, not how well the grid was found.
-//   error  mean OKLab distance (a and b differences doubled) between a cell and its output pixel
+// its own grid cells, this engine against --base. Each picture is converted at its detected size.
+// The reference is the median source colour of the inner half of each cell. Comparisons require matching source cuts.
+//   error  mean OKLab distance (a and b differences doubled) over cells opaque on either side, with 1 for an alpha mismatch
 //   off    share of cells further than 0.06 away, which reads as a different colour
 //   flat   share of neighbouring cell pairs further than 0.06 apart that end up the same colour (lost drawing)
 //   stray  share of pixels without a 4-neighbour of their own colour
+//   alpha  share of cells whose opacity differs from the reference
 // Sheets (--sheets): source | base Faithful | Faithful | base Clean | Clean, whole picture and a detail.
 // Usage: node scripts/palette-fidelity.mjs --base SRC [--colors N] [--sheets] [--out DIR] FILE...
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -46,17 +47,19 @@ function reference(img, { cuts, warp }) { // independent of the engine's own cel
 function measure(cells, image) {
   const { w, h, lab, alpha } = cells, out = new Float64Array(w * h * 3), key = new Int32Array(w * h).fill(-1), d = image.data
   for (let p = 0; p < w * h; p++) if (d[p * 4 + 3]) { key[p] = d[p * 4] << 16 | d[p * 4 + 1] << 8 | d[p * 4 + 2]; srgbToOklab(d[p * 4], d[p * 4 + 1], d[p * 4 + 2], out, p * 3) }
-  let n = 0, error = 0, off = 0, edges = 0, flat = 0, stray = 0
+  let n = 0, error = 0, off = 0, edges = 0, flat = 0, stray = 0, visible = 0, alphaMismatch = 0
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const p = y * w + x
+    if ((key[p] >= 0) !== !!alpha[p]) { alphaMismatch++; n++; error++; off++ }
+    if (key[p] >= 0) visible++
+    const near = [x ? p - 1 : -1, x + 1 < w ? p + 1 : -1, y ? p - w : -1, y + 1 < h ? p + w : -1]
+    if (key[p] >= 0 && !near.some((q) => q >= 0 && key[q] === key[p])) stray++
     if (key[p] < 0 || !alpha[p]) continue
     const e = far(lab, p * 3, out, p * 3)
     n++; error += e; if (e > VISIBLE) off++
-    const near = [x ? p - 1 : -1, x + 1 < w ? p + 1 : -1, y ? p - w : -1, y + 1 < h ? p + w : -1]
-    if (!near.some((q) => q >= 0 && key[q] === key[p])) stray++
     for (const q of [near[1], near[3]]) if (q >= 0 && alpha[q] && key[q] >= 0 && far(lab, p * 3, lab, q * 3) > VISIBLE) { edges++; if (key[q] === key[p]) flat++ }
   }
-  return { colors: new Set(key).size - (key.includes(-1) ? 1 : 0), error: error / n, off: 100 * off / n, flat: edges ? 100 * flat / edges : 0, stray: 100 * stray / n }
+  return { colors: new Set(key).size - (key.includes(-1) ? 1 : 0), error: error / n, off: 100 * off / n, flat: edges ? 100 * flat / edges : 0, stray: visible ? 100 * stray / visible : 0, alpha: 100 * alphaMismatch / (w * h) }
 }
 
 function sheet(images) {
@@ -80,19 +83,28 @@ for (const file of args) {
   const now = engines.at(-1)[1], size = now.analyze(img).suggestedSize
   if (!size || size[0] > 1024 || size[1] > 1024) { console.log(id, 'no grid'); continue }
   const colors = COLORS ? Number(COLORS) : 'auto', images = { }, line = [id, size.join('x')]
-  let cells = null
-  for (const [name, E] of engines.toReversed()) {
-    const r = E.convertCandidates(img, { targetW: size[0], targetH: size[1], colors })
-    for (const style of STYLES) {
-      const c = r.candidates.find((x) => x.id === r.alias[style])
-      if (!c || (style === 'grid' && c.report.route !== 'grid')) continue
-      cells ??= reference(img, c.report.grid)
-      if (cells.w !== c.image.width || cells.h !== c.image.height) continue
+  const runs = engines.toReversed().map(([name, E]) =>
+    [name, E.convertCandidates(img, { targetW: size[0], targetH: size[1], colors })])
+  for (const style of STYLES) {
+    const candidates = runs.map(([name, r]) => [name, r.candidates.find((x) => x.id === r.alias[style]), r.recommended])
+    for (const [name, c] of candidates) if (c) images[`${name} ${style}`] = c.image
+    const gridKey = (c) => c?.report.route === 'grid' && c.report.grid.cuts
+      ? JSON.stringify([c.report.grid.cuts, c.report.grid.warp]) : null
+    const first = candidates[0][1], key = gridKey(first)
+    if (!key || candidates.some(([, c]) => gridKey(c) !== key)) {
+      line.push(`${style}: skipped (no shared grid)`)
+      continue
+    }
+    const cells = reference(img, first.report.grid)
+    if (candidates.some(([, c]) => cells.w !== c.image.width || cells.h !== c.image.height) || !cells.alpha.some(Boolean)) {
+      line.push(`${style}: skipped (grid does not match output or has no opaque reference cells)`)
+      continue
+    }
+    for (const [name, c, recommended] of candidates) {
       const m = measure(cells, c.image), t = totals[`${style} ${name}`] ??= { pictures: 0 }
-      images[`${name} ${style}`] = c.image
       t.pictures++
       for (const k in m) t[k] = (t[k] ?? 0) + m[k]
-      line.push(`${name} ${style}: ${m.colors} colours, error ${m.error.toFixed(4)}, off ${m.off.toFixed(1)}%, flat ${m.flat.toFixed(1)}%, stray ${m.stray.toFixed(1)}%${r.recommended === style ? ' (best)' : ''}`)
+      line.push(`${name} ${style}: ${m.colors} colours, error ${m.error.toFixed(4)}, off ${m.off.toFixed(1)}%, flat ${m.flat.toFixed(1)}%, stray ${m.stray.toFixed(1)}%, alpha ${m.alpha.toFixed(1)}%${recommended === style ? ' (best)' : ''}`)
     }
   }
   console.log(line.join('\n   '))
