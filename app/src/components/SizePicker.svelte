@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n.ts'
-  import type { Size, Info } from '../lib/types.ts'
-  interface Props { editing: boolean; presetsOpen: boolean; size: Size; W: number; H: number; info: Info; prefilled: Size | null; heading?: string | null; fitShown?: boolean; match?: number[] | null; onchange: (size: Size, fromChip?: boolean) => void }
+  import type { GridOverride, Size, Info } from '../lib/types.ts'
+  interface Props { editing: boolean; presetsOpen: boolean; size: Size; W: number; H: number; info: Info; grid: GridOverride | null; trim: boolean; heading?: string | null; fitShown?: boolean; match?: number[] | null; onchange: (size: Size, fromChip?: boolean) => void; onretry: () => void }
 // Output size (spec §8.1): chips apply at once; typed values commit on Enter, blur, or 400 ms after the
   // last valid keystroke. With Keep shape on, the other side is derived (half-even) and shown before any job.
   import icons from '../lib/icons.svg?no-inline'
@@ -9,7 +9,7 @@
   import { PRESETS, applyPreset, chips, typed, sizeNote, validate } from '../lib/opts.ts'
 
   // onchange(size, fromChip): chips and presets pass true so Stack can close the section after a tap
-  let { editing = $bindable(false), presetsOpen, size, W, H, info, prefilled, heading = null, fitShown = false, match = null, onchange }: Props = $props()
+  let { editing = $bindable(false), presetsOpen, size, W, H, info, grid, trim, heading = null, fitShown = false, match = null, onchange, onretry }: Props = $props()
 
   let dw = $state(''), dh = $state('')
   let draft = $state.raw<Size | null>(null)
@@ -25,8 +25,10 @@
     return () => clearTimeout(timer)
   })
 
-  const list = $derived(chips(info, prefilled))
-  const note = $derived(sizeNote(size, W, H))
+  const list = $derived(chips(info, grid))
+  // the way back to the grid stays in view while the size differs from it
+  const shownChips = $derived(presetsOpen ? list : list.filter((c) => c.key === 'grid' && !trim && (c.w !== size.w || c.h !== size.h)))
+  const note = $derived(sizeNote(size, info, grid, trim))
   const squareN = $derived(Math.max(size.w ?? 0, size.h ?? 0) || 64)
 
   function input(field: "w" | "h", raw: string) {
@@ -57,7 +59,7 @@
 </script>
 
 <div class="size">
-  {#if heading}<p class="heading">{heading}</p>{/if}
+  {#if heading}<p class="heading">{heading}</p><button class="pill-btn retry" onclick={onretry}>{t('fixRetry')}</button>{/if}
 
   <div class="fields">
     {#each [['w', t('width'), dw], ['h', t('height'), dh]] as const as [f, lab, val] (f)}
@@ -83,6 +85,7 @@
       </div>
     {/each}
   </div>
+  {#if note}<p class="small muted" id="size-note">{note}</p>{/if}
   {#if presetsOpen}
     <div class="chips presets" role="group" aria-label={t('presets')}>
       {#each presets as { n, target } (n)}
@@ -92,14 +95,16 @@
         </button>
       {/each}
     </div>
-    {#if list.length || match || W !== H}
+  {/if}
+  {#if shownChips.length || (presetsOpen && W !== H) || match}
       <div class="chips" role="group" aria-label={t('size')}>
-        {#each list as c (c.key)}
-          <button class="glass-badge glass-badge--interactive" class:glass-badge--selected={size.chip === c.key} aria-pressed={size.chip === c.key} onclick={() => pick(c)}>
-            {c.label} <span class="num">{dims(c.w, c.h)}</span>
+        {#each shownChips as c (dims(c.w, c.h))}
+          {@const on = size.w === c.w && size.h === c.h}
+          <button class="glass-badge glass-badge--interactive" class:glass-badge--selected={on} aria-pressed={on} onclick={() => pick(c)}>
+            {t(c.key === 'grid' ? 'matchGrid' : c.key === 'half' ? 'halfGrid' : 'alsoFits')} <span class="num">{dims(c.w, c.h)}</span>
           </button>
         {/each}
-        {#if W !== H}
+        {#if presetsOpen && W !== H}
           <button class="glass-badge glass-badge--interactive" title={dims(squareN, squareN)}
             class:glass-badge--selected={size.chip === 'square'} aria-pressed={size.chip === 'square'} onclick={square}>{t('square')}</button>
         {/if}
@@ -108,7 +113,6 @@
             onclick={() => pick({ key: 'sprite', w: match[0], h: match[1], source: 'sprite' })}>{t('matchSprite')} <span class="num">{dims(match[0], match[1])}</span></button>
         {/if}
       </div>
-    {/if}
   {/if}
 
   {#if fitShown}
@@ -120,11 +124,11 @@
     <p class="small muted">{t(`fitHelp_${size.fit}`)}</p>
   {/if}
 
-  {#if note}<p class="small num">{note}</p>{/if}
 </div>
 
 <style>
   .size { display: flex; flex-direction: column; gap: 12px; }
+  .retry { align-self: flex-start; }
   .heading { font-size: 1rem; font-weight: 520; }
   .fields { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); gap: 8px; align-items: start; }
   .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

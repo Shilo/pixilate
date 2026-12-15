@@ -151,7 +151,7 @@ test('language changes translate existing validation and retain the draft', asyn
   await expect(page.locator('#size-h')).toHaveValue('32')
   await selectLanguage(page, 'en')
   await expect(page.locator('#save')).toHaveAccessibleName('Save PNG · 48 × 32')
-  await expect(page.locator('.size')).toContainText('Height 32 keeps')
+  await expect(page.locator('.size')).toContainText('Smaller than the pixel grid')
 })
 
 test('long translations fit on a small screen even when preferences cannot be stored', async ({ page }) => {

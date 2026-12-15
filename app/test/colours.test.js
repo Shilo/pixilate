@@ -79,19 +79,10 @@ describe.each(IMAGES)('%s', (_, bytes, size) => {
       expect(original.id).toBe('original')
       expect([original.width, original.height]).toEqual([size.w, size.h])
       expect(original.hash).toBe(await canonicalHash(originalStyle(img, { ...meta, ...resize, colors }).image))
-      // The source-size limited Original, shown once the size is cleared, comes with every limited result.
-      const source = r.limitedOriginal
       if (colors === 'auto') {
         expect(original.report.output.colors).toBe(null)
         expect(original.report.recipe.alphaPolicy).toBe('Preserve')
-        expect(source).toBeUndefined()
-        continue
       }
-      expect([source.width, source.height]).toEqual([info.width, info.height])
-      expect(source.hash).toBe(await canonicalHash(originalStyle(img, { ...meta, colors }).image))
-      expect(countColours(source.rgba)).toBeLessThanOrEqual(colors)
-      expect(binary(source.rgba)).toBe(true)
-      expect(source.report.output.colorsAllowed).toBe(colors)
     }
     expect(info.original.report.output.colors).toBe(null)
   }, 60000)
@@ -135,10 +126,8 @@ test('worker output equals the engine for every colour limit, Original included'
     const direct = editorCandidates(img, { ...opts, format, decode, strict, orientation, warnings }, u8)
     expect(r.candidates.map((c) => c.id)).toEqual(direct.candidates.map((c) => c.id))
     for (const [i, c] of r.candidates.entries()) expect(c.hash).toBe(await canonicalHash(direct.candidates[i].image))
-    // Original follows the size at every limit (D78); the source-size limited one matches the engine too.
+    // Original follows the size at every limit (D78).
     expect(r.candidates.some((c) => c.id === 'original')).toBe(true)
-    if (colors === 'auto') expect(r.limitedOriginal).toBeUndefined()
-    else expect(r.limitedOriginal.hash).toBe(await canonicalHash(originalStyle(img, { format, decode, strict, orientation, warnings, colors }).image))
   }
 }, 60000)
 

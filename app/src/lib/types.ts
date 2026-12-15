@@ -36,15 +36,12 @@ export interface Info extends ReturnType<typeof analyze> {
   warnings: string[]
   hasAlpha: boolean
   original: Candidate
-  limitedOriginal?: Candidate
   still?: Blob
 }
 export interface ResultReply extends Omit<ReturnType<typeof convertCandidates>, 'candidates'> {
   type: 'result'
   jobId: number
   candidates: Candidate[]
-  /** With a colour limit: Original at the source size, limited (D76); shown when no size is chosen. */
-  limitedOriginal?: Candidate
 }
 export interface Result extends ResultReply { settings: Settings }
 export interface ErrorReply { type: 'error'; jobId: number; code: string | null; message: string }
@@ -58,7 +55,7 @@ export type Status = 'empty' | 'analysing' | 'needs' | 'converting' | 'result' |
 export interface Previous {
   sourceGrid: boolean; zoom: number | null; mode: 'before' | 'after' | 'split'; showGrid: boolean; openSection: string | null
   error: { code: string | null; message: string } | null; refusedBackground: Report['background'] | null
-  file: OpenFile; info: Info | null; prefilled: Size | null; needs: string | null
+  file: OpenFile; info: Info | null; start: Size | null
   size: Size; tools: Tools; grid: GridOverride | null; gridOpen: boolean; result: Result | null; chosen: string | null; status: Status
 }
 export type Zoom = (direction: number, value?: number | null) => void

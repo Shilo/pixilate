@@ -1,4 +1,4 @@
-import type { Report, Recommendation, Info } from './types.ts'
+import type { Report, Recommendation, Info, GridOverride } from './types.ts'
 import { t, currentLocale, type MessageKey } from './i18n.ts'
 
 // Keep engine identifiers stable. Only the labels and explanations are translated.
@@ -36,10 +36,13 @@ export const T = {
   },
 }
 
-export const STYLE_ORDER = ['original', 'nearest', 'grid', 'clean', 'smooth'] as const
+// Picker and shortcut order: Pixilate's styles, the most recommended first, then the plain resizes to compare with.
+export const PLAIN_STYLES = ['nearest', 'original'] as const
+export const STYLE_ORDER = ['clean', 'grid', 'smooth', ...PLAIN_STYLES] as const
 const knownStyle = (id?: string | null): id is typeof STYLE_ORDER[number] => STYLE_ORDER.some(style => style === id)
 export const styleLabel = (id?: string | null) => knownStyle(id) ? t(`style_${id}`) : id ?? ''
-export const styleDesc = (id: string | null, _route?: string | null) => id === 'grid' && _route === 'raster' ? t('gridFallback') : knownStyle(id) ? t(`desc_${id}`) : ''
+/** Faithful without its grid says why: none was found, or the chosen size does not fit it. */
+export const styleDesc = (id: string | null, route?: string | null, hasGrid = false) => id === 'grid' && route === 'raster' ? t(hasGrid ? 'gridMisfit' : 'gridFallback') : knownStyle(id) ? t(`desc_${id}`) : ''
 
 export function reason(rec: Pick<Recommendation, 'rule' | 'evidence'> | null, gridClass?: string | null) {
   const ev = rec?.evidence ?? ''
@@ -84,6 +87,7 @@ const WARN = [
   ['detail reduced', 'warnSmaller'],
   ['non-integer ratio', 'warnRatio'],
   ['ambiguous exact grid', 'warnAmbiguous'],
+  ['weak grid evidence', 'warnWeak'],
   ["trim basis 'cells' found no", 'warnFaint'],
   ['palette capped at', 'warnPalette'],
   ['exact art quantized', 'warnMerged'],
@@ -93,7 +97,7 @@ const WARN = [
   // beyond the spec table: the canvas decode warning, so no engine warning reaches the UI verbatim
   ['non-strict browser decode', 'warnCompat'],
 ] as const
-const HIDDEN = ['no reliable source grid', 'grid route refused', 'weak grid evidence']
+const HIDDEN = ['no reliable source grid', 'grid route refused']
 const hidden = (w: string) => w === 'approximate' || HIDDEN.some((p) => w.startsWith(p))
 
 /** Sentence for one engine warning: mapped, null when hidden, or the raw text when unmapped. */
@@ -172,26 +176,23 @@ export function derivation(info: Info) {
       if (g.period[0] === 1 && g.period[1] === 1) return t('foundExact', { size })
       return t('foundGrid', { size, period: periodLabel(g.period), image: dims(info.width, info.height) })
     }
+    if (g.class === 'weak') return t('foundWeak', { size })
     if (g.class === 'grid') return t('foundEstimate', { period: periodLabel(g.period), width: s[0], height: s[1] })
   }
   if (g.class === 'exact') return t('foundSeveral')
-  if (g.class === 'weak') return t('foundWeak')
   return t('foundNone')
 }
 
-export function needsHeading(kase: string | null, info: Info | null) {
-  const s = info?.grid?.suggestedSize
-  switch (kase) {
-    case 'weak': return t('needWeak')
-    case 'over': return t('needLarge', { size: dims(s![0], s![1]) })
-    case 'stopped': return t('needStopped')
-    case 'ambiguous': return t('needAmbiguous')
-    default: return t('needNone')
-  }
+/** The pixel grid row: always the value, and how sure it is. `used` is the grid of the result: the engine may have
+ * found the chosen size itself as a grid. */
+export function gridRow(info: Info, own: GridOverride | null, used: GridOverride | null) {
+  const s = info.grid.class === 'none' ? null : info.grid.suggestedSize
+  if (own) return t('gridYours', { size: dims(own.cols, own.rows) })
+  if (used && (used.cols !== s?.[0] || used.rows !== s?.[1])) return t('gridAdapted', { size: dims(used.cols, used.rows) })
+  if (!s) return t('gridNone')
+  return t(info.grid.class === 'weak' ? 'gridGuess' : 'gridFound', { size: dims(s[0], s[1]) })
 }
 
-export const derivedNote = (field: string, value: number | null, W: number, H: number) =>
-  t(field === 'h' ? 'derivedHeight' : 'derivedWidth', { value, size: dims(W, H) })
 export const derivedTooBig = (field: string, value: number | null) => t(field === 'h' ? 'overHeight' : 'overWidth', { value })
 
 // Status, accessible names and feedback.
@@ -208,14 +209,12 @@ export const zoomTip = (z: number) => t('zoomTip', { zoom: decimal(z) })
 export const artLabel = (w: number, h: number, count: number | null, id: string | null, z: number) =>
   t(count ? 'artColours' : 'artLabel', { size: srDims(w, h), count, style: styleLabel(id), zoom: decimal(z) })
 export const sourceAlt = (w: number, h: number) => t('sourceAlt', { size: srDims(w, h) })
-export const detectedSize = (w: number | null, h: number | null) => t('detectedSize', { size: dims(w, h) })
 export const topDims = (name: string, w: number, h: number) => `${name} · ${dims(w, h)}`
 export const failedStyle = (id: string, code: string) => t('failedStyle', { style: styleLabel(id), reason: errorCopy(code).message })
 export const metaClaim = (family: string) => t('metaClaim', { family })
 export const gridError = (max: number) => t('gridError', { max })
-export const gridNote = (c: number, r: number) => t('gridNote', { size: dims(c, r) })
 export const subjectNote = (w: number, h: number) => t('subjectNote', { size: dims(w, h) })
 export const moreLabel = (scale: number) => t('moreLabel', { scale })
 export const bestIs = (style: string, reason: string) => t('bestIs', { style, reason })
-export const styleName = (id: string | null, route: string | null, best: boolean) =>
-  t(best ? 'styleRecommended' : 'styleName', { style: styleLabel(id), description: styleDesc(id, route) })
+export const styleName = (id: string | null, route: string | null, best: boolean, hasGrid = false) =>
+  t(best ? 'styleRecommended' : 'styleName', { style: styleLabel(id), description: styleDesc(id, route, hasGrid) })

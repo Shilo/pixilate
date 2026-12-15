@@ -19,11 +19,11 @@
   import { canDrop, fetchDiscordImage, transferredImage } from './lib/transfer.ts'
   import icons from './lib/icons.svg?no-inline'
   import {
-    decimal, dims, styleLabel, detectedSize, warningSentences, errorCopy, fileError, derivation, needsHeading,
+    decimal, dims, styleLabel, gridRow, warningSentences, errorCopy, fileError, derivation,
     readyStatus, bgLine, trimCaption, savedToast, copiedToast, coloursUsed, toolsButton, sizeName, zoomTip, artLabel, topDims, STYLE_ORDER,
   } from './lib/copy.ts'
   import {
-    DEFAULT_TOOLS, prefill, needsCase, isValid, showsFit, toEngineOpts, baseName, fileName, recipe, deriveH, deriveW,
+    DEFAULT_TOOLS, startSize, isValid, showsFit, toEngineOpts, baseName, fileName, recipe, deriveH, deriveW,
     clampScale, recoverJob, detectedGrid, manualPeriodOf, sizeForGrid, sizeAfterReset,
   } from './lib/opts.ts'
   import { countColours, paletteSwatches, zoomLimit } from './lib/geometry.ts'
@@ -41,10 +41,9 @@
   let file = $state.raw<OpenFile | null>(null) // { name, base, bytes, mime, url }
   let info = $state.raw<Info | null>(null) // analysis reply
   const derivationText = $derived(info ? derivation(info) : '')
-  let prefilled = $state.raw<Size | null>(null)
+  let start = $state.raw<Size | null>(null) // the size the picture opened with
   let grid = $state.raw<GridSettings | null>(null) // pixel grid override { cols, rows } (AUTO-008), null = detected
   let gridOpen = $state(false), presetsOpen = $state(false)
-  let needs = $state<string | null>(null)
   let size = $state.raw(blankSize())
   let tools = $state.raw({ ...DEFAULT_TOOLS })
   let result = $state.raw<Result | null>(null) // result reply + settings { size, tools, key }
@@ -82,7 +81,7 @@
   // only grid is cleared.
   const display = $derived.by((): Result | null => {
     if (!info) return null
-    const original = info.limitedOriginal ?? info.original
+    const original = info.original
     if (result) return { ...result, candidates: [result.candidates.find(c => c.id === 'original') ?? original, ...result.candidates.filter(c => c.id !== 'original')] }
     if (status !== 'needs') return null
     return {
@@ -98,6 +97,8 @@
   const processed = $derived(direct ? result?.candidates.find(c => c.id === 'grid')?.report ??
     result?.candidates.find(c => c.id === 'clean')?.report : report)
   const gridReport = $derived(processed?.route === 'grid' ? processed : result?.candidates.find(c => c.id === 'grid')?.report ?? null)
+  // the grid behind the current result, unless a tool or an edit makes its counts mean something else
+  const usedGrid = $derived(status === 'result' && !tools.trim && gridReport?.route === 'grid' ? { cols: gridReport.grid!.native[0], rows: gridReport.grid!.native[1] } : null)
   const overridden = $derived(!!result && !!chosen)
   const viewMode = $derived(peek && cand ? 'before' : mode)
   const z = $derived(zoom ?? fitz)
@@ -111,7 +112,7 @@
   const trimBox = $derived(tools.trim && processed?.trim?.box ? processed.trim.box : null)
   // What the size is fitted to: the lattice in cells (or the sprite's cells with Fit to sprite) when a grid is
   // used, else pixels. Fit/Fill/Stretch appear only when the size's shape differs from it.
-  const basis = $derived((gridReport ?? processed)?.fit?.basis ?? (prefilled ? [prefilled.w, prefilled.h] : info ? [info.width, info.height] : [1, 1]))
+  const basis = $derived((gridReport ?? processed)?.fit?.basis ?? (info ? [info.width, info.height] : [1, 1]))
   const fitShown = $derived(isValid(size) && (showsFit(size, basis[0]!, basis[1]!) || (!!info && showsFit(size, info.width, info.height))))
   const match = $derived.by(() => {
     if (!trimBox || !processed || !isValid(size)) return null
@@ -131,7 +132,7 @@
   const swatches = $derived(cand && colours != null && colours <= 64 ? paletteSwatches(cand.rgba) : [])
   const stagingSample = $derived((loadingStarter && !fileErr) || (file?.sample === starter && !cand && (status === 'analysing' || status === 'converting')))
   const zoomText = $derived((!hasResult && !stagingSample) || (zoom == null && fitz < 1) ? t('fitImage') : `${decimal(z, z < 1 ? 2 : 1)}×`)
-  const sizeCaption = $derived(size.source === 'detected' ? t('detected') : size.source === 'sprite' ? t('subject') : isValid(size) ? t('yourSize') : t('chooseSize'))
+  const sizeCaption = $derived(size.source === 'detected' ? t('detected') : size.source === 'start' ? t('startingSize') : size.source === 'sprite' ? t('subject') : isValid(size) ? t('yourSize') : t('chooseSize'))
 
   const filename = $derived(file ? file.name ?? t('pasted') : '')
   const documentName = $derived(info ? topDims(filename, info.width, info.height) : filename)
@@ -143,7 +144,7 @@
     { id: 'tools', icon: 'sliders-horizontal', title: t('tools'), value: null, label: toolsButton(toolCount) },
   ])
   const canReset = $derived(!!info && (dirty || !!grid || !!chosen || toolCount > 0 || !size.lock ||
-    (isValid(size) && size.source !== 'detected') || exportScale !== 1))
+    (isValid(size) && size.source !== start?.source) || exportScale !== 1))
 
   // ---- layout and viewport ----
   onMount(() => {
@@ -217,12 +218,6 @@
     clearTimeout(announceTimer)
   }
 
-  function requireSize() {
-    status = 'needs'
-    inspectorOpen = true
-    openSection = 'size'
-  }
-
   function onAnalysis(m: Info) {
     if (prev) { URL.revokeObjectURL(prev.file.url); prev = null }
     looking = false
@@ -232,28 +227,21 @@
     }
     exportScale = 1
     info = m
-    prefilled = prefill(m)
-    needs = needsCase(m)
-    size = prefilled ?? blankSize()
+    size = start = startSize(m)
     grid = null
     gridOpen = false
+    presetsOpen = !detectedGrid(m)
     // The automatic example may finish while someone is interacting with the toolbar.
     const moveFocus = !file?.sample && !document.querySelector('dialog[open], :popover-open')
-    if (prefilled) {
-      if (moveFocus) focusStage()
-      announce(derivationText)
-      return run()
-    }
-    requireSize()
-    announce(needsHeading(needs, m))
-    if (moveFocus) tick().then(() => heads.size?.focus())
+    if (moveFocus) focusStage()
+    if (!side && !detectedGrid(m)) openSection = 'size' // phones: show that this size is only a start
+    announce(derivationText)
+    run()
   }
 
   function onResult(m: ResultReply) {
     stopBusy()
     const previous = cand
-    const { limitedOriginal } = m
-    if (limitedOriginal || info!.limitedOriginal) info = { ...info!, limitedOriginal }
     result = { ...m, settings: pending! }
     error = null
     status = 'result'
@@ -281,7 +269,7 @@
     clearTimeout(announceTimer)
     if (file) URL.revokeObjectURL(file.url)
     if (!prev) { client.clear(); file = null; info = null; result = null; status = 'empty'; return }
-    ;({ file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, prefilled, needs, size, tools, grid, gridOpen, result, chosen, status } = prev)
+    ;({ file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, start, size, tools, grid, gridOpen, result, chosen, status } = prev)
     prev = null
     lastKey = result?.settings?.key ?? null
     client.restore(file.bytes, file.mime)
@@ -336,9 +324,9 @@
       setTimeout(() => (stoppedFlash = false), 2000)
     } else {
       lastKey = null
-      needs = 'stopped'
-      size = blankSize(size.lock)
-      requireSize()
+      status = 'needs' // the size stays; its button converts again
+      inspectorOpen = true
+      openSection = 'size'
     }
     announce(t('stopped'))
     focusStage()
@@ -354,26 +342,13 @@
   function setGrid(g: GridSettings | null) {
     grid = g
     sourceGrid = !!g
-    size = g ? sizeForGrid(size, g) : sizeAfterReset(size, prefilled)
-    if (isValid(size)) return run()
-    // Reset edits clears the limit. Cancelling a pending change restores the completed one.
-    if (tools.colors === 'auto') info = { ...info!, limitedOriginal: undefined }
-    else tools = { ...tools, colors: info!.limitedOriginal?.report.output.colorsAllowed ?? 'auto' }
-    client.stop()
-    stopBusy()
-    pending = null
-    result = null
-    error = null
-    mode = 'after'
-    zoom = null
-    lastKey = null
-    needs = needsCase(info!)
-    requireSize()
+    size = g ? sizeForGrid(size, g) : sizeAfterReset(size, start!)
+    run()
   }
   function setTools(t: ToolsState) {
     refusedBackground = null
-    // the automatic subject size goes back to the detected size when Crop to subject is turned off
-    if (!t.trim && size.auto && prefilled) size = prefilled
+    // the automatic subject size goes back to the opening size when Crop to subject is turned off
+    if (!t.trim && size.auto) size = start!
     tools = t
     run()
   }
@@ -382,10 +357,11 @@
     if (!info) return
     chosen = null
     tools = { ...DEFAULT_TOOLS }
-    gridOpen = presetsOpen = gridDraft = sizeDraft = false
+    gridOpen = gridDraft = sizeDraft = false
+    presetsOpen = !detectedGrid(info)
     exportScale = 1
     refusedBackground = null
-    size = prefilled ? { ...prefilled } : blankSize()
+    size = { ...start! }
     setGrid(null)
   }
 
@@ -404,7 +380,7 @@
     if (id !== readId) return
     loadingStarter = false
     document.querySelector<HTMLElement>(':popover-open')?.hidePopover()
-    if (file && !prev) prev = { file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, prefilled, needs, size, tools, grid, gridOpen, result, chosen, status }
+    if (file && !prev) prev = { file, zoom, mode, showGrid, sourceGrid, openSection, error, refusedBackground, info, start, size, tools, grid, gridOpen, result, chosen, status }
     else if (file) URL.revokeObjectURL(file.url)
     file = { sample, name, base: baseName(name), bytes, mime: f.type || '', url: URL.createObjectURL(f) }
     info = null; result = null; chosen = null; error = null; fileErr = null; refusedBackground = null; size = blankSize(); tools = { ...DEFAULT_TOOLS }
@@ -454,7 +430,7 @@
 
   // ---- export (Save and Share give the exact engine PNG; Copy goes through the clipboard) ----
   const pngFor = (s: number) => (s === 1 ? Promise.resolve(cand!.png) : client.exportPng(cand!.rgba, cand!.width, cand!.height, s))
-  const outName = (s: number) => fileName(file!.base, shownStyle === 'grid' ? 'faithful' : shownStyle!, cand!.width, cand!.height, s)
+  const outName = (s: number) => fileName(file!.base, ({ grid: 'faithful', original: 'bilinear' } as Record<string, string>)[shownStyle!] ?? shownStyle!, cand!.width, cand!.height, s)
   function say(text: string) {
     toast = text
     announce(text)
@@ -528,9 +504,8 @@
     else if (kind === 'colours-16') setTools({ ...tools, colors: 16 })
     else if (kind === 'reset-size') {
       lastKey = null
-      size = prefilled ?? blankSize()
-      if (prefilled) run()
-      else { needs = needsCase(info!); requireSize(); error = null }
+      size = start!
+      run()
     } else if (kind === 'retry') { lastKey = null; run() }
   }
 
@@ -703,12 +678,12 @@
     <section class="block sizing" id="panel-size" hidden={!side && openSection !== 'size'} aria-labelledby="h-size">
       {@render sectionHead('size', t('outputSize'), 'ruler')}
       {#if info}
-        <SizePicker {size} W={info.width} H={info.height} {info} {prefilled} presetsOpen={status === 'needs' || presetsOpen}
-          heading={status === 'needs' ? needsHeading(needs, info) : null}
+        <SizePicker {size} W={info.width} H={info.height} {info} {grid} trim={tools.trim} presetsOpen={status === 'needs' || presetsOpen}
+          heading={status === 'needs' ? t('needStopped') : null} onretry={run}
           {fitShown} {match} onchange={setSize} bind:editing={sizeDraft} />
         <GridOverride {grid} detected={detectedGrid(info)} W={info.width} H={info.height} open={gridOpen}
-          label={prefilled && !grid ? detectedSize(prefilled.w, prefilled.h) : t('adjustGrid')}
-          derivation={derivationText} bind:editing={gridDraft}
+          label={gridRow(info, grid, usedGrid)}
+          bind:editing={gridDraft}
           ontoggle={() => {
             gridOpen = !gridOpen
             tick().then(() => document.getElementById(gridOpen ? 'grid-cols' : 'grid-toggle')?.focus())
@@ -721,7 +696,7 @@
     <section class="block style-choice" id="panel-style" hidden={!side && openSection !== 'style'} aria-labelledby="h-style">
       {@render sectionHead('style', t('style'), 'layers')}
       {#if display}
-        <StylePicker result={display} source={info!.original} {shown} onchoose={choose} onsize={focusSize} />
+        <StylePicker hasGrid={!!(grid ?? detectedGrid(info))} result={display} source={info!.original} {shown} onchoose={choose} onsize={focusSize} />
         {#if stoppedFlash}<p class="notes">{t('stopped')}</p>{/if}
         {#if status !== 'failed' && result && styleWarnings.some((w) => w.list.length)}
           <!-- Keeps its place while any style has a warning, so switching to one without never moves the page. -->
@@ -823,7 +798,9 @@
   }
   .file-banner p { flex: 1 1 220px; overflow-wrap: anywhere; }
   .placeholder { position: absolute; inset: 0; display: grid; place-items: center; }
-  .style-loading { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; min-height: 117px; }
+  .style-loading { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; min-height: 160px; }
+  .style-loading span { grid-column: span 2; }
+  .style-loading span:nth-child(n + 4) { grid-column: span 3; height: 44px; }
   .style-loading span { border-radius: 7px; background: var(--field); height: 62px; }
   .style-info summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-size: .8125rem; min-height: 36px; color: var(--gl-color-text-muted); }
   .style-info summary::-webkit-details-marker { display: none; }
