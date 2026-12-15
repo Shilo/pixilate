@@ -929,6 +929,7 @@ const REC_OFF = 2 // lattice vs fitted target cells >= 2x off on an axis: the la
 const REC_REDUCE = 1.25 // min(basis / resized) >= this is a reduction; Clean is never recommended there
 const REC_WEAK_CELL = 5 // D107: a weak lattice's cells must be at least this many px for Faithful
 const REC_WEAK_EDGE = 0.2 // D107: ...and an accepted drift reading or at least this edge support on both axes
+const REC_TIE = 0.05 // D107: ...and not half a cell (within this share of it) left over at both borders of an axis
 const REC_AGREE = 97 // percent of union-opaque output pixels on which grid and clean agree (light touch)
 const REC_SAME2 = 0.05 * 0.05 // squared raw OKLab distance for "same colour" in the agreement count
 const REC_COV = 0.03 // Clean may lower outline coverage by at most this
@@ -1058,9 +1059,13 @@ function recommend(A: Analysis, cls: Grid["class"], candidates: Candidate[], ali
   if (weak) {
     const cell = Math.min(A.grid.x.period, A.grid.y.period), edge = Math.min(A.grid.x.support ?? 0, A.grid.y.support ?? 0)
     const drift = A.grid.evidence.some((e) => e.startsWith('drift: accepted')) // D98 checked flat, even cells on both axes
+    // half a cell left over at both borders: either could be the art's own row, and the wrong pick shifts the picture by one
+    const { period, phase } = gc.report.grid!, half = (v: number, p: number) => Math.abs((v % p) / p - 0.5) <= REC_TIE
+    const tie = [A.img.width, A.img.height].some((len, a) => half(phase[a], period[a]) && half(len - phase[a], period[a]))
     const why = trim ? 'Trim is on' : !own || bw !== fw || bh !== fh ? `the ${fw}x${fh} target is not the ${bw}x${bh} lattice`
       : cell < REC_WEAK_CELL ? `cells of ${r2(cell)} px < ${REC_WEAK_CELL}`
-      : !drift && edge < REC_WEAK_EDGE ? `edge support ${r2(edge)} < ${REC_WEAK_EDGE} without an accepted drift reading` : null
+      : !drift && edge < REC_WEAK_EDGE ? `edge support ${r2(edge)} < ${REC_WEAK_EDGE} without an accepted drift reading`
+      : tie ? 'half a cell is left over at both borders, so its position is a tie' : null
     if (why) return { id: 'smooth', rule: 'no-grid', evidence: `recommended smooth: grid class weak and ${why}` }
     return { id: 'grid', rule: 'weak-grid', evidence: `recommended grid: the weak ${bw}x${bh} lattice at its own size (cells ${r2(cell)} px)` }
   }
