@@ -519,10 +519,11 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
   const clean = (cells: Cells, continuous?: 'cutout' | 'heavy', kept = true) => {
     // D48: deconvolved smooth-upscale cells pass the kernel residual (the palette may keep close colours apart)
     const kernelRms = grid.profile === 'd2' && route === 'grid' && A.kernel?.a != null ? A.kernel.rms : null
-    // A smaller Auto palette joins nearby shades before Clean removes isolated pixels.
+    // On cutouts a smaller Auto palette joins nearby shades before Clean removes isolated pixels (D125: opaque pictures
+    // no longer do, 48 colours banded their skies).
     // Keep it out of the shared cache so Smooth always sees its full palette.
-    let ix: Indexed = continuous && o.colors === 'auto' && !o.palette
-      ? buildPalette(cells, { colors: continuous === 'cutout' ? 28 : 48 })
+    let ix: Indexed = continuous === 'cutout' && o.colors === 'auto' && !o.palette
+      ? buildPalette(cells, { colors: 28 })
       : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms }))
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
