@@ -13,7 +13,7 @@ const TAU_MERGE = 0.045, TAU_PROTECT = 0.12, MAX_LLOYD = 20, K_MAX = 64
 // (MID_BAND .. 1 - MID_BAND) of the centroid axis (overlapping, not separable, clusters).
 const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10, MID_BAND = 1 / 3, MID_SHARE = 0.1
 // D116 area split (see splitAreas)
-const AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_KAPPA = 0.5, AREA_SETTLE = 8
+const AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_KAPPA = 0.5, AREA_STEP = 0.4, AREA_SETTLE = 8
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
 const BINS = 32, S1 = BINS + 1, LO = [0, -0.25, -0.33], HI = [1, 0.28, 0.21]
 
@@ -292,6 +292,8 @@ function splitGate(cells: Cells, cellU: Int32Array, assign: Int32Array, U: Float
  *  - A cut counts when both sides hold AREA_MIN cells, their centres lie AREA_TAU apart, and neighbouring cells
  *    fall on the same side clearly more often than chance (Cohen's kappa >= AREA_KAPPA). Sampling noise and
  *    texture are scattered, so they never pass, however far apart their colours are.
+ *  - The border must also show a step: across it the colour changes by AREA_STEP of the distance between the
+ *    centres on average. A gradient has no such border, and cutting it would only add bands and speckle.
  *  - The best cut goes first: squared centre distance x square root of the smaller side's weight x kappa^2. The root
  *    lets a small, clearly different material win over one more step of a large texture.
  *  - After the last cut every colour settles on its nearest centre (at most AREA_SETTLE k-means rounds).
@@ -321,16 +323,21 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, toeU:
       if (!centres()) continue
       const dd = dist2(C, 0, C, 3)
       if (dd < AREA_TAU * AREA_TAU) continue
-      let same = 0, pairs = 0, ones = 0
-      const pair = (s: number, u: number) => { if (u >= 0 && side[u] >= 0) { pairs++; ones += s + side[u]; if (s === side[u]) same++ } }
+      let same = 0, pairs = 0, ones = 0, step = 0
+      const pair = (u: number, v: number) => {
+        if (v < 0 || side[v] < 0) return
+        pairs++; ones += side[u] + side[v]
+        if (side[u] === side[v]) { same++; return }
+        const sign = side[v] - side[u] // the colour step across the border, along the line between the centres
+        for (let a = 0; a < 3; a++) step += sign * (U[v * 3 + a] - U[u * 3 + a]) * (C[3 + a] - C[a])
+      }
       for (const p of at) {
-        const s = side[cellU[p]]
-        if (p % w + 1 < w) pair(s, cellU[p + 1])
-        if (p + w < w * h) pair(s, cellU[p + w])
+        if (p % w + 1 < w) pair(cellU[p], cellU[p + 1])
+        if (p + w < w * h) pair(cellU[p], cellU[p + w])
       }
       const share = ones / (2 * pairs), chance = share * share + (1 - share) * (1 - share)
       const kappa = pairs && chance < 1 ? (same / pairs - chance) / (1 - chance) : 0
-      if (kappa < AREA_KAPPA) continue
+      if (kappa < AREA_KAPPA || step < AREA_STEP * dd * (pairs - same)) continue
       const gain = Math.sqrt((n[0] * n[1]) / N) * dd * kappa * kappa
       if (!best || gain > best.gain) best = { gain, side }
     }

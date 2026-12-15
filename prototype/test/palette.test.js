@@ -137,6 +137,34 @@ describe('buildPalette', () => {
     expect(Math.abs(count(ix) - 12)).toBeLessThanOrEqual(1)
   })
 
+  // D116: areas drawn apart keep their colours; scattered noise, gradients and small sprites gain none
+  const DARK = [[0.2, 0, 0], [0.2, 0.03, 0], [0.8, 0, 0.05]]
+  const halves = (w, h) => (i) => (i % w < w / 2 ? 0 : Math.floor(i / w) < h / 2 ? 1 : 2)
+  /** Two dark areas under 0.04 apart in plain distance and a light one, or the same shades scattered. */
+  const shades = (w, h, scatter) => {
+    return cells(w, h, DARK, scatter ? (i, r) => [0, 0, 1, 2][(r() * 4) | 0] : halves(w, h), 0.012, 4)
+  }
+
+  it('D116: two dark areas drawn apart keep two colours, the same shades scattered do not', () => {
+    const apart = buildPalette(shades(48, 48, false)), mixed = buildPalette(shades(48, 48, true))
+    const at = (x, y) => apart.index[y * 48 + x]
+    expect(at(6, 6)).not.toBe(at(40, 6))
+    expect(count(apart)).toBe(3)
+    expect(count(mixed)).toBeLessThan(3)
+  })
+
+  it('D116: no split on a small sprite, and never more colours than asked for', () => {
+    expect(count(buildPalette(shades(16, 16, false)))).toBe(2)
+    for (const colors of [2, 3]) expect(count(buildPalette(shades(48, 48, false), { colors }))).toBeLessThanOrEqual(colors)
+  })
+
+  it('D116: a noisy gradient is not cut again where no border is drawn', () => {
+    const r = rng(9), c = { w: 64, h: 64, lab: new Float32Array(4096 * 3), alpha: new Uint8Array(4096).fill(255), dominance: new Float32Array(4096).fill(1) }
+    const noise = () => (r() * 2 - 1) * 0.012
+    for (let i = 0; i < 4096; i++) c.lab.set([0.6 + (i >> 6) * 0.15 / 63 + noise(), noise(), noise()], i * 3)
+    expect(count(buildPalette(c))).toBe(3) // 4 without AREA_STEP
+  })
+
   it('is fast and deterministic on 256x256 cells', () => {
     const c = cells(256, 256, LAB, (i, r) => (r() * 12) | 0, 0.02, 5)
     const t0 = performance.now()
