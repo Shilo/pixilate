@@ -325,7 +325,7 @@ describe('convert: Step 4 path table on a degraded GPT-like input', () => {
     expect(same(off.image, on.image)).toBe(false)
   })
 
-  it('Clean folds a sprinkled near-duplicate shade into a tidier palette; Faithful keeps it (D92)', () => {
+  it('Clean moves near-shade strays into the colour beside them; Faithful keeps them (D116)', () => {
     // 40 x 40 cells at 8 px: one brown whose lightness wanders cell by cell (most cells near the base, a thinning
     // tail of lighter ones), with +-1 jitter per pixel so no cell is exact
     const Nc = 40, K = 8, W = Nc * K, data = new Uint8ClampedArray(W * W * 4), base = new Float64Array(3), rgb = new Float64Array(3)
@@ -341,14 +341,13 @@ describe('convert: Step 4 path table on a degraded GPT-like input', () => {
     }
     const img = { width: W, height: W, data }, o = { targetW: Nc, targetH: Nc, route: 'grid' }
     const faithful = convert(img, o), clean = convert(img, { ...o, cleanup: true })
-    expect(faithful.report.cleanup.changed.tidy).toBeUndefined()
-    expect(clean.report.cleanup.changed.tidy).toBeGreaterThan(100)
-    expect(clean.report.output.colors).toBeLessThan(faithful.report.output.colors)
+    expect(faithful.report.cleanup.changed.calm).toBeUndefined()
+    expect(clean.report.cleanup.changed.calm).toBeGreaterThan(100)
     expect(same(convert(img, { ...o, cleanup: true }).image, clean.image)).toBe(true)
-    // D97: before a reduction (20 x 20 from the 40 x 40 grid) Clean does not fold: the reducer needs the highlights distinct
+    // D97: before a reduction (20 x 20 from the 40 x 40 grid) Clean does not calm strays: the reducer needs the highlights distinct
     const half = convert(img, { ...o, targetW: Nc / 2, targetH: Nc / 2, cleanup: true })
     expect(half.report.path).toBe('grid-reduce-k')
-    expect(half.report.cleanup.changed.tidy).toBeUndefined()
+    expect(half.report.cleanup.changed.calm).toBeUndefined()
   })
 
   it('contain and cover also work on the grid route', () => {

@@ -22,8 +22,8 @@ const count = (ix) => ix.palette.length / 3
 
 describe('buildPalette', () => {
   // D48: deconvolved smooth-upscale cells (kernelRms < 1) keep separable close colours apart
-  it('kernelRms: two tight regions 0.025 apart stay separate (merged without it, or with a poor kernel)', () => {
-    const c = cells(16, 16, [[0.6, 0, 0], [0.6, 0.025, 0]], (i) => ((i % 16) < 8 ? 0 : 1), 0.002)
+  it('kernelRms: two tight regions 0.019 apart stay separate (merged without it, or with a poor kernel)', () => {
+    const c = cells(16, 16, [[0.6, 0, 0], [0.6, 0.019, 0]], (i) => ((i % 16) < 8 ? 0 : 1), 0.002)
     expect(count(buildPalette(c))).toBe(1)
     expect(count(buildPalette(c, { kernelRms: 2 }))).toBe(1)
     const ix = buildPalette(c, { kernelRms: 0.3 })

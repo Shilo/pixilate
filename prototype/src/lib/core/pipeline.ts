@@ -16,7 +16,7 @@ type NativeTrim = { box: Box | null; cells: Pair }
 import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lockGrid } from './grid.ts'
 import { sampleCells } from './sample.ts'
 import { buildPalette, nearest as nearestEntry } from './palette.ts'
-import { analyzeBackground, cleanup, peelBlends, removeBackground, surfaceAt, tidyPalette } from './cleanup.ts'
+import { analyzeBackground, calmStrays, cleanup, peelBlends, removeBackground, surfaceAt } from './cleanup.ts'
 import { areaCells, sampleHeavyOpaque, smoothCells, workingImage, reduceToTarget, upscaleInteger } from './resample.ts'
 import { detectGenerator } from './detect.ts'
 import { adaptiveToTarget } from './adaptive.ts'
@@ -508,10 +508,10 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
     if (o.cleanup && !exact) {
-      // D92: on grid cells the Clean palette first folds scattered near-duplicate shades into their larger neighbours.
-      // D97: only when the output keeps these cells (`kept`). Before a reduction the fold hides small highlights
+      // D116: on grid cells, strays first take a near shade from beside them.
+      // D97: only when the output keeps these cells (`kept`). Before a reduction this would hide small highlights
       // from the reducer, which keeps a distinct colour and drops one merged into its surroundings.
-      if (kept && route === 'grid' && !o.palette) { const t = tidyPalette(ix, cells); ix = t; add({ tidy: t.recoloured }) }
+      if (kept && route === 'grid' && !o.palette) { const t = calmStrays(ix, cells); ix = t; add({ calm: t.recoloured }) }
       ix = cleanup(ix, cells, { continuous: continuous && (continuous === 'heavy' ? 'shading' : 'sprite'), lattice: route === 'grid' })
       add(ix.changed!)
       lap('cleanup')
