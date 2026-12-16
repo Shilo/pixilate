@@ -37,7 +37,7 @@
   let dark = $state(document.documentElement.dataset.theme === 'dark')
   const themeLabel = $derived(dark ? t('light') : t('dark'))
   let options: HTMLDivElement
-  // Settings first, then information, with the way out to the source code last.
+  // Settings first, then information, with the links out of the app last.
   const more = $derived<MenuItem[]>([
     languageMenu(automatic, loaded => (languageFailed = !loaded)),
     { label: themeLabel, icon: dark ? 'sun' : 'moon', run: switchTheme },
@@ -46,6 +46,7 @@
     { label: t('details'), icon: 'info', class: 'details', disabled: !detailsEnabled, run: ondetails },
     { label: t('help'), icon: 'circle-help', run: () => (help = true) },
     { label: t('sourceCode'), icon: 'github', href: 'https://github.com/Shilo/pixilate' },
+    { label: t('terms'), icon: 'file-text', href: 'https://github.com/Shilo/Shilo/blob/main/TERMS.md' },
   ])
   // A failed download says so for a moment beside the menu.
   $effect(() => {

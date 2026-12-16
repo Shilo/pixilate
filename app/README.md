@@ -83,7 +83,7 @@ GlassKit 1.22.2 (`@jungherz-de/glasskit`, pinned exactly), MIT License, Copyrigh
 
 [Whisper-i18n](https://github.com/Shilo/whisper-i18n) 3.0.1 (MIT) provides message lookup, plurals, language detection and persistence. The catalogs ship with Pixilate.
 
-The SVG sprite in `src/lib/icons.svg` holds Lucide icon paths (ISC). The worker bundles fast-png, iobuffer, fflate (MIT) and jpeg-js (BSD-3-Clause) through the engine. The full licence texts ship as `public/THIRD-PARTY-NOTICES.txt` (copied to `dist/`).
+The SVG sprite in `src/lib/icons.svg` holds Lucide icon paths (ISC). The worker bundles fast-png, iobuffer, fflate (MIT) and jpeg-js (BSD-3-Clause) through the engine. The app also bundles the Svelte runtime and clsx (MIT). The full licence texts ship as `public/THIRD-PARTY-NOTICES.txt` (copied to `dist/`).
 
 ## Limits and remaining checks
 
