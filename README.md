@@ -30,4 +30,4 @@ cd ../app && npm ci && npm run dev   # http://localhost:5210
 
 ## Licence
 
-[MIT](LICENSE). Third-party notices for the app are in [`app/public/THIRD-PARTY-NOTICES.txt`](app/public/THIRD-PARTY-NOTICES.txt).
+[MIT](LICENSE) · [Terms & privacy](https://github.com/Shilo/Shilo/blob/main/TERMS.md). Third-party notices for the app are in [`app/public/THIRD-PARTY-NOTICES.txt`](app/public/THIRD-PARTY-NOTICES.txt).
