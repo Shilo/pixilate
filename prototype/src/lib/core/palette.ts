@@ -97,7 +97,7 @@ function wu(U: Numbers, wt: Numbers, nu: number, k: number) {
  * `kernelRms`: the cell-deconvolution kernel residual of a smooth-upscale grid (null otherwise); below
  * SPLIT_RMS_MAX the near-pair merge is gated (D48), so close true colours of clean upscales survive.
  */
-export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = false, kernelRms = null }: { colors?: 'auto' | number; palette?: Numbers | null; exact?: boolean; kernelRms?: number | null } = {}) {
+export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = false, kernelRms = null, areas = true }: { colors?: 'auto' | number; palette?: Numbers | null; exact?: boolean; kernelRms?: number | null; areas?: boolean } = {}) {
   const { w, h, lab, alpha } = cells, n = w * h, masked = cells.masked, exactRgb = cells.rgb
   const index = new Int16Array(n).fill(-1), warnings: string[] = []
   const snap = (pal: Numbers, keys: number[]) => {
@@ -223,7 +223,7 @@ export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = f
   for (let q = 0; q < k; q++) if (alive[q]) slot[q] = K++
   for (let i = 0; i < nu; i++) uCluster[i] = slot[root(assign[i])]
   // D116: give back separately drawn areas that merging joined, where the picture has room for more colours
-  let splitK = splitAreas(cells, cellU, uCluster, Ulist, wt, K, Math.min(colors === 'auto' ? Math.min(AREA_MAX, Math.floor(COVERAGE_BUDGET / n)) : K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
+  let splitK = !areas ? null : splitAreas(cells, cellU, uCluster, Ulist, wt, K, Math.min(colors === 'auto' ? Math.min(AREA_MAX, Math.floor(COVERAGE_BUDGET / n)) : K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
   K = splitK ?? K
   // D127: white highlights joined to a tinted light (cream fur, pink icing) get an entry of their own
   if (colors === 'auto' && K < AREA_MAX) {

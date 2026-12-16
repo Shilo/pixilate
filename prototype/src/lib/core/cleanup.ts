@@ -415,7 +415,7 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
     }
   }
   // 3. pixel-perfect L-corners
-  if (pixelPerfect && !lattice) {
+  if (pixelPerfect) {
     old = cur; cur = Int16Array.from(old)
     const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < w && y < h ? old[y * w + x] : -2)
     // thin: no 2x2 window containing (x, y) is all one index
@@ -448,7 +448,7 @@ export function cleanup(indexed: Indexed, cells: { dominance?: Float32Array; pur
           return !(qx === x && qy === y) && !(qx === x + hx && qy === y) && !(qx === x && qy === y + vy) && at(qx, qy) === v
         })
         if (!onward(x + hx, y) || !onward(x, y + vy)) continue
-        if (prot[y * w + x]) continue
+        if (prot[y * w + x] || (lattice && dom[y * w + x] >= 0.6)) continue // D126: a solid cell of a recovered grid was drawn
         // Keep the corner of a straight stem that extends past a one-cell
         // enclosed space. Keep its place in the candidate order too, so
         // protecting this corner cannot enable deletion of a neighbor.

@@ -520,6 +520,8 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
   const changed: Record<string, number> = {}
   let reduce = null // D62: core reduction steps (reduceToTarget `steps`), never cleanup counts
   const add = (ch: Record<string, number>, prefix = "") => { for (const k in ch) { const key = prefix ? prefix + k[0].toUpperCase() + k.slice(1) : k; changed[key] = (changed[key] || 0) + ch[k] } }
+  // D137: at 1:1 a cell is one source pixel, so grain is not averaged out and looks like drawn shades
+  const areas = route === 'grid' ? Math.min(grid.x.period, grid.y.period) >= 2 : img.width >= 2 * o.targetW! && img.height >= 2 * o.targetH!
   const clean = (cells: Cells, continuous?: 'cutout' | 'heavy', kept = true) => {
     // D48: deconvolved smooth-upscale cells pass the kernel residual (the palette may keep close colours apart)
     const kernelRms = grid.profile === 'd2' && route === 'grid' && A.kernel?.a != null ? A.kernel.rms : null
@@ -528,7 +530,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
     // Keep it out of the shared cache so Smooth always sees its full palette.
     let ix: Indexed = continuous === 'cutout' && o.colors === 'auto' && !o.palette
       ? buildPalette(cells, { colors: 28 })
-      : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms }))
+      : memo(cells, () => buildPalette(cells, { colors: o.colors, palette: o.palette, exact, kernelRms, areas }))
     for (const w of ix.warnings!) if (!warnings.includes(w)) warnings.push(w)
     lap('palette')
     if (o.cleanup && !exact) {
@@ -768,7 +770,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
     })
     const adaptive = () => {
       const work = working(), selected = smooth(work)
-      const palette = () => buildPalette(selected, { colors: o.colors, palette: o.palette })
+      const palette = () => buildPalette(selected, { colors: o.colors, palette: o.palette, areas })
       // Adaptive always builds a regular palette. An exact Auto palette used for Smooth can differ.
       const shared = !exact || !!o.palette || o.colors !== 'auto'
       return adaptiveToTarget(src, work, selected, fw, fh, ridgeOf(work), () => shared ? memo(selected, palette) : palette())
