@@ -70,7 +70,7 @@
             {#each swatches.slice(0, SHOWN) as s (s)}<li style:background={s} aria-label={s} title={s}></li>{/each}
             {#if swatches.length > SHOWN}<li class="rest num">+{swatches.length - SHOWN}</li>{/if}
           </ul>
-          {#if navigator.clipboard?.writeText}
+          {#if navigator.clipboard}
             <button class="glass-btn glass-btn--secondary glass-btn--sm" disabled={!ready} onclick={() => oncopycolours(swatches)}>{t('copyColours')}</button>
           {/if}
         {/if}
