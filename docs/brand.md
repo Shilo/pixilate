@@ -1,31 +1,33 @@
 # Pixilate brand assets
 
-Use these files when you link to [Pixilate](https://shilo.github.io/pixilate/), feature it in a collection, or write about turning images into pixel art.
+Use these files to link to Pixilate, feature it in a project, or write about it.
 
 ## Logos
 
-Both layouts have transparent backgrounds. The previews follow your GitHub theme. Choose the standard file for a dark background or the `-light` file for a light one.
+All logos have transparent backgrounds. The previews follow your theme. Choose the `-light` file for a light background and the plain filename for a dark one.
 
 | Preview | Best for | Download |
 | --- | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/inline.svg"><img src="../app/public/brand/inline-light.svg" width="192" alt="Pixilate horizontal logo"></picture> | Navigation bars, article headers and tool lists | Dark background · [SVG](https://shilo.github.io/pixilate/brand/inline.svg) · [PNG](https://shilo.github.io/pixilate/brand/inline.png)<br>Light background · [SVG](https://shilo.github.io/pixilate/brand/inline-light.svg) · [PNG](https://shilo.github.io/pixilate/brand/inline-light.png) |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/stacked.svg"><img src="../app/public/brand/stacked-light.svg" width="140" alt="Pixilate stacked logo"></picture> | README headers, centered cards and posters | Dark background · [SVG](https://shilo.github.io/pixilate/brand/stacked.svg) · [PNG](https://shilo.github.io/pixilate/brand/stacked.png)<br>Light background · [SVG](https://shilo.github.io/pixilate/brand/stacked-light.svg) · [PNG](https://shilo.github.io/pixilate/brand/stacked-light.png) |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/inline-white.svg"><img src="../app/public/brand/inline-mono.svg" width="192" alt="One-color Pixilate logo"></picture> | Single-color printing and credits | [White SVG](https://shilo.github.io/pixilate/brand/inline-white.svg) · [Black SVG](https://shilo.github.io/pixilate/brand/inline-mono.svg) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/inline.svg"><img src="../app/public/brand/inline-light.svg" width="192" alt="Pixilate horizontal logo"></picture> | Navigation bars, article headers and tool lists | Dark background [SVG](https://shilo.github.io/pixilate/brand/inline.svg) · [PNG](https://shilo.github.io/pixilate/brand/inline.png)<br>Light background [SVG](https://shilo.github.io/pixilate/brand/inline-light.svg) · [PNG](https://shilo.github.io/pixilate/brand/inline-light.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/stacked.svg"><img src="../app/public/brand/stacked-light.svg" width="140" alt="Pixilate stacked logo"></picture> | README headers, centered cards and posters | Dark background [SVG](https://shilo.github.io/pixilate/brand/stacked.svg) · [PNG](https://shilo.github.io/pixilate/brand/stacked.png)<br>Light background [SVG](https://shilo.github.io/pixilate/brand/stacked-light.svg) · [PNG](https://shilo.github.io/pixilate/brand/stacked-light.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/inline-white.svg"><img src="../app/public/brand/inline-mono.svg" width="192" alt="One-color Pixilate logo"></picture> | Single-color printing and credits | White [SVG](https://shilo.github.io/pixilate/brand/inline-white.svg)<br>Black [SVG](https://shilo.github.io/pixilate/brand/inline-mono.svg) |
 
 ## Icons
 
+The app icon has its own charcoal background. The mark, called the Pixelwing, is transparent.
+
 | Preview | Best for | Download |
 | --- | --- | --- |
-| <img src="../app/public/brand/icon.svg" width="80" alt="Pixelwing on charcoal"> | Avatars, app shortcuts and links on busy backgrounds | [SVG](https://shilo.github.io/pixilate/brand/icon.svg) · [1024 px PNG](https://shilo.github.io/pixilate/brand/icon.png) · [512 px](https://shilo.github.io/pixilate/icons/icon-512.png) · [192 px](https://shilo.github.io/pixilate/icons/icon-192.png) |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/mark.svg"><img src="../app/public/brand/mark-light.svg" width="64" alt="Pixelwing"></picture> | Compact headers on a solid background | [Dark background](https://shilo.github.io/pixilate/brand/mark.svg) · [Light background](https://shilo.github.io/pixilate/brand/mark-light.svg) · [Monochrome](https://shilo.github.io/pixilate/brand/monochrome.svg) |
-| <img src="../app/public/icons/favicon-32.png" width="32" alt="Small Pixelwing"> | Browser tabs and bookmarks | [SVG](https://shilo.github.io/pixilate/brand/favicon.svg) · [ICO](https://shilo.github.io/pixilate/favicon.ico) · [16 px PNG](https://shilo.github.io/pixilate/icons/favicon-16.png) · [32 px](https://shilo.github.io/pixilate/icons/favicon-32.png) · [48 px](https://shilo.github.io/pixilate/icons/favicon-48.png) |
-| <img src="../app/public/icons/maskable-192.png" width="64" alt="Pixelwing with extra room for cropping"> | Home screens and launchers that crop the tile | [Apple touch, 180 px](https://shilo.github.io/pixilate/apple-touch-icon.png) · [Maskable, 192 px](https://shilo.github.io/pixilate/icons/maskable-192.png) · [512 px](https://shilo.github.io/pixilate/icons/maskable-512.png) |
+| <img src="../app/public/brand/icon.svg" width="80" alt="Pixelwing on charcoal"> | Avatars, app shortcuts and links on busy backgrounds | [SVG](https://shilo.github.io/pixilate/brand/icon.svg) · [PNG 1024 px](https://shilo.github.io/pixilate/brand/icon.png) · [512 px](https://shilo.github.io/pixilate/icons/icon-512.png) · [192 px](https://shilo.github.io/pixilate/icons/icon-192.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/mark.svg"><img src="../app/public/brand/mark-light.svg" width="64" alt="Pixelwing"></picture> | Compact headers on a solid background | Dark background [SVG](https://shilo.github.io/pixilate/brand/mark.svg)<br>Light background [SVG](https://shilo.github.io/pixilate/brand/mark-light.svg)<br>One color [SVG](https://shilo.github.io/pixilate/brand/monochrome.svg) |
+| <img src="../app/public/icons/favicon-32.png" width="32" alt="Small Pixelwing"> | Browser tabs and bookmarks | [SVG](https://shilo.github.io/pixilate/brand/favicon.svg) · [ICO](https://shilo.github.io/pixilate/favicon.ico) · [PNG 16 px](https://shilo.github.io/pixilate/icons/favicon-16.png) · [32 px](https://shilo.github.io/pixilate/icons/favicon-32.png) · [48 px](https://shilo.github.io/pixilate/icons/favicon-48.png) |
+| <img src="../app/public/icons/maskable-192.png" width="64" alt="Pixelwing with extra room for cropping"> | Home screens and launchers that crop the tile | [Apple touch icon, 180 px](https://shilo.github.io/pixilate/apple-touch-icon.png) · [Maskable, 192 px](https://shilo.github.io/pixilate/icons/maskable-192.png) · [512 px](https://shilo.github.io/pixilate/icons/maskable-512.png) |
 
 ## Social preview
 
-<img src="../app/public/og.png" width="560" alt="Pixilate and a pixel art lighthouse at sunset. Every pixel is a true pixel.">
+The website and the GitHub repository share this 1280 × 640 image. [Download PNG](https://shilo.github.io/pixilate/og.png).
 
-[Download the 1280 × 640 PNG](https://shilo.github.io/pixilate/og.png) for articles and link previews. The website and GitHub repository share this image.
+<img src="../app/public/og.png" alt="Pixilate and a pixel art lighthouse at sunset. Every pixel is a true pixel." width="640">
 
 ## Colors
 
@@ -42,36 +44,34 @@ Both layouts have transparent backgrounds. The previews follow your GitHub theme
 
 ## Link to Pixilate
 
-Save the two horizontal SVGs in your site's `/brand/` folder. This example follows the visitor's system theme. If your page has its own theme switch, match the logo to the page background.
+Save both horizontal SVGs in your site's `/brand/` folder. This link follows the reader's color preference. If your header stays dark in both themes, use `inline.svg` throughout.
 
 ```html
 <a href="https://shilo.github.io/pixilate/">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="/brand/inline.svg">
-    <img src="/brand/inline-light.svg" width="180" alt="Pixilate">
+    <img src="/brand/inline-light.svg" alt="Pixilate" width="180" height="47">
   </picture>
 </a>
 ```
 
-For a compact link, save the icon in the same folder and use its built-in background.
+For a square link, save `icon.svg` in the same folder.
 
 ```html
 <a href="https://shilo.github.io/pixilate/">
-  <img src="/brand/icon.svg" width="48" height="48" alt="Pixilate">
+  <img src="/brand/icon.svg" alt="Pixilate" width="48" height="48">
 </a>
 ```
 
 ## Usage guidelines
 
 - Write **Pixilate** as one word with a capital P.
-- Leave at least one large pixel step of clear space on every side.
-- Scale the artwork evenly. Keep the original colors, orientation and gap between the wings.
-- Use a background that keeps both wings and the lettering readable. Choose the charcoal tile over photos.
-- Avoid implying that Pixilate sponsors or endorses a product or publication.
+- Leave at least one large pixel step clear around the artwork, and keep the gap between the wings.
+- Keep the proportions and colors intact. Don't stretch, rotate, recolor or add effects to the artwork.
+- Use a plain background with enough contrast. Use the icon if the name would be too small.
+- Don't use the artwork as your own mark or suggest that Pixilate endorses or sponsors your project.
 
-## License and questions
-
-The artwork ships under the project's [MIT License](../LICENSE). For questions about using it, [open an issue](https://github.com/Shilo/pixilate/issues/new).
+Pixilate uses the [MIT license](../LICENSE). For questions about the artwork, [open an issue](https://github.com/Shilo/pixilate/issues/new).
 
 ---
 
