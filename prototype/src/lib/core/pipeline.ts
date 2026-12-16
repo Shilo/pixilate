@@ -226,8 +226,13 @@ export function rampShare(img: Image) {
     let diff = false, ramp = true
     for (let c = 0; c < 3; c++) {
       const L = d[o - 4 + c], v = d[o + c], R = d[o + 4 + c]
-      if (L !== R) diff = true
-      if (!(Math.min(L, R) <= v && v <= Math.max(L, R)) || Math.abs(L + R - 2 * v) > 2 || (L !== R && (v === L || v === R))) ramp = false
+      if (L === R) {
+        if (v !== L) ramp = false
+      } else {
+        diff = true
+        if ((v - L) * (v - R) >= 0 || Math.abs(L + R - 2 * v) > 2) ramp = false
+      }
+      if (diff && !ramp) break
     }
     if (!diff) continue
     n++
@@ -252,6 +257,7 @@ export function rampShareNoisy(img: Image) {
       const L = d[o - 4 + c], v = d[o + c], R = d[o + 4 + c]
       if (Math.abs(L - R) > RAMP_CHANGE) big = true
       if (Math.abs(L + R - 2 * v) > RAMP_TOL) ramp = false
+      if (big && !ramp) break
     }
     if (!big) continue
     n++

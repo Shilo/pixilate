@@ -353,16 +353,18 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
   for (let i = 0; i < nu; i++) colors[label[i]].push(i)
   for (let p = 0; p < cellU.length; p++) if (cellU[p] >= 0) cells[label[cellU[p]]].push(p)
   const pos = new Int32Array(cellU.length).fill(-1)
+  const longest = cells.reduce((n, at) => Math.max(n, at.length), 0)
+  const own = new Float64Array(longest * 3), local = new Float64Array(longest * 3)
+  const rightOf = new Int32Array(longest), below = new Int32Array(longest)
+  const s = new Int8Array(longest), C = new Float64Array(6), n = [0, 0]
   /** Best cut of cluster q, with side 0 | 1 in its unique-colour order. */
   let smooth = false, darkOnly = false
   const cut = (q: number) => {
     const least = smooth ? SHADE_MIN : AREA_MIN, tau = smooth ? (darkOnly ? DARK_TAU : SHADE_TAU) : AREA_TAU
     const ids = colors[q], at = cells[q]
     const N = at.length
-    if (N < 2 * least) return null
+    if (N < 2 * least || ids.length < 2) return null
     if (smooth && darkOnly) { let L = 0; for (const p of at) L += U[cellU[p] * 3] / N; if (L >= AREA_DARK) return null }
-    // Reuse scratch across clusters. Preserve raster order when accumulating local colours.
-    const own = new Float64Array(N * 3), local = new Float64Array(N * 3)
     let best: { gain: number; side: Int8Array } | null = null
     for (let i = 0; i < N; i++) {
       const p = at[i], j = cellU[p] * 3
@@ -372,6 +374,8 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
     for (let i = 0; i < N; i++) {
       const p = at[i]
       const x = p % w, y = (p - x) / w
+      rightOf[i] = x + 1 < w ? pos[p + 1] : -1
+      below[i] = p + w < cellU.length ? pos[p + w] : -1
       const left = Math.max(0, x - AREA_NEAR), right = Math.min(w - 1, x + AREA_NEAR)
       const bottom = Math.min(h - 1, y + AREA_NEAR)
       let n = 0, L = 0, a = 0, b = 0
@@ -381,10 +385,13 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
       }
       local[i * 3] = L / n; local[i * 3 + 1] = a / n; local[i * 3 + 2] = b / n
     }
-    const s = new Int8Array(N), C = new Float64Array(6), n = [0, 0]
     const centres = (V: Float64Array) => {
       C.fill(0); n[0] = n[1] = 0
-      for (let i = 0; i < N; i++) { n[s[i]]++; for (let a = 0; a < 3; a++) C[s[i] * 3 + a] += V[i * 3 + a] }
+      for (let i = 0, v = 0; i < N; i++, v += 3) {
+        const side = s[i], c = side * 3
+        n[side]++
+        C[c] += V[v]; C[c + 1] += V[v + 1]; C[c + 2] += V[v + 2]
+      }
       for (let a = 0; a < 6; a++) C[a] /= n[a < 3 ? 0 : 1]
       return n[0] >= least && n[1] >= least
     }
@@ -402,13 +409,13 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
         if (j < 0) return
         pairs++; ones += s[i] + s[j]
         if (s[i] === s[j]) { same++; return }
+        if (smooth) return
         const sign = s[j] - s[i] // the colour step across the border, along the line between the centres
         for (let a = 0; a < 3; a++) step += sign * (own[j * 3 + a] - own[i * 3 + a]) * (C[3 + a] - C[a])
       }
       for (let i = 0; i < N; i++) {
-        const p = at[i]
-        if (p % w + 1 < w) pair(i, pos[p + 1])
-        if (p + w < w * h) pair(i, pos[p + w])
+        pair(i, rightOf[i])
+        pair(i, below[i])
       }
       const share = ones / (2 * pairs), chance = share * share + (1 - share) * (1 - share)
       const kappa = pairs && chance < 1 ? (same / pairs - chance) / (1 - chance) : 0
@@ -439,7 +446,8 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
       colors[q].push(i)
     }
     for (const p of at) cells[label[cellU[p]]].push(p)
-    cuts[b] = cut(b); cuts[K] = cut(K); K++
+    if (K + 1 < max) { cuts[b] = cut(b); cuts[K] = cut(K) }
+    K++
   }
   if (K === before) return null
   for (let it = 0; it < AREA_SETTLE; it++) {

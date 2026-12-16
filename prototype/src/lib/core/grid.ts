@@ -2,7 +2,7 @@ import type { Image, Grid, Axis, Numbers, Pair, GridCandidate, WarpAxis } from '
 type EdgeProfile = ReturnType<typeof edgeProfiles>
 type Spectrum = ReturnType<typeof spectrum>
 type AxisSetup = ReturnType<typeof setupAxis>
-export interface EdgeState { pr: EdgeProfile; axes: AxisSetup[] }
+export interface EdgeState { pr: EdgeProfile; axes: AxisSetup[]; lines: ReturnType<typeof sampleLines>[] }
 export interface GridOptions { targetW?: number; targetH?: number; mask?: Uint8Array | null; preset?: { jpegStrict?: boolean }; profile?: string; noRefine?: boolean; edges?: Map<string, EdgeState> | null; noDrift?: boolean }
 
 /** Uniform integer scaling, including an unchanged lattice. */
@@ -510,19 +510,22 @@ const fundRatio = (A: AxisSetup, q: number) => linePeak(A.sp, 1 / q) / Math.max(
  * clearly better. Fundamental ratio measured on the real samples + synthetic: true period >= 0.88,
  * twice the true period <= 0.32 (threshold 0.6).
  */
-function octaveGuard(lines: ReturnType<typeof sampleLines>, A: AxisSetup, p: number, qualified: (q: number) => boolean, ev: string[], name: string) {
+function octaveGuard(lines: () => ReturnType<typeof sampleLines>, A: AxisSetup, p: number, qualified: (q: number) => boolean, ev: string[], name: string) {
   for (let it = 0; it < 3; it++) {
-    const w0 = Math.max(2, Math.floor(0.25 * p)), u = uniformity(lines, cutsFor(A, p).cuts, w0)
-    if (2 * p <= A.qmax && qualified(2 * p) && fundRatio(A, 2 * p) >= 0.6) {
-      const q = refinePeriod(A.x, 2 * p).q, u2 = uniformity(lines, cutsFor(A, q).cuts, w0)
+    const double = 2 * p <= A.qmax && qualified(2 * p) && fundRatio(A, 2 * p) >= 0.6
+    const half = p / 2 >= QMIN && fundRatio(A, p) < 0.6
+    if (!double && !half) break
+    const samples = lines(), w0 = Math.max(2, Math.floor(0.25 * p)), u = uniformity(samples, cutsFor(A, p).cuts, w0)
+    if (double) {
+      const q = refinePeriod(A.x, 2 * p).q, u2 = uniformity(samples, cutsFor(A, q).cuts, w0)
       if (u2 <= 1.3 * u + 1e-5) {
         ev.push(`${name}: octave guard ${f2(p)} -> ${f2(q)} (var ${f5(u)} vs ${f5(u2)})`)
         p = q
         continue
       }
     }
-    if (p / 2 >= QMIN && fundRatio(A, p) < 0.6) {
-      const q = refinePeriod(A.x, p / 2).q, uh = uniformity(lines, cutsFor(A, q).cuts, w0)
+    if (half) {
+      const q = refinePeriod(A.x, p / 2).q, uh = uniformity(samples, cutsFor(A, q).cuts, w0)
       if (uh < 0.5 * u - 1e-5) {
         ev.push(`${name}: octave guard ${f2(p)} -> ${f2(q)} (var ${f5(u)} vs ${f5(uh)})`)
         p = q
@@ -546,20 +549,29 @@ function octaveGuard(lines: ReturnType<typeof sampleLines>, A: AxisSetup, p: num
 function purity(pr: EdgeProfile, cx: Float64Array, cy: Float64Array) {
   const { W, pm } = pr, nx = cx.length - 1, ny = cy.length - 1, t = new Float64Array(3)
   const sx = Math.max(1, Math.floor(nx / 40)), sy = Math.max(1, Math.floor(ny / 40))
-  const stat = (i: number, j: number) => {
+  const cellStat = (i: number, j: number) => {
     const x0 = cx[i], x1 = cx[i + 1], y0 = cy[j], y1 = cy[j + 1], m = new Float64Array(15) // mean, left, right, top, bottom (3 each)
-    let S2 = 0
+    let S2 = 0, prev = -1
     for (let v = 0; v < 4; v++) {
       const y = Math.floor(y0 + (y1 - y0) * (0.3 + 0.4 * (v / 3)))
       for (let u = 0; u < 4; u++) {
         const x = Math.floor(x0 + (x1 - x0) * (0.3 + 0.4 * (u / 3))), q = (y * W + x) * 4
-        srgbToOklab(pm[q], pm[q + 1], pm[q + 2], t, 0)
+        if (prev < 0 || pm[q] !== pm[prev] || pm[q + 1] !== pm[prev + 1] || pm[q + 2] !== pm[prev + 2]) srgbToOklab(pm[q], pm[q + 1], pm[q + 2], t, 0)
+        prev = q
         const h = 3 + (u < 2 ? 0 : 3), w = 9 + (v < 2 ? 0 : 3)
         for (let c = 0; c < 3; c++) { m[c] += t[c] / 16; m[h + c] += t[c] / 8; m[w + c] += t[c] / 8 }
         S2 += (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]) / 16
       }
     }
     return { m, sd: Math.sqrt(Math.max(0, S2 - m[0] * m[0] - m[1] * m[1] - m[2] * m[2])) }
+  }
+  // Adjacent comparisons can hit the same cell when the subsampling stride is one.
+  const stats = new Map<number, ReturnType<typeof cellStat>>()
+  const stat = sx > 1 && sy > 1 ? cellStat : (i: number, j: number) => {
+    const key = j * nx + i
+    let s = stats.get(key)
+    if (!s) { s = cellStat(i, j); stats.set(key, s) }
+    return s
   }
   const de = (A: Float64Array<ArrayBuffer>, a: number, B: Float64Array<ArrayBuffer>, b: number) => { const l = A[a] - B[b], u = A[a + 1] - B[b + 1], v = A[a + 2] - B[b + 2]; return Math.sqrt(l * l + u * u + v * v) }
   const sds = [], cons = [], steps = []
@@ -656,7 +668,7 @@ function edgeSetup(img: Image, mask: Uint8Array | null | undefined, profile: str
   let s = edges?.get(profile)
   if (!s) {
     const pr = edgeProfiles(img, mask, profile)
-    s = { pr, axes: [setupAxis(pr.Px, pr.W, pr.bx, pr.d2), setupAxis(pr.Py, pr.H, pr.by, pr.d2)] }
+    s = { pr, axes: [setupAxis(pr.Px, pr.W, pr.bx, pr.d2), setupAxis(pr.Py, pr.H, pr.by, pr.d2)], lines: [] }
     edges?.set(profile, s)
   }
   return s
@@ -839,7 +851,7 @@ function spectralGrid(img: Image, opts: GridOptions = {}, halve = true): Grid {
   const { targetW, targetH, mask, preset, profile = 'd1', noRefine = false, edges = null, noDrift = false } = opts
   const ev: string[] = [], alternatives: NonNullable<Grid["alternatives"]> = { x: [], y: [] }
   if (img.width < 16 || img.height < 16) return emptyGrid(img, ev, 'none: image smaller than 16 px')
-  const { pr, axes } = edgeSetup(img, mask, profile, edges)
+  const { pr, axes, lines } = edgeSetup(img, mask, profile, edges)
   const [b7, b8, b9] = pr.blockiness
   const jpeg = !!preset?.jpegStrict || b8 >= 1.2 * Math.max(b7, b9)
   ev.push(`JPEG evidence: ${jpeg ? 'yes' : 'no'} (container ${preset?.jpegStrict ? 'jpeg' : 'n/a'}, blockiness 8: ${f2(b8)} vs 7/9: ${f2(b7)}/${f2(b9)})`)
@@ -853,7 +865,7 @@ function spectralGrid(img: Image, opts: GridOptions = {}, halve = true): Grid {
     alternatives[names[a]] = sq.alternatives.map(([q, s]) => ({ period: r3(q), count: Math.round(A.len / q), score: r3(s / sq.score) }))
     let p = refinePeriod(A.x, sq.q).q
     ev.push(`${names[a]}: smallest-qualified period ${f2(sq.q)} -> refined ${f2(p)}`)
-    periods.push(octaveGuard(sampleLines(pr, a), A, p, sq.qualified, ev, names[a]))
+    periods.push(octaveGuard(() => lines[a] ??= sampleLines(pr, a), A, p, sq.qualified, ev, names[a]))
   }
   // D102: one axis at about twice the other's period is either double-wide art or an octave error on that axis alone.
   // Edge mass at its half cuts (the drift lattice's anti-octave measure) tells them apart. With about as much edge there
@@ -1476,17 +1488,18 @@ export function alignRequestedGrid(img: Image, grid: Grid, w: number, h: number)
 }
 /** Compare the fundamental phase across strips with a bounded shear in either direction. */
 function stripFits(A: AxisSetup, fine: Float64Array[], other: number, denoise: boolean) {
+  const window = Float64Array.from(fine[0], (_, i) => 0.5 - 0.5 * cosDet(TWO_PI * i / A.len))
   const bands = fine.map(F => {
-    const v = Float64Array.from(F, (e, i) => e * (0.5 - 0.5 * cosDet(TWO_PI * i / A.len)))
+    const v = Float64Array.from(F, (e, i) => e * window[i])
     return { v, mass: v.reduce((a, b) => a + b, 0) }
   })
   const mass = bands.reduce((a, b) => a + b.mass, 0)
   const px = new Float64Array(A.len), py = new Float64Array(A.len)
+  const re = new Float64Array(FINE), im = new Float64Array(FINE)
   const out = []
   for (let n = 8; n <= Math.min(128, A.len / 3.5); n++) {
     const p = A.len / n
     const c = cosDet(TWO_PI / p), s = sinDet(TWO_PI / p)
-    const re = new Float64Array(FINE), im = new Float64Array(FINE)
     let x = 1, y = 0
     for (let i = 1; i < A.len; i++) {
       const next = x * c - y * s

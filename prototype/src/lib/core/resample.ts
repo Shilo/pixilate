@@ -81,6 +81,7 @@ function areaResample(src: Float32Array, W: number, H: number, sw: number, sh: n
     }
   }
   const lab = new Float64Array(sw * sh * 3), A = new Float64Array(sw * sh)
+  let lastR = -1, lastG = -1, lastB = -1, last = 0
   for (let Y = 0; Y < sh; Y++) {
     for (let X = 0; X < sw; X++) {
       let r = 0, g = 0, b = 0, a = 0
@@ -90,7 +91,16 @@ function areaResample(src: Float32Array, W: number, H: number, sw: number, sh: n
       }
       const q = Y * sw + X
       A[q] = a
-      if (a > 0) linearToOklab(r / a, g / a, b / a, lab, q * 3)
+      if (a > 0) {
+        r /= a; g /= a; b /= a
+        const p = q * 3
+        if (r === lastR && g === lastG && b === lastB) {
+          lab[p] = lab[last]; lab[p + 1] = lab[last + 1]; lab[p + 2] = lab[last + 2]
+        } else {
+          linearToOklab(r, g, b, lab, p)
+          lastR = r; lastG = g; lastB = b; last = p
+        }
+      }
     }
   }
   return { lab, A }
@@ -139,16 +149,19 @@ const RIDGE_R = 3, RIDGE_T = 0.06 // top-hat radius at S (~0.75 target cell) and
 /** Separable square min (isMax false) or max filter of radius r, edges clipped. */
 function morph(src: Float64Array, w: number, h: number, r: number, isMax: boolean) {
   const tmp = new Float64Array(w * h), out = new Float64Array(w * h)
-  // direct Math.max / Math.min calls (inlined), not through a function variable: ~3x faster
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let v = src[y * w + x]
-    for (let i = Math.max(0, x - r); i <= Math.min(w - 1, x + r); i++) v = isMax ? Math.max(v, src[y * w + i]) : Math.min(v, src[y * w + i])
-    tmp[y * w + x] = v
+  for (let row = 0; row < w * h; row += w) for (let x = 0; x < w; x++) {
+    let v = src[row + x]
+    const end = row + Math.min(w - 1, x + r)
+    for (let i = row + Math.max(0, x - r); i <= end; i++) v = isMax ? Math.max(v, src[i]) : Math.min(v, src[i])
+    tmp[row + x] = v
   }
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let v = tmp[y * w + x]
-    for (let j = Math.max(0, y - r); j <= Math.min(h - 1, y + r); j++) v = isMax ? Math.max(v, tmp[j * w + x]) : Math.min(v, tmp[j * w + x])
-    out[y * w + x] = v
+  for (let y = 0; y < h; y++) {
+    const start = Math.max(0, y - r) * w, end = Math.min(h - 1, y + r) * w, row = y * w
+    for (let x = 0; x < w; x++) {
+      let v = tmp[row + x]
+      for (let p = start + x; p <= end + x; p += w) v = isMax ? Math.max(v, tmp[p]) : Math.min(v, tmp[p])
+      out[row + x] = v
+    }
   }
   return out
 }
@@ -445,14 +458,16 @@ export function reduceToTarget(indexed: Indexed, tw: number, th: number, { clean
   const size = new Int32Array(w * h), root = new Int32Array(w * h), seen = new Uint8Array(w * h), queue = new Int32Array(w * h)
   const cellArea = (w / tw) * (h / th), large = cellArea >= CONTINUITY * CONTINUITY
   for (let s0 = 0; s0 < w * h; s0++) {
-    if (G[s0] < 0 || seen[s0]) continue
+    const g = G[s0]
+    if (g < 0 || seen[s0]) continue
     let head = 0, tail = 0
     queue[tail++] = s0; seen[s0] = 1
     while (head < tail) {
       const p = queue[head++], x = p % w, y = (p - x) / w
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx, ny = y + dy, q = ny * w + nx
-        if (nx >= 0 && ny >= 0 && nx < w && ny < h && !seen[q] && G[q] === G[s0]) { seen[q] = 1; queue[tail++] = q }
+      const left = x === 0 ? 0 : -1, right = x === w - 1 ? 0 : 1
+      const top = y === 0 ? p : p - w, bottom = y === h - 1 ? p : p + w
+      for (let row = top; row <= bottom; row += w) for (let q = row + left; q <= row + right; q++) {
+        if (!seen[q] && G[q] === g) { seen[q] = 1; queue[tail++] = q }
       }
     }
     for (let i = 0; i < tail; i++) { size[queue[i]] = tail; root[queue[i]] = s0 }
@@ -746,28 +761,35 @@ export function reduceToTarget(indexed: Indexed, tw: number, th: number, { clean
   // D128: the vote is per tone group, the shade is not: a cell takes the member that covers over half of its group's part, so
   // a dark cliff and the night sky behind it stay apart. Outline cells keep the one outline colour, and only
   // pixels inside their tone group count: the others are blended borders.
+  const hasShades = new Uint8Array(K)
+  for (let v = 0; v < K; v++) if (rep[v] >= 0 && rep[v] !== v && rep[v] !== gOut) hasShades[rep[v]] = 1
+  if (!hasShades.some(Boolean)) return { w: tw, h: th, index: out, palette, rgb: indexed.rgb, dominance, changed, steps }
   const inside = new Uint8Array(w * h)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const p = y * w + x, g = index[p] < 0 ? -1 : rep[index[p]]
-    const same = (q: number) => index[q] >= 0 && rep[index[q]] === g
-    if (g >= 0 && (!x || same(p - 1)) && (x === w - 1 || same(p + 1)) && (!y || same(p - w)) && (y === h - 1 || same(p + w))) inside[p] = 1
+    const p = y * w + x, g = G[p]
+    if (hasShades[g] && (!x || G[p - 1] === g) && (x === w - 1 || G[p + 1] === g) &&
+        (!y || G[p - w] === g) && (y === h - 1 || G[p + w] === g)) inside[p] = 1
   }
   const share = new Float64Array(K)
+  const used: number[] = []
   for (let Y = 0; Y < th; Y++) for (let X = 0; X < tw; X++) {
     const c = Y * tw + X, k = out[c]
-    if (k < 0 || k === gOut) continue
+    if (!hasShades[k]) continue
     let best = k
-    share[k] = 0
-    const used: number[] = []
+    used.length = 0
     let covered = 0
-    for (let j = 0; j < ty.len[Y]; j++) for (let i = 0; i < tx.len[X]; i++) {
-      const v = index[(ty.start[Y] + j) * w + tx.start[X] + i]
-      if (v < 0 || rep[v] !== k) continue
-      const part = ty.w[ty.off[Y] + j] * tx.w[tx.off[X] + i]
-      covered += part
-      if (!inside[(ty.start[Y] + j) * w + tx.start[X] + i]) continue
-      if (!share[v]) used.push(v)
-      share[v] += part
+    for (let j = 0; j < ty.len[Y]; j++) {
+      const row = (ty.start[Y] + j) * w + tx.start[X], wy = ty.w[ty.off[Y] + j]
+      for (let i = 0; i < tx.len[X]; i++) {
+        const p = row + i
+        if (G[p] !== k) continue
+        const part = wy * tx.w[tx.off[X] + i]
+        covered += part
+        if (!inside[p]) continue
+        const v = index[p]
+        if (!share[v]) used.push(v)
+        share[v] += part
+      }
     }
     for (const v of used) if (share[v] > share[best] || (share[v] === share[best] && v < best)) best = v
     if (2 * share[best] > covered) out[c] = best
@@ -776,8 +798,9 @@ export function reduceToTarget(indexed: Indexed, tw: number, th: number, { clean
   // a shade no neighbour shares follows the most common shade of its group around it: no low-contrast specks
   const shades = Int16Array.from(out)
   for (let Y = 0; Y < th; Y++) for (let X = 0; X < tw; X++) {
-    const c = Y * tw + X, v = shades[c], used: number[] = []
-    if (v < 0) continue
+    const c = Y * tw + X, v = shades[c]
+    if (v < 0 || !hasShades[rep[v]]) continue
+    used.length = 0
     let best = v
     for (let y = Math.max(0, Y - 1); y <= Math.min(th - 1, Y + 1); y++) for (let x = Math.max(0, X - 1); x <= Math.min(tw - 1, X + 1); x++) {
       const u = shades[y * tw + x]
