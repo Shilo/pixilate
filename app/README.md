@@ -87,6 +87,7 @@ The SVG sprite in `src/lib/icons.svg` holds Lucide icon paths (ISC). The worker 
 
 ## Limits and remaining checks
 
+- With Crop empty space on, a size close to the pixel grid but not equal to it can promise finer detail that Double then does not show.
 - The engine caps input area at 16,777,216 pixels. PNG and JPEG use the pinned JavaScript decoders. Browser-decoded formats can vary across browsers. Animated inputs use a single still.
 - Recipe export is available. Recipe import, offline installation, pre-conversion visible bounds, side-by-side view and difference overlays remain open.
 - Pixels are fully solid or fully transparent, except in Bilinear and Nearest on Auto colors. Very small targets can lose details. Uncertain source grids may require manual sizing.

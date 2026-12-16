@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildPalette } from '../src/lib/core/palette.ts'
 import { oklabToSrgb, srgbToOklab } from '../src/lib/core/color.ts'
 import { sampleCells } from '../src/lib/core/sample.ts'
+import { convert } from '../src/lib/core/pipeline.ts'
 
 const rng = (s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)
 const PAL = [[24, 20, 37], [29, 43, 83], [126, 37, 83], [0, 135, 81], [171, 82, 54], [95, 87, 79], [194, 195, 199], [255, 241, 232], [255, 0, 77], [255, 163, 0], [41, 173, 255], [255, 119, 168]]
@@ -84,6 +85,13 @@ describe('buildPalette', () => {
     const out = new Uint8ClampedArray(N * N * 4), t = new Float64Array(3)
     for (let i = 0; i < N * N; i++) { const e = ix.index[i]; oklabToSrgb(ix.palette[e * 3], ix.palette[e * 3 + 1], ix.palette[e * 3 + 2], t, 0); out.set([...t, 255], i * 4) }
     expect(Buffer.from(out).equals(Buffer.from(gt))).toBe(true)
+  })
+
+  it('D137: empty space around a picture does not change its colors', () => {
+    const W = 480, H = 160, data = new Uint8ClampedArray(W * H * 4)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.set([(x * 5 >> 3) % 256, (y * 3 + (x >> 5) * 40) % 256, ((x >> 4) * 31 + (y >> 4) * 17) % 256, 255], 4 * (y * W + x))
+    const colors = (targetH) => new Set(convert({ width: W, height: H, data }, { targetW: 120, targetH, route: 'raster' }).indexed.index.filter((i) => i >= 0)).size
+    expect(colors(120)).toBe(colors(40))
   })
 
   it('warns when a requested size exceeds the 64-entry cap, and when exact art has > 256 colors', () => {

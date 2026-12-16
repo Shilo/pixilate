@@ -52,7 +52,7 @@
   let tools = $state.raw({ ...DEFAULT_TOOLS })
   let result = $state.raw<Result | null>(null) // result reply + settings { size, tools, key }
   let chosen = $state<string | null>(null) // sticky style override (spec id)
-  let keptStyle = false // `chosen` only keeps the style whose finer detail Double was pressed for, until the size, grid or crop changes
+  let keptStyle = false // `chosen` only keeps the style whose finer detail Double was pressed for, until the size, grid, crop or background changes
   let error = $state.raw<{ code: string | null; message: string } | null>(null) // engine error { code, message }
   let fileErr = $state.raw<{ code: string; name: string | null } | null>(null) // a file that couldn't be opened { code, name }
   let sizeDraft = $state(false), gridDraft = $state(false)
@@ -438,7 +438,8 @@
   function setTools(t: ToolsState) {
     refusedBackground = null
     // Cropping only cuts: hold the zoom, also while the panel grows, so the drawing keeps its size on screen.
-    if (t.trim !== tools.trim) { zoom ??= fitz; releaseStyle() }
+    if (t.trim !== tools.trim) zoom ??= fitz
+    if (t.trim !== tools.trim || t.background !== tools.background) releaseStyle() // the engine adds no detail after removing a background
     size = sizeForTools(t)
     tools = t
     run()

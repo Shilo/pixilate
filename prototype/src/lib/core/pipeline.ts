@@ -527,8 +527,8 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
   let reduce = null // D62: core reduction steps (reduceToTarget `steps`), never cleanup counts
   const add = (ch: Record<string, number>, prefix = "") => { for (const k in ch) { const key = prefix ? prefix + k[0].toUpperCase() + k.slice(1) : k; changed[key] = (changed[key] || 0) + ch[k] } }
   // D137: a cell of few source pixels does not average grain out, and grain then looks like drawn shades
-  const period = route === 'grid' ? Math.min(grid.x.period, grid.y.period) : (o.fit === 'contain' ? Math.max : Math.min)(img.width / o.targetW!, img.height / o.targetH!)
-  const areas = period < 2 ? 'none' : period < AREA_PERIOD ? 'large' : 'all'
+  const areasAt = (period: number): 'none' | 'large' | 'all' => period < 2 ? 'none' : period < AREA_PERIOD ? 'large' : 'all'
+  let areas = areasAt(Math.min(grid.x.period, grid.y.period)) // without a grid: the drawn size, set with the fit below
   const clean = (cells: Cells, continuous?: 'cutout' | 'heavy', kept = true) => {
     // D48: deconvolved smooth-upscale cells pass the kernel residual (the palette may keep close colours apart)
     const kernelRms = grid.profile === 'd2' && route === 'grid' && A.kernel?.a != null ? A.kernel.rms : null
@@ -763,6 +763,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
     if (geo.crop) box = [box[0] + geo.crop[0], box[1] + geo.crop[1], box[0] + geo.crop[2], box[1] + geo.crop[3]]
     const src = box[0] || box[1] || box[2] < W || box[3] < H ? cropImage(img, ...box as Box) : img
     fw = geo.fw; fh = geo.fh
+    areas = areasAt(Math.min(src.width / fw, src.height / fh))
     // Keying and trim need unmixed colors. Require a larger footprint for cutouts
     // so near-native sprite reductions retain their original selector.
     const large = src.width >= 12 * fw && src.height >= 12 * fh
