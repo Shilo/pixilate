@@ -17,7 +17,7 @@ const SPLIT_RMS_MAX = 1, TAU_FLOOR = 0.015, TAU_DUP = 0.03, SPLIT_MIN_CELLS = 10
 // D125 shades: the same cuts without the border step, on pictures that already earned more than SHADE_FROM colours
 const SHADE_FROM = 48, SHADE_MIN = 60, SHADE_TAU = 0.025, SHADE_KAPPA = 0.6, DARK_TAU = 0.03
 const WHITE_MIN = 246, WHITE_TINT = 0.015, WHITE_CELLS = 3 // D127
-const AREA_MAX = 256, AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_DARK = 0.25, AREA_BLACK = 0.12, AREA_KAPPA = 0.5, AREA_STEP = 0.5, AREA_NEAR = 2, AREA_SETTLE = 8
+const AREA_MAX = 128, AREA_CELLS = 100, AREA_MIN = 12, AREA_TAU = 0.04, AREA_HUE = 2, AREA_DARK = 0.25, AREA_BLACK = 0.12, AREA_KAPPA = 0.5, AREA_STEP = 0.5, AREA_NEAR = 2, AREA_SETTLE = 8
 // Wu lattice: 32 bins per axis over the sRGB gamut in OKLab (out-of-range values clamp to edge bins)
 const BINS = 32, S1 = BINS + 1, LO = [0, -0.25, -0.33], HI = [1, 0.28, 0.21]
 
@@ -97,7 +97,7 @@ function wu(U: Numbers, wt: Numbers, nu: number, k: number) {
  * `kernelRms`: the cell-deconvolution kernel residual of a smooth-upscale grid (null otherwise); below
  * SPLIT_RMS_MAX the near-pair merge is gated (D48), so close true colours of clean upscales survive.
  */
-export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = false, kernelRms = null, areas = true }: { colors?: 'auto' | number; palette?: Numbers | null; exact?: boolean; kernelRms?: number | null; areas?: boolean } = {}) {
+export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = false, kernelRms = null, areas = 'all' }: { colors?: 'auto' | number; palette?: Numbers | null; exact?: boolean; kernelRms?: number | null; areas?: 'all' | 'large' | 'none' } = {}) {
   const { w, h, lab, alpha } = cells, n = w * h, masked = cells.masked, exactRgb = cells.rgb
   const index = new Int16Array(n).fill(-1), warnings: string[] = []
   const snap = (pal: Numbers, keys: number[]) => {
@@ -223,7 +223,7 @@ export function buildPalette(cells: Cells, { colors = 'auto', palette, exact = f
   for (let q = 0; q < k; q++) if (alive[q]) slot[q] = K++
   for (let i = 0; i < nu; i++) uCluster[i] = slot[root(assign[i])]
   // D116: give back separately drawn areas that merging joined, where the picture has room for more colours
-  let splitK = !areas ? null : splitAreas(cells, cellU, uCluster, Ulist, wt, K, Math.min(colors === 'auto' ? Math.min(AREA_MAX, Math.floor(COVERAGE_BUDGET / n)) : K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
+  let splitK = areas === 'none' ? null : splitAreas(areas === 'large' ? 3 * AREA_MIN : AREA_MIN, cells, cellU, uCluster, Ulist, wt, K, Math.min(colors === 'auto' ? Math.min(AREA_MAX, Math.floor(COVERAGE_BUDGET / n)) : K_MAX, maxK, Math.floor(shaping / AREA_CELLS)))
   K = splitK ?? K
   // D127: white highlights joined to a tinted light (cream fur, pink icing) get an entry of their own
   if (colors === 'auto' && K < AREA_MAX) {
@@ -337,9 +337,10 @@ function splitGate(cells: Cells, cellU: Int32Array, assign: Int32Array, U: Float
  * into finer shades too (SHADE_*): the border step no longer counts, coherence must be higher (D125).
  * At or below SHADE_FROM colours only clusters darker than AREA_DARK get such shades, because the merge above squeezed
  * exactly those together: a warm cliff against a night sky (D130).
+ * Grain is not averaged out in cells of few source pixels, so there a part needs three times AREA_MIN cells (D137).
  * With fewer than AREA_CELLS cells per colour, `max` <= K and nothing changes: small sprites keep their palette.
  */
-function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain: number[], wt: Float64Array, K: number, max: number) {
+function splitAreas(areaMin: number, { w, h }: Cells, cellU: Int32Array, label: Int32Array, plain: number[], wt: Float64Array, K: number, max: number) {
   if (K >= max) return null
   const nu = wt.length, before = K
   const U = Float64Array.from(plain, (v, i) => {
@@ -360,7 +361,7 @@ function splitAreas({ w, h }: Cells, cellU: Int32Array, label: Int32Array, plain
   /** Best cut of cluster q, with side 0 | 1 in its unique-colour order. */
   let smooth = false, darkOnly = false
   const cut = (q: number) => {
-    const least = smooth ? SHADE_MIN : AREA_MIN, tau = smooth ? (darkOnly ? DARK_TAU : SHADE_TAU) : AREA_TAU
+    const least = smooth ? SHADE_MIN : areaMin, tau = smooth ? (darkOnly ? DARK_TAU : SHADE_TAU) : AREA_TAU
     const ids = colors[q], at = cells[q]
     const N = at.length
     if (N < 2 * least || ids.length < 2) return null

@@ -293,7 +293,7 @@ export function calmStrays(indexed: Indexed, cells: { lab: Float32Array; pure?: 
  *    4-connected pixels of a color used ≤ 2 times with dominance < 0.5.
  * 2. alpha pinholes enclosed by one index unless confirmed by the native grid; opaque islands with dominance < 0.6.
  * No pass changes a dither cell or a pure cell (`cells.pure`: every inset pixel identical).
- * 3. pixel-perfect, not with `lattice` (a corner on a recovered grid was drawn, D126): L-corner middle pixel on a 1 px stroke -> mode of its non-stroke neighbors,
+ * 3. pixel-perfect (with `lattice` only cells with dominance < 0.6, a solid one was drawn, D126): L-corner middle pixel on a 1 px stroke -> mode of its non-stroke neighbors,
  *    except true right angles (both arms continue) and stroke ends (an arm with no onward pixel);
  *    of 8-adjacent candidates only the lowest raster.
  */

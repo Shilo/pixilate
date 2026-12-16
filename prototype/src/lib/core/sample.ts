@@ -134,7 +134,58 @@ export function sampleCells(img: Image, grid: Grid, { mask = null }: { mask?: Ui
   return { w, h, lab, alpha, dominance, masked, pure, rgb: rgbOf }
 }
 
-const QUARTER_PX = 8, QUARTER_FAR = 0.1, QUARTER_PURE = 0.75, QUARTER_SHARE = 0.02
+const QUARTER_PX = 8, QUARTER_FAR = 0.1, QUARTER_PURE = 0.75, QUARTER_SHARE = 0.03, QUARTER_READS = 5
+const sqDist = (a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number) => {
+  const x = a[i] - b[j], y = a[i + 1] - b[j + 1], z = a[i + 2] - b[j + 2]
+  return x * x + y * y + z * z
+}
+
+/**
+ * D131: the colour of each quarter of a cell (toe-L OKLab, row-major at twice the grid), `pure` when nearly all of
+ * its pixels agree on it (at most QUARTER_READS per axis are read). Null when cells are too small to read quarters, or (D138) when the grid lines lie half a cell
+ * off: then colours change inside the cells and not between them, and the "detail" would be the shifted picture.
+ */
+export function quarterTones(img: Image, grid: Grid) {
+  const w = grid.x.count, h = grid.y.count, W = img.width, H = img.height, fw = 2 * w, fh = 2 * h
+  if (Math.min(W / w, H / h) < QUARTER_PX) return null
+  const B = cellRanges(grid, W, H), tone = new Float64Array(3 * fw * fh), pure = new Uint8Array(fw * fh), t = new Float64Array(3)
+  const FAR = QUARTER_FAR * QUARTER_FAR, up = (p: number, q: number) => p - q
+  // the cell's inset range is its middle half; a quarter's is an eighth to three eighths of the cell
+  const span = (lo: number, hi: number, far: number, len: number) => {
+    const s = 2 * (hi - lo), from = lo - s / 4 + s / 8 + far * s / 2
+    return [Math.max(0, Math.round(from)), Math.min(len, Math.round(from + s / 4))]
+  }
+  for (let fy = 0; fy < fh; fy++) for (let fx = 0; fx < fw; fx++) {
+    const c = (fy >> 1) * w + (fx >> 1), at = fy * fw + fx
+    const [x0, x1] = span(B[4 * c], B[4 * c + 1], fx & 1, W), [y0, y1] = span(B[4 * c + 2], B[4 * c + 3], fy & 1, H)
+    const px: number[] = [], l: number[] = [], a: number[] = [], b: number[] = []
+    let clear = false
+    const sx = Math.max(1, Math.ceil((x1 - x0) / QUARTER_READS)), sy = Math.max(1, Math.ceil((y1 - y0) / QUARTER_READS))
+    for (let j = y0; j < y1 && !clear; j += sy) for (let i = x0; i < x1; i += sx) {
+      const p = (j * W + i) * 4
+      if (img.data[p + 3] < 128) { clear = true; break }
+      srgbToOklab(img.data[p], img.data[p + 1], img.data[p + 2], t, 0)
+      t[0] = toeL(t[0])
+      px.push(t[0], t[1], t[2]); l.push(t[0]); a.push(t[1]); b.push(t[2])
+    }
+    const n = l.length, mid = n >> 1
+    if (!n || clear) continue
+    tone[3 * at] = l.sort(up)[mid]; tone[3 * at + 1] = a.sort(up)[mid]; tone[3 * at + 2] = b.sort(up)[mid]
+    let near = 0
+    for (let i = 0; i < n; i++) if (sqDist(px, i * 3, tone, 3 * at) < FAR / 4) near++
+    pure[at] = near >= QUARTER_PURE * n ? 1 : 0
+  }
+  const steps = [0, 0, 0, 0] // colour changes inside and between cells, along x and y
+  for (let p = 0; p < pure.length; p++) if (pure[p]) {
+    const fx = p % fw, fy = (p - fx) / fw
+    if (fx + 1 < fw && pure[p + 1] && sqDist(tone, 3 * p, tone, 3 * p + 3) >= FAR) steps[fx & 1]++
+    if (fy + 1 < fh && pure[p + fw] && sqDist(tone, 3 * p, tone, 3 * (p + fw)) >= FAR) steps[2 + (fy & 1)]++
+  }
+  if (steps[0] > steps[1] || steps[2] > steps[3]) return null
+  return { tone, pure }
+}
+export type QuarterTones = NonNullable<ReturnType<typeof quarterTones>>
+
 /**
  * D131: detail that a picture draws at half its grid's pitch, for an even enlargement of the cells. AI pictures mix
  * sizes: ten-pixel blocks with five-pixel eyes, lettering and snow. A cell cannot hold those, so plain enlargement
@@ -142,50 +193,23 @@ const QUARTER_PX = 8, QUARTER_FAR = 0.1, QUARTER_PURE = 0.75, QUARTER_SHARE = 0.
  * a colour that is QUARTER_FAR from the cell's and at most half as far from the new entry. Returns null when fewer
  * than QUARTER_SHARE of the quarters change: on true single-size art those would only be blurred borders.
  */
-export function quarterDetail(cells: Indexed, img: Image, grid: Grid, k: number, calm: boolean) {
-  const { w, h, index, palette } = cells, W = img.width, H = img.height, K = palette.length / 3
-  if (k % 2 || grid.x.count !== w || grid.y.count !== h || Math.min(W / w, H / h) < QUARTER_PX) return null
-  const B = cellRanges(grid, W, H), fine = new Int16Array(4 * w * h), entry = new Float64Array(palette), t = new Float64Array(3)
+export function quarterDetail(cells: Indexed, { tone, pure }: QuarterTones, calm: boolean) {
+  const { w, h, index, palette } = cells, K = palette.length / 3
+  if (pure.length !== 4 * w * h) return null
+  const fine = new Int16Array(4 * w * h), entry = new Float64Array(palette), FAR = QUARTER_FAR * QUARTER_FAR
   for (let q = 0; q < K; q++) entry[q * 3] = toeL(entry[q * 3])
-  const dist = (a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number) => {
-    const x = a[i] - b[j], y = a[i + 1] - b[j + 1], z = a[i + 2] - b[j + 2]
-    return x * x + y * y + z * z
-  }
-  const FAR = QUARTER_FAR * QUARTER_FAR
   let visible = 0, changes = 0
-  for (let c = 0; c < w * h; c++) {
-    const x = c % w, y = (c - x) / w, own = index[c]
-    for (let part = 0; part < 4; part++) {
-      const at = (2 * y + (part >> 1)) * 2 * w + 2 * x + (part & 1)
-      fine[at] = own
-      if (own < 0) continue
-      visible++
-      // the cell's inset range is its middle half; a quarter's is an eighth to three eighths of the cell
-      const span = (lo: number, hi: number, far: number, len: number) => {
-        const s = 2 * (hi - lo), from = lo - s / 4 + s / 8 + far * s / 2
-        return [Math.max(0, Math.round(from)), Math.min(len, Math.round(from + s / 4))]
-      }
-      const [x0, x1] = span(B[4 * c], B[4 * c + 1], part & 1, W), [y0, y1] = span(B[4 * c + 2], B[4 * c + 3], part >> 1, H)
-      const px: number[] = [], l: number[] = [], a: number[] = [], b: number[] = []
-      let clear = 0
-      for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) {
-        const p = (j * W + i) * 4
-        if (img.data[p + 3] < 128) { clear++; continue }
-        srgbToOklab(img.data[p], img.data[p + 1], img.data[p + 2], t, 0)
-        px.push(toeL(t[0]), t[1], t[2]); l.push(px[px.length - 3]); a.push(t[1]); b.push(t[2])
-      }
-      const n = l.length, mid = n >> 1, up = (p: number, q: number) => p - q
-      if (!n || clear) continue
-      t[0] = l.sort(up)[mid]; t[1] = a.sort(up)[mid]; t[2] = b.sort(up)[mid]
-      const from = dist(t, 0, entry, own * 3)
-      if (from < FAR) continue
-      let near = 0
-      for (let i = 0; i < n; i++) if (dist(px, i * 3, t, 0) < FAR / 4) near++
-      if (near < QUARTER_PURE * n) continue
-      let best = own, bd = from / 4
-      for (let q = 0; q < K; q++) { const d = dist(t, 0, entry, q * 3); if (d < bd) { bd = d; best = q } }
-      if (best !== own) { fine[at] = best; changes++ }
-    }
+  for (let at = 0; at < fine.length; at++) {
+    const x = at % (2 * w), own = index[((at - x) / (2 * w) >> 1) * w + (x >> 1)]
+    fine[at] = own
+    if (own < 0) continue
+    visible++
+    if (!pure[at]) continue
+    const from = sqDist(tone, 3 * at, entry, own * 3)
+    if (from < FAR) continue
+    let best = own, bd = from / 4
+    for (let q = 0; q < K; q++) { const d = sqDist(tone, 3 * at, entry, q * 3); if (d < bd) { bd = d; best = q } }
+    if (best !== own) { fine[at] = best; changes++ }
   }
   const minimum = Math.max(1, QUARTER_SHARE * visible)
   if (changes < minimum) return null

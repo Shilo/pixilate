@@ -28,6 +28,14 @@ describe('cleanup', () => {
     expect(out[3]).toBe('4114441') // the L-corner of the inner stroke
   })
 
+  it('D126: a staircase corner on a recovered grid goes only when its cell is mixed', () => {
+    const shape = ['0000000', '0400000', '0400000', '0440000', '0004000', '0000400', '0000040']
+    const corner = 3 * 7 + 1
+    const run = (dominance) => { const [ix, cells] = grid(shape, { [corner]: dominance }); return rows(cleanup(ix, cells, { lattice: true })) }
+    expect(run(0.5)[3]).toBe('0040000')
+    expect(run(0.7)).toEqual(shape)
+  })
+
   it('keeps the square stem beside enclosed spaces in small lettering', () => {
     const glyph = ['00000', '04400', '04040', '04400', '04040', '04400', '00000']
     for (const shape of [glyph, glyph.map(row => [...row].reverse().join(''))]) {

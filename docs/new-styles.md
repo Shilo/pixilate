@@ -1,6 +1,6 @@
 # Building a new style
 
-Start here to add, change or judge a style. Engine 0.18.1 · December 15, 2026
+Start here to add, change or judge a style. Engine 0.18.2 · December 16, 2026
 
 The [algorithm reference](algorithm-reference.md) explains how the six current styles work. This page covers what a seventh one needs: the building blocks, the rules it must keep, every place to change, what was already tried, and where the gaps are. Facts about the code are **CODE-DERIVED** unless marked otherwise.
 

@@ -14,7 +14,7 @@ type NativeTrim = { box: Box | null; cells: Pair }
 // stage, Trim, Stretch/Contain/Cover, palette, optional Clean profile, placement, final validator, report.
 // Pure and synchronous; the worker calls convert() or convertCandidates().
 import { alignRequestedGrid, cellScale, detectGrid, finerDriftReading, gcd, lockGrid, secondOpinion, verifyInterior } from './grid.ts'
-import { quarterDetail, sampleCells } from './sample.ts'
+import { quarterDetail, quarterTones, sampleCells } from './sample.ts'
 import { buildPalette, nearest as nearestEntry } from './palette.ts'
 import { analyzeBackground, calmStrays, cleanup, peelBlends, removeBackground, surfaceAt } from './cleanup.ts'
 import { areaCells, ridges, sampleHeavyOpaque, smoothCells, workingImage, reduceToTarget, upscaleInteger } from './resample.ts'
@@ -29,7 +29,7 @@ import { resizeImage } from './resize.ts'
 export { PixilateError, canonicalHash } from './canonical.ts'
 
 // Bump `version` when behaviour changes and `constants` whenever a pixel-changing constant does.
-export const ENGINE = { id: 'pixilate-prototype-js', version: '0.18.1', constants: 81 }
+export const ENGINE = { id: 'pixilate-prototype-js', version: '0.18.2', constants: 82 }
 export const CLEAN_PROFILE = 'ai-sprite-crisp/17' // the named cleanup bundle `cleanup: true` selects
 export const MAX_TARGET = 1024
 const ALPHA_POLICY = 'Binary(128)' // pixel alpha >= 128 counts as opaque; a cell is opaque by majority coverage
@@ -526,8 +526,9 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
   const changed: Record<string, number> = {}
   let reduce = null // D62: core reduction steps (reduceToTarget `steps`), never cleanup counts
   const add = (ch: Record<string, number>, prefix = "") => { for (const k in ch) { const key = prefix ? prefix + k[0].toUpperCase() + k.slice(1) : k; changed[key] = (changed[key] || 0) + ch[k] } }
-  // D137: at 1:1 a cell is one source pixel, so grain is not averaged out and looks like drawn shades
-  const areas = route === 'grid' ? Math.min(grid.x.period, grid.y.period) >= 2 : img.width >= 2 * o.targetW! && img.height >= 2 * o.targetH!
+  // D137: a cell of few source pixels does not average grain out, and grain then looks like drawn shades
+  const period = route === 'grid' ? Math.min(grid.x.period, grid.y.period) : Math.min(img.width / o.targetW!, img.height / o.targetH!)
+  const areas = period < 2 ? 'none' : period < AREA_PERIOD ? 'large' : 'all'
   const clean = (cells: Cells, continuous?: 'cutout' | 'heavy', kept = true) => {
     // D48: deconvolved smooth-upscale cells pass the kernel residual (the palette may keep close colours apart)
     const kernelRms = grid.profile === 'd2' && route === 'grid' && A.kernel?.a != null ? A.kernel.rms : null
@@ -674,8 +675,10 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
         // same image: a drifting source makes a regular T lattice look bad even when T is right.
         const L = lock(fw, fh), F = lock(N, M)
         const ratio = Math.min(L.x.coherence / Math.max(1e-12, F.x.coherence), L.y.coherence / Math.max(1e-12, F.y.coherence))
-        if (ratio >= 0.97) {
-          if (Math.abs(N - fw) > LOCK_WINDOW * fw || Math.abs(M - fh) > LOCK_WINDOW * fh) gridNotes.push(`octave lock: ${N}x${M} -> ${fw}x${fh} (ratio ${Math.round(ratio * 100) / 100})`)
+        const octave = Math.abs(N - fw) > LOCK_WINDOW * fw || Math.abs(M - fh) > LOCK_WINDOW * fh
+        // D139: a grid read at twice its cell size has its lines among the finer ones; noise can place those anywhere.
+        if (ratio >= 0.97 && (!octave || (holdsCuts(L.x, F.x) && holdsCuts(L.y, F.y)))) {
+          if (octave) gridNotes.push(`octave lock: ${N}x${M} -> ${fw}x${fh} (ratio ${Math.round(ratio * 100) / 100})`)
           kind = 'lock'; locked = L
         }
       }
@@ -705,7 +708,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
         path = 'grid-locked'
         g = locked ?? lock(fw, fh)
         out = clean(resample(fw, fh))
-        if (halfDetail(out, src, g, 2, o)) warnings.push('finer detail at twice the size')
+        if (halfDetail(A, out, src, g, 2, o)) warnings.push('finer detail at twice the size')
       } else if (kind === 'reduce') {
         path = 'grid-reduce-k'
         warnings.push('detail reduced')
@@ -717,7 +720,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
           g = lock(fw / rx.k, fh / ry.k)
           cells = resample(fw / rx.k, fh / ry.k)
         }
-        out = enlarge(clean(base()), src, g, rx.k, ry.k, o)
+        out = enlarge(A, clean(base()), src, g, rx.k, ry.k, o)
         lap('reduce')
       } else if (o.trim && o.fit === 'contain' && fw >= N && fh >= M) {
         // a trimmed sprite with T > N: never stretch by a non-integer factor (mixels); integer-upscale and pad
@@ -1025,12 +1028,27 @@ function keepSubject(A: Analysis, o: NormalizedOptions, r: ReturnType<typeof run
   return r
 }
 
-const halfDetail = (cells: Indexed, src: Image, grid: Grid, k: number, o: NormalizedOptions) =>
-  o.trim || o.background || grid.profile === 'd2' ? null : quarterDetail(cells, src, grid, k, o.cleanup)
+/** D139: at least three quarters of the coarse lines lie within a quarter of a fine cell of a fine line. */
+function holdsCuts(fine: Grid['x'], coarse: Grid['x']) {
+  let held = 0
+  for (let i = 1, j = 0; i < coarse.cuts.length - 1; i++) {
+    const at = coarse.cuts[i]
+    while (j + 1 < fine.cuts.length && Math.abs(fine.cuts[j + 1] - at) <= Math.abs(fine.cuts[j] - at)) j++
+    if (Math.abs(fine.cuts[j] - at) <= fine.period / 4) held++
+  }
+  return held >= 0.75 * (coarse.cuts.length - 2)
+}
+
+function halfDetail(A: Analysis, cells: Indexed, src: Image, grid: Grid, k: number, o: NormalizedOptions) {
+  if (k % 2 || o.trim || o.background || grid.profile === 'd2') return null
+  let tones = A.memo.get(grid) as ReturnType<typeof quarterTones> | undefined // every style reads the same quarters
+  if (tones === undefined) A.memo.set(grid, (tones = quarterTones(src, grid)))
+  return tones && quarterDetail(cells, tones, o.cleanup)
+}
 
 /** Enlarge cells by whole factors, with the half-size detail of the source where it has any (D131). */
-function enlarge(cells: Indexed, src: Image, grid: Grid, kx: number, ky: number, o: NormalizedOptions) {
-  const fine = kx === ky ? halfDetail(cells, src, grid, kx, o) : null
+function enlarge(A: Analysis, cells: Indexed, src: Image, grid: Grid, kx: number, ky: number, o: NormalizedOptions) {
+  const fine = kx === ky ? halfDetail(A, cells, src, grid, kx, o) : null
   return fine ? upscaleInteger(fine, kx / 2, ky / 2) : upscaleInteger(cells, kx, ky)
 }
 
@@ -1079,7 +1097,7 @@ function renderStyle(A: Analysis, o: NormalizedOptions): ReturnType<typeof run> 
   // A full-canvas lock can lose edge capture when it replaces partial border cells.
   if (!o.trim && enlargedGrid && lockedGrid &&
       (lockedGrid.x.coherence < 0.9 * enlargedGrid.x.coherence || lockedGrid.y.coherence < 0.9 * enlargedGrid.y.coherence)) return rendered
-  const indexed = lockedGrid ? enlarge(r.indexed, img, lockedGrid, scale, scale, o) : upscaleInteger(r.indexed, scale, scale)
+  const indexed = lockedGrid ? enlarge(A, r.indexed, img, lockedGrid, scale, scale, o) : upscaleInteger(r.indexed, scale, scale)
   return {
     indexed, image: indexedToImage(indexed),
     report: {
@@ -1121,6 +1139,7 @@ const REC_OFF = 2 // lattice vs fitted target cells >= 2x off on an axis: the la
 const REC_REDUCE = 1.25 // min(basis / resized) >= this is a reduction; Clean is never recommended there
 const REC_WEAK_CELL = 5 // D107: a weak lattice's cells must be at least this many px for Faithful
 const REC_WEAK_EDGE = 0.2, REC_WEAK_COUNT = 96 // D132: ...and, below this many cells on an axis, an accepted drift reading or at least this edge support on both axes
+const AREA_PERIOD = 3.75 // D137: source pixels a cell must span for small separately drawn areas to count
 const REC_TIE = 0.01 // D107: ...and not exactly half a cell (rounding aside) left over at both borders of an axis
 const REC_AGREE = 97 // percent of union-opaque output pixels on which grid and clean agree (light touch)
 const REC_SAME2 = 0.05 * 0.05 // squared raw OKLab distance for "same colour" in the agreement count

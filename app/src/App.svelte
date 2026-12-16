@@ -52,7 +52,7 @@
   let tools = $state.raw({ ...DEFAULT_TOOLS })
   let result = $state.raw<Result | null>(null) // result reply + settings { size, tools, key }
   let chosen = $state<string | null>(null) // sticky style override (spec id)
-  let keptStyle = false // `chosen` only keeps the style whose finer detail Double was pressed for, until the size changes again
+  let keptStyle = false // `chosen` only keeps the style whose finer detail Double was pressed for, until the size, grid or crop changes
   let error = $state.raw<{ code: string | null; message: string } | null>(null) // engine error { code, message }
   let fileErr = $state.raw<{ code: string; name: string | null } | null>(null) // a file that couldn't be opened { code, name }
   let sizeDraft = $state(false), gridDraft = $state(false)
@@ -378,7 +378,7 @@
     if (!size.whole || s.w !== size.w || s.h !== size.h) // the link and Fit leave the cut alone
       s = { ...s, whole: w && w <= 1024 && h <= 1024 ? { w, h, source: s.source, chip: s.chip, fixed: !followsGrid } : null }
     if (s.w !== size.w || s.h !== size.h) {
-      if (keptStyle) chosen = null
+      releaseStyle()
       // Another style may be the best at twice the size, but only this one was said to show the detail.
       keptStyle = !chosen && status === 'result' && showsDetail(cand, s.w, s.h)
       if (keptStyle) chosen = shown
@@ -386,8 +386,13 @@
     size = s
     run()
   }
+  function releaseStyle() {
+    if (keptStyle) chosen = null
+    keptStyle = false
+  }
   // Grid override: a detected output size follows the grid counts; Reset to detected undoes both.
   function setGrid(g: GridSettings | null) {
+    releaseStyle()
     if (size.whole?.fixed) size = { ...size, whole: null } // a chosen size stays as it is
     const whole: Size = size.whole ? { ...size, ...size.whole, whole: null } : size
     const next = g ? sizeForGrid(whole, g) : sizeAfterReset(whole, start!)
@@ -433,7 +438,7 @@
   function setTools(t: ToolsState) {
     refusedBackground = null
     // Cropping only cuts: hold the zoom, also while the panel grows, so the drawing keeps its size on screen.
-    if (t.trim !== tools.trim) zoom ??= fitz
+    if (t.trim !== tools.trim) { zoom ??= fitz; releaseStyle() }
     size = sizeForTools(t)
     tools = t
     run()

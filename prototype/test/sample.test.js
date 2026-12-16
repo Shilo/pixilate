@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { quarterDetail, sampleCells } from '../src/lib/core/sample.ts'
+import { quarterDetail, quarterTones, sampleCells } from '../src/lib/core/sample.ts'
 import { convert } from '../src/lib/core/pipeline.ts'
+import { degrade, PRESETS } from './synth.js'
+import { proceduralSprites } from './fixtures.js'
 import { srgbToOklab } from '../src/lib/core/color.ts'
 
 const rng = (s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)
@@ -139,7 +141,7 @@ describe('half-size detail (D131)', () => {
     expect(result.report.warnings).not.toContain('finer detail at twice the size')
   })
 
-  it('requires 2% of the quarters to keep their new colors after Clean removes strays', () => {
+  it('requires 3% of the quarters to keep their new colors after Clean removes strays', () => {
     const w = 12, h = 12, width = w * 12, height = h * 12
     const data = new Uint8ClampedArray(width * height * 4), index = new Int16Array(w * h)
     const dark = [60, 60, 65], yellow = [250, 240, 80]
@@ -153,8 +155,24 @@ describe('half-size detail (D131)', () => {
     srgbToOklab(...dark, palette, 0)
     srgbToOklab(...yellow, palette, 3)
     const axis = (count) => ({ count, cuts: Float64Array.from({ length: count + 1 }, (_, i) => i * 12) })
-    const cells = { w, h, index, palette, rgb }, img = { width, height, data }, grid = { x: axis(w), y: axis(h) }
-    expect(quarterDetail(cells, img, grid, 2, false).index.filter((i) => i === 1)).toHaveLength(28)
-    expect(quarterDetail(cells, img, grid, 2, true)).toBeNull()
+    const cells = { w, h, index, palette, rgb }, tones = quarterTones({ width, height, data }, { x: axis(w), y: axis(h) })
+    expect(quarterDetail(cells, tones, false).index.filter((i) => i === 1)).toHaveLength(28)
+    expect(quarterDetail(cells, tones, true)).toBeNull()
+  })
+
+  // D138, D139: single-size art with sensor-like noise; noise can pull the grid lines half a block off
+  it.each([[31001, 'proc-icon', 6], [31003, 'proc-icon', 9], [31006, 'proc-blob', 6], [31008, 'proc-1bit', 6], [31015, 'proc-1bit', 9]])('doubles correct art without cutting into it (%i %s, noise %i)', (seed, id, noiseSigma) => {
+    const art = proceduralSprites(seed).find((s) => s.id === id).img, data = new Uint8ClampedArray(art.data)
+    for (let p = 0; p < data.length; p += 4) if (data[p + 3] < 128) data.set([245, 245, 245, 255], p)
+    const { img } = degrade({ ...art, data }, { ...PRESETS['clean-nn-integer'], marginFrac: 0, cellSize: 12, noiseSigma }, seed)
+    const w = art.width, h = art.height
+    expect(convert(img, { targetW: w, targetH: h, fit: 'stretch' }).report.warnings).not.toContain('finer detail at twice the size')
+    const two = convert(img, { targetW: 2 * w, targetH: 2 * h, fit: 'stretch' }).image
+    let wrong = 0
+    for (let y = 0; y < 2 * h; y++) for (let x = 0; x < 2 * w; x++) {
+      const p = 4 * ((y >> 1) * w + (x >> 1)), q = 4 * (y * 2 * w + x)
+      if ([0, 1, 2].some((c) => Math.abs(two.data[q + c] - data[p + c]) > 40)) wrong++
+    }
+    expect(wrong / (4 * w * h)).toBeLessThan(0.01)
   })
 })
