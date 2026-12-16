@@ -142,8 +142,9 @@ const sqDist = (a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number
 
 /**
  * D131: the colour of each quarter of a cell (toe-L OKLab, row-major at twice the grid), `pure` when nearly all of
- * its pixels agree on it (at most QUARTER_READS per axis are read). Null when cells are too small to read quarters, or (D138) when the grid lines lie half a cell
- * off: then colours change inside the cells and not between them, and the "detail" would be the shifted picture.
+ * its pixels agree on it (at most QUARTER_READS per axis are read). `shifted` (D138): the grid lines lie half a cell
+ * off, so colours change inside the cells and not between them, and the "detail" would be the shifted picture.
+ * Null when cells are too small to read quarters.
  */
 export function quarterTones(img: Image, grid: Grid) {
   const w = grid.x.count, h = grid.y.count, W = img.width, H = img.height, fw = 2 * w, fh = 2 * h
@@ -181,8 +182,7 @@ export function quarterTones(img: Image, grid: Grid) {
     if (fx + 1 < fw && pure[p + 1] && sqDist(tone, 3 * p, tone, 3 * p + 3) >= FAR) steps[fx & 1]++
     if (fy + 1 < fh && pure[p + fw] && sqDist(tone, 3 * p, tone, 3 * (p + fw)) >= FAR) steps[2 + (fy & 1)]++
   }
-  if (steps[0] > steps[1] || steps[2] > steps[3]) return null
-  return { tone, pure }
+  return { tone, pure, shifted: steps[0] > steps[1] || steps[2] > steps[3] }
 }
 export type QuarterTones = NonNullable<ReturnType<typeof quarterTones>>
 
@@ -193,9 +193,9 @@ export type QuarterTones = NonNullable<ReturnType<typeof quarterTones>>
  * a colour that is QUARTER_FAR from the cell's and at most half as far from the new entry. Returns null when fewer
  * than QUARTER_SHARE of the quarters change: on true single-size art those would only be blurred borders.
  */
-export function quarterDetail(cells: Indexed, { tone, pure }: QuarterTones, calm: boolean) {
+export function quarterDetail(cells: Indexed, { tone, pure, shifted }: QuarterTones, calm: boolean) {
   const { w, h, index, palette } = cells, K = palette.length / 3
-  if (pure.length !== 4 * w * h) return null
+  if (shifted || pure.length !== 4 * w * h) return null
   const fine = new Int16Array(4 * w * h), entry = new Float64Array(palette), FAR = QUARTER_FAR * QUARTER_FAR
   for (let q = 0; q < K; q++) entry[q * 3] = toeL(entry[q * 3])
   let visible = 0, changes = 0

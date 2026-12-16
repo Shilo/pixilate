@@ -678,7 +678,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
         const octave = Math.abs(N - fw) > LOCK_WINDOW * fw || Math.abs(M - fh) > LOCK_WINDOW * fh
         // D139: a grid read at twice its cell size has its lines among the finer ones; noise can place those anywhere.
         // Only lines that separate the colours can refuse the finer ones: the coarse grid may be the misplaced one.
-        if (ratio >= 0.97 && (!octave || (holdsCuts(L.x, F.x) && holdsCuts(L.y, F.y)) || !tonesOf(A, src, F))) {
+        if (ratio >= 0.97 && (!octave || (holdsCuts(L.x, F.x) && holdsCuts(L.y, F.y)) || tonesOf(A, src, F)?.shifted)) {
           if (octave) gridNotes.push(`octave lock: ${N}x${M} -> ${fw}x${fh} (ratio ${Math.round(ratio * 100) / 100})`)
           kind = 'lock'; locked = L
         }
