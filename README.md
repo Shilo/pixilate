@@ -7,7 +7,7 @@
   </a>
 </h1>
 
-Every pixel is a true pixel. Turn AI-generated or handmade images into real pixel art at the exact size you choose, with a clean palette and no generative AI needed.
+**Every pixel is a true pixel.** A free web app that turns AI-generated or handmade images into real pixel art at the exact size you choose, with a clean palette and no generative AI needed.
 
 **[Open Pixilate](https://shilo.github.io/pixilate/)** · [Run locally](#run-locally) · [Brand assets](docs/brand.md)
 
@@ -30,4 +30,4 @@ cd ../app && npm ci && npm run dev   # http://localhost:5210
 
 ## Licence
 
-[MIT](LICENSE). Third-party notices for the app are in [`app/public/THIRD-PARTY-NOTICES.txt`](app/public/THIRD-PARTY-NOTICES.txt).
+[MIT](LICENSE) · [Terms & privacy](https://github.com/Shilo/Shilo/blob/main/TERMS.md). Third-party notices for the app are in [`app/public/THIRD-PARTY-NOTICES.txt`](app/public/THIRD-PARTY-NOTICES.txt).

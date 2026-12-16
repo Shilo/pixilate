@@ -11,13 +11,13 @@
     "brand": "node scripts/brand.mjs",
     "example": "node scripts/make-example.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc --project tsconfig.json && tsc --project e2e/tsconfig.json && npm run check:locales",
-    "check:locales": "whisper-i18n check --dir src/locales --usage src",
+    "check:locales": "whisper-i18n check",
     "e2e": "playwright test",
     "e2e:smoke": "playwright test"
   },
   "dependencies": {
     "@jungherz-de/glasskit": "1.22.2",
-    "whisper-i18n": "3.0.1"
+    "whisper-i18n": "3.1.1"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",
@@ -29,6 +29,11 @@
     "typescript": "6.0.3",
     "vite": "8.3.4",
     "vitest": "4.1.12"
+  },
+  "whisper-i18n": {
+    "locales": "src/locales",
+    "source": "en",
+    "usage": "src"
   },
   "engines": {
     "node": ">=24.22.1 <25",
