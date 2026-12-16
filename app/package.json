@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@jungherz-de/glasskit": "1.22.2",
-    "whisper-i18n": "3.0.1"
+    "whisper-i18n": "3.1.0"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

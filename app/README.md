@@ -81,7 +81,7 @@ Pixilate is licensed under the [MIT License](../LICENSE).
 
 GlassKit 1.22.2 (`@jungherz-de/glasskit`, pinned exactly), MIT License, Copyright (c) 2026 Jungherz GmbH, <https://github.com/JUNGHERZ/GlassKit>. Only `glasskit.css` is used; the package has no install scripts and the stylesheet has no `@import` or remote `url()`. GlassKit is not affiliated with Pixilate.
 
-[Whisper-i18n](https://github.com/Shilo/whisper-i18n) 3.0.1 (MIT) provides message lookup, plurals, language detection and persistence. The catalogs ship with Pixilate.
+[Whisper-i18n](https://github.com/Shilo/whisper-i18n) 3.1.0 (MIT) provides message lookup, plurals, language detection and persistence. The catalogs ship with Pixilate.
 
 The SVG sprite in `src/lib/icons.svg` holds Lucide icon paths (ISC). The worker bundles fast-png, iobuffer, fflate (MIT) and jpeg-js (BSD-3-Clause) through the engine. The app also bundles the Svelte runtime and clsx (MIT). The full licence texts ship as `public/THIRD-PARTY-NOTICES.txt` (copied to `dist/`).
 
