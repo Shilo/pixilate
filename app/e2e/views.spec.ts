@@ -647,4 +647,8 @@ test('Each square accepts the smallest value it shows', async ({ page }) => {
   await square.fill(shown)
   await expect(page.locator('#grid-w')).toHaveValue('1024')
   await expect(page.getByText(/^Use a number from/)).toBeHidden()
+  await page.locator('#grid-w').fill('1') // one square as wide as the picture
+  await square.fill(await square.inputValue())
+  await expect(page.locator('#grid-w')).toHaveValue('1')
+  await expect(page.getByText(/^Use a number from/)).toBeHidden()
 })

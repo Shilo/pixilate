@@ -56,7 +56,7 @@
   const pxError = $derived.by(() => {
     if (typedPx === null) return ''
     const px = pxOf(typedPx)
-    return px <= range[1] && !Object.keys(validateGrid(gridOfSquare(px, W, H), W, H)).length ? '' : t('errSquare', { min: decimal(range[0]), max: decimal(range[1]) })
+    return !Object.keys(validateGrid(gridOfSquare(px, W, H), W, H)).length ? '' : t('errSquare', { min: decimal(range[0]), max: decimal(range[1]) })
   })
   const px = $derived(Object.keys(validateGrid(draft(), W, H)).length ? null : squareSize(draft(), W, H))
   function inputPx(raw: string) {

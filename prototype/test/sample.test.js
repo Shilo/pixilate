@@ -161,7 +161,7 @@ describe('half-size detail (D131)', () => {
   })
 
   // D138, D139: single-size art with sensor-like noise; noise can pull the grid lines half a block off
-  it.each([[31001, 'proc-icon', 6], [31003, 'proc-icon', 9], [31006, 'proc-blob', 6], [31008, 'proc-1bit', 6], [31015, 'proc-1bit', 9]])('doubles correct art without cutting into it (%i %s, noise %i)', (seed, id, noiseSigma) => {
+  it.each([[31001, 'proc-icon', 6], [31003, 'proc-icon', 9], [31006, 'proc-blob', 6], [31008, 'proc-1bit', 6], [31015, 'proc-1bit', 9], [31034, 'proc-icon', 9], [46808, 'proc-icon', 6]])('doubles correct art without cutting into it (%i %s, noise %i)', (seed, id, noiseSigma) => {
     const art = proceduralSprites(seed).find((s) => s.id === id).img, data = new Uint8ClampedArray(art.data)
     for (let p = 0; p < data.length; p += 4) if (data[p + 3] < 128) data.set([245, 245, 245, 255], p)
     const { img } = degrade({ ...art, data }, { ...PRESETS['clean-nn-integer'], marginFrac: 0, cellSize: 12, noiseSigma }, seed)

@@ -527,7 +527,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
   let reduce = null // D62: core reduction steps (reduceToTarget `steps`), never cleanup counts
   const add = (ch: Record<string, number>, prefix = "") => { for (const k in ch) { const key = prefix ? prefix + k[0].toUpperCase() + k.slice(1) : k; changed[key] = (changed[key] || 0) + ch[k] } }
   // D137: a cell of few source pixels does not average grain out, and grain then looks like drawn shades
-  const period = route === 'grid' ? Math.min(grid.x.period, grid.y.period) : Math.min(img.width / o.targetW!, img.height / o.targetH!)
+  const period = route === 'grid' ? Math.min(grid.x.period, grid.y.period) : (o.fit === 'contain' ? Math.max : Math.min)(img.width / o.targetW!, img.height / o.targetH!)
   const areas = period < 2 ? 'none' : period < AREA_PERIOD ? 'large' : 'all'
   const clean = (cells: Cells, continuous?: 'cutout' | 'heavy', kept = true) => {
     // D48: deconvolved smooth-upscale cells pass the kernel residual (the palette may keep close colours apart)
@@ -677,7 +677,8 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
         const ratio = Math.min(L.x.coherence / Math.max(1e-12, F.x.coherence), L.y.coherence / Math.max(1e-12, F.y.coherence))
         const octave = Math.abs(N - fw) > LOCK_WINDOW * fw || Math.abs(M - fh) > LOCK_WINDOW * fh
         // D139: a grid read at twice its cell size has its lines among the finer ones; noise can place those anywhere.
-        if (ratio >= 0.97 && (!octave || (holdsCuts(L.x, F.x) && holdsCuts(L.y, F.y)))) {
+        // Only lines that separate the colours can refuse the finer ones: the coarse grid may be the misplaced one.
+        if (ratio >= 0.97 && (!octave || (holdsCuts(L.x, F.x) && holdsCuts(L.y, F.y)) || !tonesOf(A, src, F))) {
           if (octave) gridNotes.push(`octave lock: ${N}x${M} -> ${fw}x${fh} (ratio ${Math.round(ratio * 100) / 100})`)
           kind = 'lock'; locked = L
         }
@@ -708,7 +709,7 @@ function run(A: Analysis, o: NormalizedOptions, subject?: NativeTrim, observeGri
         path = 'grid-locked'
         g = locked ?? lock(fw, fh)
         out = clean(resample(fw, fh))
-        if (halfDetail(A, out, src, g, 2, o)) warnings.push('finer detail at twice the size')
+        if (2 * Math.max(Tx, Ty) <= MAX_TARGET && halfDetail(A, out, src, g, 2, o)) warnings.push('finer detail at twice the size')
       } else if (kind === 'reduce') {
         path = 'grid-reduce-k'
         warnings.push('detail reduced')
@@ -1039,10 +1040,16 @@ function holdsCuts(fine: Grid['x'], coarse: Grid['x']) {
   return held >= 0.75 * (coarse.cuts.length - 2)
 }
 
+/** Every style reads the same quarters. */
+function tonesOf(A: Analysis, src: Image, grid: Grid) {
+  let tones = A.memo.get(grid) as ReturnType<typeof quarterTones> | undefined
+  if (tones === undefined) A.memo.set(grid, (tones = quarterTones(src, grid)))
+  return tones
+}
+
 function halfDetail(A: Analysis, cells: Indexed, src: Image, grid: Grid, k: number, o: NormalizedOptions) {
   if (k % 2 || o.trim || o.background || grid.profile === 'd2') return null
-  let tones = A.memo.get(grid) as ReturnType<typeof quarterTones> | undefined // every style reads the same quarters
-  if (tones === undefined) A.memo.set(grid, (tones = quarterTones(src, grid)))
+  const tones = tonesOf(A, src, grid)
   return tones && quarterDetail(cells, tones, o.cleanup)
 }
 
